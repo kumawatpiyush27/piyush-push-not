@@ -622,7 +622,7 @@
       var old = wrap.querySelector('.lock-overlay'); if (old) old.remove();
       if (locked && pair[1]) {
         var o = document.createElement('div'); o.className = 'lock-overlay';
-        o.innerHTML = '<div class="lock-card"><span class="ic"><i class="fas fa-lock"></i></span><b>Unlock your plan to use segments</b><p>Segments are included in the Growth ($30/month) and Unlimited ($50/month) plans. Your counts keep updating meanwhile.</p><button class="btn primary" type="button" data-unlock-plan><i class="fas fa-bolt"></i> Unlock your plan</button></div>';
+        o.innerHTML = '<div class="lock-card"><span class="ic"><i class="fas fa-lock"></i></span><b>Unlock your plan to use segments</b><p>Segments are included in the Growth ($29/month) and Pro ($79/month) plans. Your counts keep updating meanwhile.</p><button class="btn primary" type="button" data-unlock-plan><i class="fas fa-bolt"></i> Unlock your plan</button></div>';
         wrap.appendChild(o);
       }
     });
@@ -699,12 +699,13 @@
     $('tiers').innerHTML = planData.plans.map(function (p, i) {
       var onTrial = !!(planData.trial && planData.trial.active);
       var isCur = p.key === cur.key && !cur.custom_limit;
-      var tag = isCur ? (cur.selected ? 'Your plan' : (onTrial ? 'After the trial' : 'Current plan')) : (p.key === 'growth' && curIdx < 1 ? 'Most popular' : (p.key === 'unlimited' && onTrial ? 'Your trial plan' : ''));
+      var tag = isCur ? (cur.selected ? 'Your plan' : (onTrial ? 'After the trial' : 'Current plan')) : (p.key === 'growth' && curIdx < 1 ? 'Most popular' : '');
       var btn;
       if (isCur && cur.selected) btn = '<button class="btn block" disabled><i class="fas fa-check"></i> Selected</button>';
+      else if (p.price === null) btn = '<a class="btn block" href="mailto:' + esc(planData.contact_email) + '?subject=' + encodeURIComponent('SmartPush Scale plan for ' + window.store.id) + '"><i class="far fa-envelope"></i> Contact us</a>';
       else btn = '<button class="btn block' + (i > curIdx || !cur.selected ? ' primary' : '') + '" data-req-plan="' + esc(p.key) + '"><i class="fas fa-check"></i> Select ' + esc(p.name) + '</button>';
       return '<div class="tier' + (isCur ? ' current' : '') + (tag === 'Most popular' ? ' recommended' : '') + '">' + (tag ? '<span class="tag">' + tag + '</span>' : '') +
-        '<h3>' + esc(p.name) + '</h3><div class="price">' + (p.price ? usd(p.price) + '<small> / month</small>' : 'Free') + '</div>' +
+        '<h3>' + esc(p.name) + '</h3><div class="price">' + (p.price === null ? 'Custom' : p.price ? usd(p.price) + '<small> / month</small>' : 'Free') + '</div>' + (p.price ? '<div class="help">or ' + usd(p.price * (planData.annual_months || 10)) + ' / year · 2 months free</div>' : '') +
         '<div class="limit"><i class="fas fa-' + (p.limit === null ? 'infinity' : 'paper-plane') + '"></i> ' + (p.limit === null ? 'Unlimited impressions' : num(p.limit) + ' impressions / month') + '</div>' +
         '<p class="blurb">' + esc(p.blurb) + '</p><ul>' + p.features.map(function (f) { return '<li><i class="fas fa-check"></i>' + esc(f) + '</li>'; }).join('') + '</ul>' + btn + '</div>';
     }).join('');
@@ -902,6 +903,10 @@
     if (type === 'textarea') return '<div class="field"><label>' + label + '</label><textarea class="input" data-pp="' + key + '" maxlength="' + (extra.max || 160) + '" rows="2">' + esc(v) + '</textarea></div>';
     return '<div class="field"><label>' + label + '</label><input class="input" data-pp="' + key + '" maxlength="' + (extra.max || 60) + '" value="' + esc(v) + '" placeholder="' + esc(extra.ph || '') + '"></div>';
   }
+  function brandField() {
+    if (ppData.can_remove_branding) return fld('Show "Powered by Retner.ai"', 'show_brand', 'check');
+    return '<label class="row-between" style="margin-bottom:10px;"><span>Show "Powered by Retner.ai" <span class="chip">Starter+</span></span><input type="checkbox" checked disabled></label><p class="sub">Removing the Retner line is part of Starter ($9) and above. <a href="#plan" data-view="plan">See plans</a></p>';
+  }
   var COLORS = '<div class="field"><label>Colours</label><div class="pp-colors"><div><input type="color" data-pp="accent" value="__A__"><div class="help">Brand</div></div><div><input type="color" data-pp="bg" value="__B__"><div class="help">Background</div></div><div><input type="color" data-pp="text" value="__T__"><div class="help">Text</div></div></div></div>';
   function renderEditor() {
     var d = pp(), html;
@@ -917,7 +922,7 @@
         fld('Offer badge (optional)', 'badge_text', 'text') + (d.layout === 'center' ? fld('Fine print under the button', 'fine_print', 'text', { max: 90 }) : '') +
         '<h3 style="margin-top:18px">Logo &amp; timing</h3><div class="field"><label>Logo in the popup</label><input type="hidden" id="ppLogo" value="' + esc(d.logo_url || '') + '"><div data-media-for="ppLogo" data-purpose="logo" data-max-side="512" data-hint="empty = your store logo"></div></div>' +
         fld('Show after (seconds on the page)', 'delay', 'range', { min: 0, max: 60 }) + fld('"Later" hides it for (days)', 'later_days', 'range', { min: 0, max: 30 }) +
-        fld('Animated bell', 'show_bell', 'check') + fld('Show "Powered by Retner.ai"', 'show_brand', 'check') +
+        fld('Animated bell', 'show_bell', 'check') + brandField() +
         '<p class="sub">To skip this popup and show the browser prompt directly, turn on "Skip the custom popup" in Settings.</p>';
     } else {
       html = '<div class="card"><h3>Lead popup</h3>' + fld('Show the lead popup', 'enabled', 'check') +
@@ -936,7 +941,7 @@
         '<h3 style="margin-top:18px">Text</h3>' + fld('Title', 'title', 'text') + fld('Message (optional)', 'message', 'textarea') +
         '<div class="pp-colors" style="grid-template-columns:1fr 1fr">' + fld('Button', 'button_text', 'text', { max: 30 }) + fld('Skip link', 'skip_text', 'text', { max: 20 }) + '</div>' +
         '<h3 style="margin-top:18px">After they submit</h3>' + fld('Success title', 'success_title', 'text', { max: 50 }) + fld('Success message', 'success_message', 'text', { max: 120 }) + fld('Success button', 'success_button', 'text', { max: 24 }) +
-        fld('Show "Powered by Retner.ai"', 'show_brand', 'check');
+        brandField();
     }
     html += '<button class="btn primary block" id="popupSave2"' + (ppDirty ? '' : ' disabled') + '><i class="fas fa-check"></i> Save changes</button></div>' +
       '<div class="pp-preview-wrap"><div class="card"><div class="card-head"><h3>Live preview</h3><div class="seg pp-device"><button data-dev="desktop"' + (ppMobile ? '' : ' class="active"') + '>Desktop</button><button data-dev="phone"' + (ppMobile ? ' class="active"' : '') + '>Phone</button></div></div><div id="ppPreview">' + previewHtml(d, ppKind, ppData.store_logo, ppMobile) + '</div><p class="sub" style="margin-top:10px">' + (ppKind === 'lead' ? 'Shown after the subscribe step. On phones it opens as a sheet from the bottom; the number is saved before anything else happens.' : 'On phones every layout opens as a sheet from the bottom. Allow opens the browser\'s own permission prompt.') + '</p></div></div>';
@@ -1063,7 +1068,7 @@
     var review = (ent && ent.review_url) || 'https://apps.shopify.com/retner-smartpush-live/reviews';
     showModal({
       icon: 'fa-hourglass-end', title: 'Your 7-day free trial has ended',
-      html: '<p>Pick the plan you want to continue with: <b>Free</b> (10,000 impressions a month), <b>Growth</b> ($30) or <b>Unlimited</b> ($50). Your subscribers, campaigns and automations are all kept.</p><p>Enjoying Retner? A review on the App Store helps us a lot.</p>',
+      html: '<p>Pick the plan you want to continue with: <b>Free</b> (1,000 impressions a month), <b>Starter</b> ($9), <b>Growth</b> ($29) or <b>Pro</b> ($79). Your subscribers, campaigns and automations are all kept.</p><p>Enjoying Retner? A review on the App Store helps us a lot.</p>',
       actions: [
         { html: '<i class="fas fa-check"></i> Choose a plan', primary: true, onClick: function () { closeModal(); dismissPrompt('trial_ended'); showView('plan'); } },
         { html: '<i class="fas fa-star"></i> Leave a review', onClick: function () { window.open(review, '_blank', 'noopener'); } },
@@ -1074,12 +1079,12 @@
   function showUpgradeModal(reason) {
     var u = (ent && ent.usage) || {};
     var why = reason === 'segments'
-      ? '<p>Targeted segments are part of the <b>Growth</b> ($30/month) and <b>Unlimited</b> ($50/month) plans. Upgrade to send campaigns to shoppers who added to cart, went quiet, or just joined.</p>'
+      ? '<p>Targeted segments are part of the <b>Growth</b> ($29/month) and <b>Pro</b> ($79/month) plans. Upgrade to send campaigns to shoppers who added to cart, went quiet, or just joined.</p>'
       : '<p>You have used all <b>' + num(u.limit) + ' free impressions</b> for this month' + (u.resets_on ? ' (resets ' + esc(dateShort(u.resets_on)) + ')' : '') + '. Upgrade to keep your campaigns and automations going.</p>';
     showModal({
       icon: reason === 'segments' ? 'fa-lock' : 'fa-bolt', tone: reason === 'segments' ? '' : 'warn',
       title: reason === 'segments' ? 'Unlock your plan' : 'Free impressions used up',
-      html: why + '<span class="pill">Growth $30 · ' + num((planData && planData.plans && planData.plans[1] && planData.plans[1].limit) || 50000) + ' impressions</span> <span class="pill">Unlimited $50 · no cap</span>',
+      html: why + '<span class="pill">Starter $9 · 10,000 impressions</span> <span class="pill">Growth $29 · 50,000 + segments</span>',
       actions: [
         { html: '<i class="fas fa-bolt"></i> Upgrade now', primary: true, onClick: function () { closeModal(); if (reason !== 'segments') dismissPrompt('limit_reached'); showView('plan'); } },
         { label: 'Not now', onClick: function () { closeModal(); if (reason !== 'segments') dismissPrompt('limit_reached'); } },
@@ -1105,16 +1110,17 @@
     { view: 'home', target: '#planCard', place: 'left', title: 'Your plan and free trial', text: 'Every store starts with a <b>7-day free trial</b> of Unlimited. Here you see days left, impressions used this month and the upgrade button when the Free plan limit is near.' },
     { view: 'creator', target: '#campTitle', place: 'right', title: 'Step 1 of a campaign: write it', text: 'Pick a template or write your own. Keep the <b>title under 50</b> and the <b>message under 120 characters</b> so nothing is cut off on phones. The preview on the right updates as you type.' },
     { view: 'creator', target: '[data-media-for="campImg"]', place: 'right', title: 'Add images three ways', text: '<b>Upload</b> a file, paste an <b>image link</b>, or <b>choose from your library</b> of images uploaded before. A 2:1 hero image shows on Android and Windows; the icon shows everywhere.' },
-    { view: 'creator', target: '#segGrid', place: 'right', title: 'Choose who gets it', text: 'Send to everyone or to a segment such as <b>added to cart</b> or <b>inactive 30+ days</b>. Counts are live. Segments are included in Growth, Unlimited and your trial.' },
+    { view: 'creator', target: '#segGrid', place: 'right', title: 'Choose who gets it', text: 'Send to everyone or to a segment such as <b>added to cart</b> or <b>inactive 30+ days</b>. Counts are live. Segments are included in Growth, Pro and your trial.' },
     { view: 'creator', target: '#testBtn', place: 'above', title: 'Test it on your own device', text: 'Sends the draft to this browser only, marked [Test], so you see exactly what shoppers will see before anything goes out. Test sends never count against your plan.' },
     { view: 'creator', target: '#btnSend', place: 'above', title: 'Send now or schedule', text: 'Send immediately or pick a date and time. Flash sales can have an end time so late shoppers are not notified about an offer that is over.' },
     { view: 'automations', target: '#automations-root .ra-grid .ra-auto', place: 'right', title: 'Automations run on their own', text: 'Turn on <b>Welcome</b> first (greets every new subscriber), then <b>Cart recovery</b> with a delay and discount. Browse abandonment, win-back, order thank-you, price drop and back-in-stock each have their own text, timing and test button.' },
     { view: 'subscribers', target: '#view-subscribers .kpis', place: 'below', title: 'Watch your audience grow', text: 'Who subscribed, from which browser, when they were last seen, and how sign-ups grow day by day. The Segments card previews the audiences you can target.' },
     { view: 'popups', target: '#popupGallery .pp-card', place: 'right', title: 'Design your subscribe popup', text: 'Nine ready designs, one click to apply. Turn on <b>Collect phone &amp; email</b> and the popup asks for a number before the browser prompt, so you capture a lead even when notifications are blocked.' },
+    { view: 'popups', target: '#popupKind [data-kind="lead"]', place: 'below', title: 'A second popup for phone and email', text: 'The <b>Lead popup</b> is separate: it appears a few seconds after the subscribe step, asks for a phone number or email, and shows a reward code. Its own designs, timing and memory. Turn it on here.' },
     { view: 'contacts', target: '#view-contacts .kpis', place: 'below', title: 'Every person in one place', text: 'Contacts joins all of a shopper\'s devices with the phone, email and orders we learn from the popup, logins and checkouts. Export to CSV or use it in Retner for WhatsApp and SMS.' },
     { view: 'segments', target: '#segBehaviour .seg-tile', place: 'right', title: 'Ready-made segments', text: 'Counted live from visits, carts and orders. Click <b>Send campaign</b> on any segment to open the creator with that audience selected. On the Free plan the counts stay visible and the cards unlock with an upgrade.' },
     { view: 'analytics', target: '#analytics-root .ra2-kpis', place: 'below', title: 'Measure what worked', text: 'Sends, clicks, click rate and attributed revenue over time, plus your best campaigns and automations. Switch tabs for campaigns, automations and the live event feed.' },
-    { view: 'plan', target: '#tiers .tier.recommended, #tiers .tier', place: 'left', title: 'Plans in one place', text: '<b>Free</b> includes 10,000 impressions a month. <b>Growth ($30)</b> adds more and unlocks segments; <b>Unlimited ($50)</b> has no cap. Pick your plan when the trial ends; it applies right away.' },
+    { view: 'plan', target: '#tiers .tier', place: 'right', title: 'Plans in one place', text: '<b>Free</b> gives 1,000 impressions a month with the Retner line on the popup. <b>Starter ($9)</b> = 10,000 impressions and no branding; <b>Growth ($29)</b> = 50,000 and segments; <b>Pro ($79)</b> = 250,000. Yearly = two months free. Your 7-day trial has no cap; pick a plan when it ends and it applies right away.' },
     { view: 'settings', target: '#view-settings .settings-grid .card', place: 'right', title: 'Last step: your branding', text: 'Store name, logo and contact email appear on every notification. Set a dashboard password to sign in here without Shopify. That is the whole product. You can replay this tour any time from <b>Take a tour</b> in the top bar.' },
   ];
   var tourStep = -1, tourTarget = null, tourTimer = null;

@@ -19,7 +19,7 @@ const plans = require('./plans');
 const entitlements = require('./entitlements');
 
 const KINDS = ['onboarding', 'template', 'tip', 'feature', 'idea', 'season', 'coming_soon'];
-const VIEWS = ['home', 'creator', 'automations', 'subscribers', 'segments', 'analytics', 'plan', 'settings', 'theme'];
+const VIEWS = ['home', 'creator', 'automations', 'subscribers', 'segments', 'contacts', 'popups', 'analytics', 'plan', 'settings', 'theme'];
 const RECENT_WINDOW = 10;
 
 let ready = null;
@@ -123,7 +123,11 @@ const SEED = [
     { seed_key: 'idea_browser', kind: 'idea', title: 'Images look different on Safari', body: 'macOS and iPhone show only the icon. For an image-led campaign, target the Chrome segment.', cta_label: 'See browser segments', cta_view: 'segments', priority: 3 },
     { seed_key: 'idea_revenue', kind: 'idea', title: 'Revenue follows the click', body: 'Analytics attributes an order to the last notification clicked. Add UTM-free links; tracking is added for you.', cta_label: 'Open analytics', cta_view: 'analytics', conditions: { has_campaign: true }, priority: 4 },
     { seed_key: 'idea_password', kind: 'idea', title: 'Log in without Shopify', body: 'Set a dashboard password in Settings and open the dashboard from any device.', cta_label: 'Set a password', cta_view: 'settings', priority: 2 },
-    { seed_key: 'idea_plan', kind: 'idea', title: 'Pick your plan before the trial ends', body: 'Free keeps 10,000 impressions a month; Growth and Unlimited keep segments. Your data stays either way.', cta_label: 'See plans', cta_view: 'plan', conditions: { on_trial: true }, day_min: 4, priority: 7 },
+    { seed_key: 'idea_plan', kind: 'idea', title: 'Pick your plan before the trial ends', body: 'Free keeps 1,000 impressions a month; Starter ($9) removes the Retner line, Growth ($29) unlocks segments. Your data stays either way.', cta_label: 'See plans', cta_view: 'plan', conditions: { on_trial: true }, day_min: 4, priority: 7 },
+    { seed_key: 'ob_leadpopup', kind: 'onboarding', title: 'Collect phone numbers with the Lead popup', body: 'A second popup asks for a phone or email a few seconds after the subscribe step and shows a reward code. Works even when notifications are blocked.', cta_label: 'Turn on the lead popup', cta_view: 'popups', day_min: 1, day_max: 45, priority: 8 },
+    { seed_key: 'feat_contacts', kind: 'feature', title: 'Contacts: one row per person', body: 'Every device, phone, email and order a shopper gives you lands in one profile. Export to CSV or filter by WhatsApp opt-in.', cta_label: 'Open Contacts', cta_view: 'contacts', priority: 5 },
+    { seed_key: 'idea_popup_design', kind: 'idea', title: 'Try a centered popup for a week', body: 'Centered designs get more subscribers than corner cards on most stores. Switch in one click and compare in Analytics.', cta_label: 'Change design', cta_view: 'popups', conditions: { subscribers_gte: 20 }, priority: 4 },
+    { seed_key: 'idea_branding', kind: 'idea', title: 'Make the popup fully yours', body: 'Starter ($9) removes the "Powered by Retner" line and unlocks 10,000 impressions a month.', cta_label: 'See plans', cta_view: 'plan', conditions: { plan: ['free'] }, day_min: 3, priority: 4 },
     // ---- coming soon (collects interest)
     { seed_key: 'soon_ab', kind: 'coming_soon', title: 'Coming soon: A/B test two titles', body: 'Send two titles to 10% of subscribers, the winner goes to the rest. Tell us if you want it.', cta_label: 'I want this', cta_view: 'home', priority: 3 },
     { seed_key: 'soon_product_segments', kind: 'coming_soon', title: 'Coming soon: segments by product', body: '"Viewed sneakers in the last 30 days" as an audience. Tell us if you want it.', cta_label: 'I want this', cta_view: 'home', priority: 3 },

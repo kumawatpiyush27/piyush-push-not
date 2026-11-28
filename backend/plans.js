@@ -3,7 +3,7 @@
 // An "impression" is one notification delivered to a push service
 // (campaigns + automations, test sends excluded).
 //
-// - Every store gets a 7-day free trial of the Unlimited plan.
+// - Every store gets a 7-day free trial with no impression cap and every feature.
 // - After the trial the merchant picks a plan (stores.plan_key, applied at
 //   once); until they do, the store is on Free (10,000 impressions a month,
 //   segments locked). stores.monthly_limit still works as a custom allowance
@@ -13,26 +13,38 @@
 const TRIAL_DAYS = 7;
 const DAY_MS = 24 * 60 * 60 * 1000;
 // Growth allowance: the brief fixed only the price; change here or via env.
-const GROWTH_LIMIT = parseInt(process.env.GROWTH_IMPRESSIONS || '50000', 10) || 50000;
 const UNLIMITED_SENTINEL = 1000000; // monthly_limit stored for Unlimited stores (legacy readers)
 
 const PLANS = [
     {
-        key: 'free', name: 'Free', limit: 10000, price: 0, currency: 'USD', segments: false,
+        key: 'free', name: 'Free', limit: 1000, price: 0, currency: 'USD', segments: false, branding: true,
         blurb: 'Start with push at no cost.',
-        features: ['10,000 impressions a month', 'Campaigns and all automations', 'Analytics and subscriber growth', 'Segments locked'],
+        features: ['1,000 impressions a month', 'Unlimited subscribers', 'Campaigns and all automations', 'Lead popup and Contacts', '"Powered by Retner" on the popup', 'Segments locked (counts visible)'],
     },
     {
-        key: 'growth', name: 'Growth', limit: GROWTH_LIMIT, price: 30, currency: 'USD', segments: true,
+        key: 'starter', name: 'Starter', limit: 10000, price: 9, currency: 'USD', segments: false, branding: false,
+        blurb: 'The first step for a growing store.',
+        features: ['10,000 impressions a month', 'Remove "Powered by Retner"', 'All popup designs and scheduling', 'Email support'],
+    },
+    {
+        key: 'growth', name: 'Growth', limit: 50000, price: 29, currency: 'USD', segments: true, branding: false,
         blurb: 'For stores sending to thousands of subscribers.',
-        features: [GROWTH_LIMIT.toLocaleString('en-US') + ' impressions a month', 'Segments unlocked', 'Everything in Free', 'Priority email support'],
+        features: ['50,000 impressions a month', 'Segments unlocked', 'Everything in Starter', 'Priority support'],
     },
     {
-        key: 'unlimited', name: 'Unlimited', limit: null, price: 50, currency: 'USD', segments: true,
-        blurb: 'No impression cap. For high-volume stores and big launches.',
-        features: ['Unlimited impressions', 'Segments unlocked', 'Everything in Growth', 'Custom allowances on request'],
+        key: 'pro', name: 'Pro', limit: 250000, price: 79, currency: 'USD', segments: true, branding: false,
+        blurb: 'For high-volume stores and big launches.',
+        features: ['250,000 impressions a month', 'Everything in Growth', 'Onboarding call', 'Custom allowances on request'],
+    },
+    {
+        key: 'scale', name: 'Scale', limit: null, price: null, currency: 'USD', segments: true, branding: false,
+        blurb: 'Unlimited impressions, invoice billing, dedicated manager.',
+        features: ['Unlimited impressions', 'Everything in Pro', 'Dedicated account manager', 'Invoice billing for agencies'],
     },
 ];
+// Yearly = two months free (shown on the plan pages).
+const ANNUAL_MONTHS = 10;
+
 
 function contactEmail() {
     return process.env.UPGRADE_CONTACT_EMAIL || 'hello@retner.ai';
@@ -47,15 +59,19 @@ function byKey(key) {
     return PLANS.find((p) => p.key === key) || null;
 }
 
-// The plan a store is on. stores.plan_key wins; stores without one (created
-// before plans had keys) are derived from the allowance the super admin set.
+// The plan a store is on. stores.plan_key wins ("unlimited" from the first
+// ladder maps to Pro); stores without one are derived from the allowance the
+// super admin set.
+const LEGACY_KEYS = { unlimited: 'pro' };
 function planForStore(row) {
     const r = row || {};
-    const keyed = byKey(r.plan_key);
+    const keyed = byKey(LEGACY_KEYS[r.plan_key] || r.plan_key);
     if (keyed) return keyed;
     const n = Number(r.monthly_limit);
-    if (n >= UNLIMITED_SENTINEL) return byKey('unlimited');
-    if (n >= GROWTH_LIMIT) return byKey('growth');
+    if (n >= UNLIMITED_SENTINEL) return byKey('scale');
+    if (n >= 250000) return byKey('pro');
+    if (n >= 50000) return byKey('growth');
+    if (n >= 10000) return byKey('starter');
     return byKey('free');
 }
 
@@ -112,7 +128,8 @@ function entitlements(row, usage, now) {
     const periodKey = u.period_start ? new Date(u.period_start).toISOString().slice(0, 10) : null;
     const selected = !!(row && byKey(row.plan_key));
     return {
-        plan: { key: plan.key, name: plan.name, price: plan.price, currency: plan.currency, limit: plan.limit, unlimited: plan.limit === null, segments: plan.segments, custom_limit: limit !== null && limit !== plan.limit, selected },
+        plan: { key: plan.key, name: plan.name, price: plan.price, currency: plan.currency, limit: plan.limit, unlimited: plan.limit === null, segments: plan.segments, branding: !!plan.branding, custom_limit: limit !== null && limit !== plan.limit, selected },
+        can_remove_branding: trial.active || !plan.branding,
         plan_selected: selected,
         trial,
         segments_unlocked: trial.active || !!plan.segments,
@@ -141,9 +158,10 @@ function entitlements(row, usage, now) {
 
 function mailto(plan, storeId) {
     const allowance = plan.limit === null ? 'unlimited impressions' : plan.limit.toLocaleString('en-US') + ' impressions a month';
+    void ANNUAL_MONTHS;
     const subject = `SmartPush ${plan.name} plan for ${storeId}`;
     const body = `Hi Retner,\n\nI would like to move ${storeId} to the ${plan.name} plan (${allowance}${plan.price ? ', $' + plan.price + '/month' : ''}).\n\nThanks`;
     return `mailto:${contactEmail()}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }
 
-module.exports = { PLANS, TRIAL_DAYS, UNLIMITED_SENTINEL, byKey, planForStore, planForLimit, trialState, effectiveLimit, entitlements, contactEmail, reviewUrl, mailto };
+module.exports = { PLANS, ANNUAL_MONTHS, TRIAL_DAYS, UNLIMITED_SENTINEL, byKey, planForStore, planForLimit, trialState, effectiveLimit, entitlements, contactEmail, reviewUrl, mailto };

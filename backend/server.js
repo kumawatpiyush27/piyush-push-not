@@ -654,6 +654,7 @@ app.get('/my-store/plan', async (req, res) => {
             prompts: ent.prompts,
             review_url: ent.review_url,
             plans: plans.PLANS,
+            annual_months: plans.ANNUAL_MONTHS,
             contact_email: plans.contactEmail(),
             pending_request: await pendingPlanRequest(db, req.storeId),
         });
@@ -687,7 +688,8 @@ app.post('/my-store/upgrade-request', async (req, res) => {
 app.get('/my-store/popup', async (req, res) => {
     try {
         const r = await popups.get(getPool(), req.storeId);
-        res.json({ success: true, push: r.push, lead: r.lead, saved: r.saved, store_logo: r.store_logo, presets: popups.publicPresets(), defaults: { push: popups.PUSH_DEFAULTS, lead: popups.LEAD_DEFAULTS } });
+        const ent = await entitlements.get(getPool(), req.storeId);
+        res.json({ success: true, push: r.push, lead: r.lead, saved: r.saved, store_logo: r.store_logo, presets: popups.publicPresets(), defaults: { push: popups.PUSH_DEFAULTS, lead: popups.LEAD_DEFAULTS }, plan: ent.plan.key, can_remove_branding: ent.can_remove_branding });
     } catch (e) { console.error('Popup get error:', e.message); res.status(500).json({ success: false, error: 'Could not load the popup design' }); }
 });
 // Body: { push: {...} } and/or { lead: {...} }, or { apply_preset: { kind, key } } to switch a design in one click.
@@ -767,6 +769,7 @@ app.get('/my-store/entitlements', async (req, res) => {
 app.post('/my-store/select-plan', async (req, res) => {
     const plan = plans.byKey(String((req.body && req.body.plan) || ''));
     if (!plan) return res.status(400).json({ success: false, error: 'Pick a plan first.' });
+    if (plan.price === null) return res.status(400).json({ success: false, error: 'Scale is set up with us: write to ' + plans.contactEmail() + ' and we switch you over.' });
     try {
         const db = getPool();
         await ensurePlanRequests(db);
