@@ -5,8 +5,8 @@
 //
 // - Every store gets a 7-day free trial with no impression cap and every feature.
 // - After the trial the merchant picks a plan (stores.plan_key, applied at
-//   once); until they do, the store is on Free (10,000 impressions a month,
-//   segments locked). stores.monthly_limit still works as a custom allowance
+//   once); until they do, the store is on Free (1,000 impressions a month,
+//   segments and lead popup locked). stores.monthly_limit still works as a custom allowance
 //   on top of a plan. Paid plans also record a plan_request so the team can
 //   follow up on billing; there is no automatic billing.
 
@@ -15,31 +15,35 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 // Growth allowance: the brief fixed only the price; change here or via env.
 const UNLIMITED_SENTINEL = 1000000; // monthly_limit stored for Unlimited stores (legacy readers)
 
+// Each tier unlocks one headline thing on top of the previous one:
+// Free = try it · Starter = your brand (no Retner line) + segments ·
+// Growth = collect leads (lead popup + full Contacts + CSV) ·
+// Pro = volume + API/webhooks · Scale = custom.
 const PLANS = [
     {
-        key: 'free', name: 'Free', limit: 1000, price: 0, currency: 'USD', segments: false, branding: true,
+        key: 'free', name: 'Free', limit: 1000, price: 0, currency: 'USD', segments: false, branding: true, lead_popup: false, contacts_full: false, api: false,
         blurb: 'Start with push at no cost.',
-        features: ['1,000 impressions a month', 'Unlimited subscribers', 'Campaigns and all automations', 'Lead popup and Contacts', '"Powered by Retner" on the popup', 'Segments locked (counts visible)'],
+        features: ['1,000 impressions a month', 'Unlimited subscribers', 'All popup designs', 'Campaigns and all automations', '"Powered by Retner" on the popup', 'Segments and lead popup locked (preview only)'],
     },
     {
-        key: 'starter', name: 'Starter', limit: 10000, price: 9, currency: 'USD', segments: false, branding: false,
-        blurb: 'The first step for a growing store.',
-        features: ['10,000 impressions a month', 'Remove "Powered by Retner"', 'All popup designs and scheduling', 'Email support'],
+        key: 'starter', name: 'Starter', limit: 10000, price: 9, currency: 'USD', segments: true, branding: false, lead_popup: false, contacts_full: false, api: false,
+        blurb: 'Your brand, your audiences.',
+        features: ['10,000 impressions a month', 'Remove "Powered by Retner"', 'Segments: cart, inactive, buyers, new', 'Email support'],
     },
     {
-        key: 'growth', name: 'Growth', limit: 50000, price: 29, currency: 'USD', segments: true, branding: false,
-        blurb: 'For stores sending to thousands of subscribers.',
-        features: ['50,000 impressions a month', 'Segments unlocked', 'Everything in Starter', 'Priority support'],
+        key: 'growth', name: 'Growth', limit: 50000, price: 29, currency: 'USD', segments: true, branding: false, lead_popup: true, contacts_full: true, api: false,
+        blurb: 'Collect phone numbers and emails.',
+        features: ['50,000 impressions a month', 'Lead popup: phone, email, reward code', 'Contacts with phone and email, CSV export', 'WhatsApp opt-in filter', 'Everything in Starter', 'Priority support'],
     },
     {
-        key: 'pro', name: 'Pro', limit: 250000, price: 79, currency: 'USD', segments: true, branding: false,
+        key: 'pro', name: 'Pro', limit: 250000, price: 79, currency: 'USD', segments: true, branding: false, lead_popup: true, contacts_full: true, api: true,
         blurb: 'For high-volume stores and big launches.',
-        features: ['250,000 impressions a month', 'Everything in Growth', 'Onboarding call', 'Custom allowances on request'],
+        features: ['250,000 impressions a month', 'API and webhooks: send contacts to your CRM', 'Everything in Growth', 'Onboarding call'],
     },
     {
-        key: 'scale', name: 'Scale', limit: null, price: null, currency: 'USD', segments: true, branding: false,
-        blurb: 'Unlimited impressions, invoice billing, dedicated manager.',
-        features: ['Unlimited impressions', 'Everything in Pro', 'Dedicated account manager', 'Invoice billing for agencies'],
+        key: 'scale', name: 'Scale', limit: null, price: null, currency: 'USD', segments: true, branding: false, lead_popup: true, contacts_full: true, api: true,
+        blurb: 'No cap, custom integrations, dedicated manager.',
+        features: ['Unlimited impressions', 'Everything in Pro', 'Custom integrations', 'Dedicated account manager', 'Invoice billing for agencies'],
     },
 ];
 // Yearly = two months free (shown on the plan pages).
@@ -128,11 +132,17 @@ function entitlements(row, usage, now) {
     const periodKey = u.period_start ? new Date(u.period_start).toISOString().slice(0, 10) : null;
     const selected = !!(row && byKey(row.plan_key));
     return {
-        plan: { key: plan.key, name: plan.name, price: plan.price, currency: plan.currency, limit: plan.limit, unlimited: plan.limit === null, segments: plan.segments, branding: !!plan.branding, custom_limit: limit !== null && limit !== plan.limit, selected },
+        plan: { key: plan.key, name: plan.name, price: plan.price, currency: plan.currency, limit: plan.limit, unlimited: plan.limit === null, segments: plan.segments, branding: !!plan.branding, lead_popup: !!plan.lead_popup, contacts_full: !!plan.contacts_full, api: !!plan.api, custom_limit: limit !== null && limit !== plan.limit, selected },
         can_remove_branding: trial.active || !plan.branding,
         plan_selected: selected,
         trial,
         segments_unlocked: trial.active || !!plan.segments,
+        // Growth and above (and the trial): lead popup on the storefront, phone/email in Contacts, CSV export.
+        lead_popup_unlocked: trial.active || !!plan.lead_popup,
+        contacts_unlocked: trial.active || !!plan.contacts_full,
+        api_unlocked: trial.active || !!plan.api,
+        // The cheapest plan that unlocks each locked feature (for the lock cards).
+        unlock: { segments: 'starter', branding: 'starter', lead_popup: 'growth', contacts: 'growth', api: 'pro' },
         usage: {
             limit,
             unlimited: limit === null,

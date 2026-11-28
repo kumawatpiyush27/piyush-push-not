@@ -651,6 +651,8 @@ app.get('/my-store/plan', async (req, res) => {
             plan: ent.plan,
             trial: ent.trial,
             segments_unlocked: ent.segments_unlocked,
+            lead_popup_unlocked: ent.lead_popup_unlocked,
+            contacts_unlocked: ent.contacts_unlocked,
             prompts: ent.prompts,
             review_url: ent.review_url,
             plans: plans.PLANS,
@@ -689,28 +691,47 @@ app.get('/my-store/popup', async (req, res) => {
     try {
         const r = await popups.get(getPool(), req.storeId);
         const ent = await entitlements.get(getPool(), req.storeId);
-        res.json({ success: true, push: r.push, lead: r.lead, saved: r.saved, store_logo: r.store_logo, presets: popups.publicPresets(), defaults: { push: popups.PUSH_DEFAULTS, lead: popups.LEAD_DEFAULTS }, plan: ent.plan.key, can_remove_branding: ent.can_remove_branding });
+        res.json({ success: true, push: r.push, lead: r.lead, saved: r.saved, store_logo: r.store_logo, presets: popups.publicPresets(), defaults: { push: popups.PUSH_DEFAULTS, lead: popups.LEAD_DEFAULTS }, plan: ent.plan.key, can_remove_branding: ent.can_remove_branding, lead_popup_unlocked: ent.lead_popup_unlocked });
     } catch (e) { console.error('Popup get error:', e.message); res.status(500).json({ success: false, error: 'Could not load the popup design' }); }
 });
 // Body: { push: {...} } and/or { lead: {...} }, or { apply_preset: { kind, key } } to switch a design in one click.
 app.post('/my-store/popup', async (req, res) => {
     try {
-        const settings = await popups.save(getPool(), req.storeId, req.body || {});
+        const b = req.body || {};
+        // Lead popup designs can be previewed and edited on every plan, but only switched on from Growth up.
+        const wantsLeadOn = (b.lead && b.lead.enabled === true) || (b.apply_preset && b.apply_preset.kind === 'lead' && !(b.lead && b.lead.enabled === false));
+        if (wantsLeadOn) {
+            const ent = await entitlements.get(getPool(), req.storeId);
+            if (!ent.lead_popup_unlocked) return res.status(403).json({ success: false, error: 'The lead popup is part of the Growth plan ($29/month) and above.', locked: 'lead_popup' });
+        }
+        const settings = await popups.save(getPool(), req.storeId, b);
         res.json({ success: true, push: settings.push, lead: settings.lead });
     } catch (e) { console.error('Popup save error:', e.message); res.status(e.status || 500).json({ success: false, error: e.status ? e.message : 'Could not save the popup design' }); }
 });
 
+// Free/Starter see that a phone or email exists, not the value (Growth unlocks it).
+function maskContact(c) {
+    const o = Object.assign({}, c);
+    if (o.phone) o.phone = String(o.phone).slice(0, 3) + '•••••' + String(o.phone).slice(-2);
+    if (o.email) { const [u, d] = String(o.email).split('@'); o.email = (u || '').slice(0, 1) + '•••@' + (d || ''); }
+    o.masked = true;
+    return o;
+}
 // Contacts (see profiles.js): one row per person; subscribers get a profile on first open.
 app.get('/my-store/contacts', async (req, res) => {
     try {
         const db = getPool();
         const bf = await profiles.backfill(db, req.storeId, 500);
+        const ent = await entitlements.get(db, req.storeId);
         const r = await profiles.list(db, req.storeId, { q: req.query.q, filter: req.query.filter, limit: req.query.limit, offset: req.query.offset });
-        res.json(Object.assign({ success: true, backfill: bf }, r));
+        if (!ent.contacts_unlocked) r.contacts = r.contacts.map(maskContact);
+        res.json(Object.assign({ success: true, backfill: bf, contacts_unlocked: ent.contacts_unlocked, plan: ent.plan.key }, r));
     } catch (e) { console.error('Contacts error:', e.message); res.status(500).json({ success: false, error: 'Could not load contacts' }); }
 });
 app.get('/my-store/contacts.csv', async (req, res) => {
     try {
+        const ent = await entitlements.get(getPool(), req.storeId);
+        if (!ent.contacts_unlocked) return res.status(403).json({ success: false, error: 'CSV export is part of the Growth plan ($29/month) and above.', locked: 'contacts' });
         const r = await profiles.list(getPool(), req.storeId, { q: req.query.q, filter: req.query.filter, limit: 200, offset: 0 });
         let rows = r.contacts, off = 200;
         while (rows.length < 20000) { const more = await profiles.list(getPool(), req.storeId, { q: req.query.q, filter: req.query.filter, limit: 200, offset: off }); if (!more.contacts.length) break; rows = rows.concat(more.contacts); off += 200; }
@@ -719,13 +740,21 @@ app.get('/my-store/contacts.csv', async (req, res) => {
     } catch (e) { console.error('Contacts csv error:', e.message); res.status(500).send('error'); }
 });
 app.get('/my-store/contacts/:id', async (req, res) => {
-    try { res.json(Object.assign({ success: true }, await profiles.get(getPool(), req.storeId, req.params.id))); }
+    try {
+        const ent = await entitlements.get(getPool(), req.storeId);
+        const r = await profiles.get(getPool(), req.storeId, req.params.id);
+        if (!ent.contacts_unlocked && r.contact) r.contact = maskContact(r.contact);
+        if (!ent.contacts_unlocked) r.events = (r.events || []).map((e) => ({ kind: e.kind, at: e.at, data: {} }));
+        res.json(Object.assign({ success: true, contacts_unlocked: ent.contacts_unlocked }, r));
+    }
     catch (e) { res.status(e.status || 500).json({ success: false, error: e.status ? e.message : 'Could not load the contact' }); }
 });
 // Storefront lead (popup phone/email) and login identification, relayed by the Shopify app with its app token.
 app.post('/my-store/lead', async (req, res) => {
     try {
         const b = req.body || {};
+        const ent = await entitlements.get(getPool(), req.storeId);
+        if (!ent.lead_popup_unlocked) return res.status(403).json({ success: false, error: 'Lead capture is not included in this plan.' });
         const r = await profiles.fromLead(getPool(), req.storeId, { phone: b.phone, email: b.email, name: b.name, consent: b.consent, consentText: b.consent_text, endpoint: b.endpoint, customerId: b.customer_id, country: b.country, page: b.page });
         res.json({ success: true, contact_id: r.id });
     } catch (e) { res.status(e.status || 500).json({ success: false, error: e.status ? e.message : 'Could not save' }); }
