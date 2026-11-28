@@ -94,8 +94,9 @@ async function syncBilling(db, storeId, b) {
     const subId = (b && b.subscription_id) || null;
     if (status === 'ACTIVE' && b.plan && plans.byKey(b.plan) && plans.byKey(b.plan).price > 0) {
         await setPlan(db, storeId, b.plan);
-        await db.query(`UPDATE stores SET billing_subscription_id = $2, billing_status = 'ACTIVE', billing_interval = $3, billing_period_end = $4, billing_test = $5, billing_updated_at = NOW() WHERE store_id = $1`,
-            [storeId, subId, b.interval === 'yearly' ? 'yearly' : 'monthly', b.current_period_end ? new Date(b.current_period_end) : null, !!b.test]);
+        // The webhook payload carries no `test` flag: keep what the approval return stored.
+        await db.query(`UPDATE stores SET billing_subscription_id = $2, billing_status = 'ACTIVE', billing_interval = $3, billing_period_end = COALESCE($4, billing_period_end), billing_test = COALESCE($5, billing_test), billing_updated_at = NOW() WHERE store_id = $1`,
+            [storeId, subId, b.interval === 'yearly' ? 'yearly' : 'monthly', b.current_period_end ? new Date(b.current_period_end) : null, b.test === undefined || b.test === null ? null : !!b.test]);
         return { changed: cur.plan_key !== b.plan, plan: b.plan };
     }
     // Not active. Only act when it is about the subscription we know (or we know none / the app says there is none).

@@ -694,7 +694,9 @@
     box.innerHTML = '<i class="fas fa-circle-check"></i> <b>Billed through Shopify · ' + (b.interval === 'yearly' ? 'yearly' : 'monthly') + (b.test ? ' · test' : '') + '</b>. ' +
       (b.period_end ? 'Next charge on ' + esc(dateShort(b.period_end)) + '. ' : '') + 'The charge appears on your Shopify bill; change or cancel any time from the <a href="' + esc(planData.billing_url) + '" target="_blank" rel="noopener">Shopify app</a>.';
   }
-  var planYearly = false;
+  var planYearly = false, planAwaitingBilling = false;
+  // Back from the Shopify approval tab: refresh the plan page.
+  window.addEventListener('focus', function () { if (planAwaitingBilling && current === 'plan') { planAwaitingBilling = false; loadPlan(); } });
   function renderTiers() {
     var cur = planData.plan;
     var curIdx = planData.plans.findIndex(function (p) { return p.key === cur.key; });
@@ -723,7 +725,7 @@
     if (!p.price && !window.confirm(planData.billing && planData.billing.subscription_id ? 'Move to Free? Your Shopify subscription is cancelled and the unused part is credited. Everything you built is kept.' : 'Select the Free plan?')) return;
     b.disabled = true; b.innerHTML = '<i class="fas fa-spinner fa-spin"></i> ' + (p.price ? 'Opening Shopify…' : 'Saving…');
     api('/my-store/select-plan', { method: 'POST', body: { plan: key, interval: planYearly ? 'yearly' : 'monthly' } }).then(function (r) {
-      if (r.data && r.data.needs_billing && r.data.billing_url) { toast('Approve the plan in Shopify; this page updates when you come back.', 'ok'); window.open(r.data.billing_url, '_blank', 'noopener'); setTimeout(function () { renderTiers(); }, 1500); return; }
+      if (r.data && r.data.needs_billing && r.data.billing_url) { toast('Approve the plan in Shopify; this page updates when you come back.', 'ok'); window.open(r.data.billing_url, '_blank', 'noopener'); planAwaitingBilling = true; setTimeout(function () { renderTiers(); }, 1500); return; }
       if (!r.ok || !r.data.success) { b.disabled = false; renderTiers(); return toast(r.data.error || 'Could not change the plan.', 'err'); }
       toast(p.name + ' plan selected.', 'ok');
       ent = r.data.entitlements || ent;
