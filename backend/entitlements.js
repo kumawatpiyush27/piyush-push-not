@@ -95,15 +95,19 @@ async function syncBilling(db, storeId, b) {
     if (status === 'ACTIVE' && b.plan && plans.byKey(b.plan) && plans.byKey(b.plan).price > 0) {
         await setPlan(db, storeId, b.plan);
         // The webhook payload carries no `test` flag: keep what the approval return stored.
-        await db.query(`UPDATE stores SET billing_subscription_id = $2, billing_status = 'ACTIVE', billing_interval = $3, billing_period_end = COALESCE($4, billing_period_end), billing_test = COALESCE($5, billing_test), billing_updated_at = NOW() WHERE store_id = $1`,
-            [storeId, subId, b.interval === 'yearly' ? 'yearly' : 'monthly', b.current_period_end ? new Date(b.current_period_end) : null, b.test === undefined || b.test === null ? null : !!b.test]);
+        await db.query(`UPDATE stores SET billing_subscription_id = $2, billing_status = 'ACTIVE', billing_interval = COALESCE($3, billing_interval, 'monthly'), billing_period_end = COALESCE($4, billing_period_end), billing_test = COALESCE($5, billing_test), billing_updated_at = NOW() WHERE store_id = $1`,
+            [storeId, subId, b.interval ? (b.interval === 'yearly' ? 'yearly' : 'monthly') : null, b.current_period_end ? new Date(b.current_period_end) : null, b.test === undefined || b.test === null ? null : !!b.test]);
         return { changed: cur.plan_key !== b.plan, plan: b.plan };
     }
     // Not active. Only act when it is about the subscription we know (or we know none / the app says there is none).
+    const explicit = !!(b && b.force); // the merchant picked Free, or the app was uninstalled
     const aboutCurrent = !subId || !cur.billing_subscription_id || subId === cur.billing_subscription_id || status === 'NONE';
     if (!aboutCurrent) return { changed: false, plan: cur.plan_key, ignored: true };
-    const wasPaid = !!(plans.byKey(cur.plan_key) && plans.byKey(cur.plan_key).price > 0);
-    if (wasPaid || status === 'NONE') await setPlan(db, storeId, 'free');
+    // Nothing was ever billed through Shopify and nobody asked for Free: a plan the
+    // team set by hand (e.g. Custom) must survive a routine "no subscription" sync.
+    if (status === 'NONE' && !cur.billing_subscription_id && !explicit) return { changed: false, plan: cur.plan_key, ignored: true };
+    const wasPaid = !!(plans.byKey(cur.plan_key) && plans.byKey(cur.plan_key).price > 0 || cur.plan_key === 'custom');
+    if (wasPaid || explicit) await setPlan(db, storeId, 'free');
     await db.query(`UPDATE stores SET billing_subscription_id = NULL, billing_status = $2, billing_interval = NULL, billing_period_end = NULL, billing_updated_at = NOW() WHERE store_id = $1`, [storeId, status]);
     return { changed: wasPaid, plan: 'free' };
 }
