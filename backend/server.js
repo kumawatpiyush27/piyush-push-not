@@ -703,7 +703,7 @@ app.post('/my-store/popup', async (req, res) => {
         const wantsLeadOn = (b.lead && b.lead.enabled === true) || (b.apply_preset && b.apply_preset.kind === 'lead' && !(b.lead && b.lead.enabled === false));
         if (wantsLeadOn) {
             const ent = await entitlements.get(getPool(), req.storeId);
-            if (!ent.lead_popup_unlocked) return res.status(403).json({ success: false, error: 'The lead popup is part of the Growth plan ($29/month) and above.', locked: 'lead_popup' });
+            if (!ent.lead_popup_unlocked) return res.status(403).json({ success: false, error: 'The lead popup is part of the Growth plan ($59/month).', locked: 'lead_popup' });
         }
         const settings = await popups.save(getPool(), req.storeId, b);
         res.json({ success: true, push: settings.push, lead: settings.lead });
@@ -732,7 +732,7 @@ app.get('/my-store/contacts', async (req, res) => {
 app.get('/my-store/contacts.csv', async (req, res) => {
     try {
         const ent = await entitlements.get(getPool(), req.storeId);
-        if (!ent.contacts_unlocked) return res.status(403).json({ success: false, error: 'CSV export is part of the Growth plan ($29/month) and above.', locked: 'contacts' });
+        if (!ent.contacts_unlocked) return res.status(403).json({ success: false, error: 'CSV export is part of the Growth plan ($59/month).', locked: 'contacts' });
         const r = await profiles.list(getPool(), req.storeId, { q: req.query.q, filter: req.query.filter, limit: 200, offset: 0 });
         let rows = r.contacts, off = 200;
         while (rows.length < 20000) { const more = await profiles.list(getPool(), req.storeId, { q: req.query.q, filter: req.query.filter, limit: 200, offset: off }); if (!more.contacts.length) break; rows = rows.concat(more.contacts); off += 200; }
@@ -802,7 +802,7 @@ app.post('/my-store/select-plan', async (req, res) => {
     const plan = plans.byKey(String((req.body && req.body.plan) || ''));
     const interval = req.body && req.body.interval === 'yearly' ? 'yearly' : 'monthly';
     if (!plan) return res.status(400).json({ success: false, error: 'Pick a plan first.' });
-    if (plan.price === null) return res.status(400).json({ success: false, error: 'Scale is set up with us: write to ' + plans.contactEmail() + ' and we switch you over.' });
+    if (plan.price === null) return res.status(400).json({ success: false, error: 'The Custom plan is set up with us: write to ' + plans.contactEmail() + ' and we switch you over.' });
     try {
         const db = getPool();
         const before = await entitlements.get(db, req.storeId);

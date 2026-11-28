@@ -622,7 +622,7 @@
       var old = wrap.querySelector('.lock-overlay'); if (old) old.remove();
       if (locked && pair[1]) {
         var o = document.createElement('div'); o.className = 'lock-overlay';
-        o.innerHTML = '<div class="lock-card"><span class="ic"><i class="fas fa-lock"></i></span><b>Unlock your plan to use segments</b><p>Segments are included in Starter ($9/month) and every plan above it. Your counts keep updating meanwhile.</p><button class="btn primary" type="button" data-unlock-plan><i class="fas fa-bolt"></i> Unlock your plan</button></div>';
+        o.innerHTML = '<div class="lock-card"><span class="ic"><i class="fas fa-lock"></i></span><b>Unlock your plan to use segments</b><p>Segments are included in Starter ($15/month) and Growth. Your counts keep updating meanwhile.</p><button class="btn primary" type="button" data-unlock-plan><i class="fas fa-bolt"></i> Unlock your plan</button></div>';
         wrap.appendChild(o);
       }
     });
@@ -707,7 +707,7 @@
       var btn;
       var sameInterval = !p.price || !planData.billing || !planData.billing.interval || planData.billing.interval === (planYearly ? 'yearly' : 'monthly');
       if (isCur && cur.selected && sameInterval) btn = '<button class="btn block" disabled><i class="fas fa-check"></i> ' + (p.price ? 'Current plan' : 'Selected') + '</button>';
-      else if (p.price === null) btn = '<a class="btn block" href="mailto:' + esc(planData.contact_email) + '?subject=' + encodeURIComponent('SmartPush Scale plan for ' + window.store.id) + '"><i class="far fa-envelope"></i> Contact us</a>';
+      else if (p.price === null) btn = '<a class="btn block" href="mailto:' + esc(planData.contact_email) + '?subject=' + encodeURIComponent('SmartPush Custom plan for ' + window.store.id) + '"><i class="far fa-envelope"></i> Contact us</a>';
       else btn = '<button class="btn block' + (i > curIdx || !cur.selected ? ' primary' : '') + '" data-req-plan="' + esc(p.key) + '"><i class="fas fa-' + (p.price ? 'bolt' : 'check') + '"></i> ' + (p.price ? (isCur ? 'Switch to ' + (planYearly ? 'yearly' : 'monthly') : 'Choose ' + esc(p.name)) : 'Move to Free') + '</button>';
       return '<div class="tier' + (isCur ? ' current' : '') + (tag === 'Most popular' ? ' recommended' : '') + '">' + (tag ? '<span class="tag">' + tag + '</span>' : '') +
         '<h3>' + esc(p.name) + '</h3><div class="price">' + (p.price === null ? 'Custom' : p.price ? (planYearly ? usd(p.price * (planData.annual_months || 10)) + '<small> / year</small>' : usd(p.price) + '<small> / month</small>') : 'Free') + '</div>' + (p.price ? '<div class="help">' + (planYearly ? usd(p.price) + ' / month billed yearly · 2 months free' : 'or ' + usd(p.price * (planData.annual_months || 10)) + ' / year · 2 months free') + '</div>' : '') +
@@ -889,7 +889,7 @@
     var p = ppData.push, l = ppData.lead;
     var st1 = '<span class="st ' + (p.enabled ? 'on' : 'off') + '"><i class="fas fa-bell"></i> Subscribe popup · ' + (p.enabled ? p.delay + 's after page load' : 'off') + '</span>';
     var st2 = '<span class="st ' + (l.enabled ? 'on' : 'off') + '"><i class="fas fa-address-card"></i> Lead popup · ' + (l.enabled ? (l.trigger === 'timer' ? l.delay + 's after page load' : l.trigger === 'second_page' ? 'on the 2nd page, +' + l.delay + 's' : l.delay + 's after the subscribe step') : 'off') + '</span>';
-    var hint = ppData.lead_popup_unlocked === false ? 'Lead popup goes live on Growth ($29). Design it now; nothing is lost.' : !p.enabled && !l.enabled ? 'Both popups are off: shoppers see nothing.' : (l.enabled && l.delay === 0 && l.trigger === 'after_push' ? 'Lead delay is 0: it opens the moment the subscribe popup closes.' : 'Never both at once. Each remembers its own answer.');
+    var hint = ppData.lead_popup_unlocked === false ? 'Lead popup goes live on Growth ($59). Design it now; nothing is lost.' : !p.enabled && !l.enabled ? 'Both popups are off: shoppers see nothing.' : (l.enabled && l.delay === 0 && l.trigger === 'after_push' ? 'Lead delay is 0: it opens the moment the subscribe popup closes.' : 'Never both at once. Each remembers its own answer.');
     $('popupFlow').innerHTML = st1 + '<span class="arrow"><i class="fas fa-arrow-right"></i></span>' + st2 + '<span class="hint">' + hint + '</span>';
   }
   function setSaved(saved) { var b = $('popupSave'); b.disabled = saved; b.innerHTML = saved ? '<i class="fas fa-check"></i> Saved' : '<i class="fas fa-check"></i> Save changes'; var b2 = $('popupSave2'); if (b2) { b2.disabled = saved; } }
@@ -915,7 +915,7 @@
   }
   function brandField() {
     if (ppData.can_remove_branding) return fld('Show "Powered by Retner.ai"', 'show_brand', 'check');
-    return '<label class="row-between" style="margin-bottom:10px;"><span>Show "Powered by Retner.ai" <span class="chip">Starter+</span></span><input type="checkbox" checked disabled></label><p class="sub">Removing the Retner line is part of Starter ($9) and above. <a href="#plan" data-view="plan">See plans</a></p>';
+    return '<label class="row-between" style="margin-bottom:10px;"><span>Show "Powered by Retner.ai" <span class="chip">Starter+</span></span><input type="checkbox" checked disabled></label><p class="sub">Removing the Retner line is part of Starter ($15) and Growth. <a href="#plan" data-view="plan">See plans</a></p>';
   }
   var COLORS = '<div class="field"><label>Colours</label><div class="pp-colors"><div><input type="color" data-pp="accent" value="__A__"><div class="help">Brand</div></div><div><input type="color" data-pp="bg" value="__B__"><div class="help">Background</div></div><div><input type="color" data-pp="text" value="__T__"><div class="help">Text</div></div></div></div>';
   function renderEditor() {
@@ -936,7 +936,7 @@
         '<p class="sub">To skip this popup and show the browser prompt directly, turn on "Skip the custom popup" in Settings.</p>';
     } else {
       html = '<div class="card"><h3>Lead popup</h3>' + (ppData.lead_popup_unlocked === false
-          ? '<div class="lock-inline"><span class="ic"><i class="fas fa-lock"></i></span><div><b>Part of Growth ($29/month)</b><p>Design and preview it here. It goes live on your storefront, and every phone number or email lands in Contacts, once you are on Growth or above.</p><button class="btn primary sm" type="button" data-unlock="lead"><i class="fas fa-bolt"></i> See plans</button></div></div>'
+          ? '<div class="lock-inline"><span class="ic"><i class="fas fa-lock"></i></span><div><b>Part of Growth ($59/month)</b><p>Design and preview it here. It goes live on your storefront, and every phone number or email lands in Contacts, once you are on Growth.</p><button class="btn primary sm" type="button" data-unlock="lead"><i class="fas fa-bolt"></i> See plans</button></div></div>'
           : fld('Show the lead popup', 'enabled', 'check')) +
         '<p class="sub">Asks for a phone number or email, separately from the subscribe popup. The lead is saved in Contacts even when notifications are blocked.</p>' +
         '<h3 style="margin-top:14px">When</h3>' + fld('Trigger', 'trigger', 'select', { options: [['after_push', 'After the subscribe step'], ['timer', 'On its own timer (after page load)'], ['second_page', 'On the 2nd page of the visit']], help: 'After the subscribe step = when the visitor answered, closed or skipped the subscribe popup (also works with the browser prompt).' }) +
@@ -1083,7 +1083,7 @@
     var review = (ent && ent.review_url) || 'https://apps.shopify.com/retner-smartpush-live/reviews';
     showModal({
       icon: 'fa-hourglass-end', title: 'Your 7-day free trial has ended',
-      html: '<p>Pick the plan you want to continue with: <b>Free</b> (1,000 impressions a month), <b>Starter</b> ($9), <b>Growth</b> ($29) or <b>Pro</b> ($79). Your subscribers, campaigns and automations are all kept.</p><p>Enjoying Retner? A review on the App Store helps us a lot.</p>',
+      html: '<p>Pick the plan you want to continue with: <b>Free</b> (1,000 impressions a month), <b>Starter</b> ($15) or <b>Growth</b> ($59). Your subscribers, campaigns and automations are all kept.</p><p>Enjoying Retner? A review on the App Store helps us a lot.</p>',
       actions: [
         { html: '<i class="fas fa-check"></i> Choose a plan', primary: true, onClick: function () { closeModal(); dismissPrompt('trial_ended'); showView('plan'); } },
         { html: '<i class="fas fa-star"></i> Leave a review', onClick: function () { window.open(review, '_blank', 'noopener'); } },
@@ -1092,9 +1092,9 @@
     });
   }
   var LOCK_COPY = {
-    segments: { title: 'Segments are part of Starter', why: '<p>Targeted segments come with <b>Starter</b> ($9/month) and every plan above it. Send campaigns to shoppers who added to cart, went quiet, or just joined.</p>', pills: '<span class="pill">Starter $9 · segments + no branding</span> <span class="pill">Growth $29 · + lead popup</span>' },
-    lead_popup: { title: 'The lead popup is part of Growth', why: '<p>The <b>Lead popup</b> collects phone numbers and emails and comes with <b>Growth</b> ($29/month) and above. Your design is saved and goes live the moment you upgrade.</p>', pills: '<span class="pill">Growth $29 · lead popup + Contacts</span> <span class="pill">Pro $79 · + API</span>' },
-    contacts: { title: 'Phone numbers and export are part of Growth', why: '<p>Full <b>Contacts</b> (phone, email, CSV export, WhatsApp filter) comes with <b>Growth</b> ($29/month) and above. Nothing is deleted; the values unlock when you upgrade.</p>', pills: '<span class="pill">Growth $29 · lead popup + Contacts</span> <span class="pill">Pro $79 · + API</span>' },
+    segments: { title: 'Segments are part of Starter', why: '<p>Targeted segments come with <b>Starter</b> ($15/month) and every plan above it. Send campaigns to shoppers who added to cart, went quiet, or just joined.</p>', pills: '<span class="pill">Starter $15 · segments + no branding</span> <span class="pill">Growth $59 · + lead popup</span>' },
+    lead_popup: { title: 'The lead popup is part of Growth', why: '<p>The <b>Lead popup</b> collects phone numbers and emails and comes with <b>Growth</b> ($59/month). Your design is saved and goes live the moment you upgrade.</p>', pills: '<span class="pill">Growth $59 · lead popup + Contacts + API</span> <span class="pill">Yearly · 2 months free</span>' },
+    contacts: { title: 'Phone numbers and export are part of Growth', why: '<p>Full <b>Contacts</b> (phone, email, CSV export, WhatsApp filter) comes with <b>Growth</b> ($59/month). Nothing is deleted; the values unlock when you upgrade.</p>', pills: '<span class="pill">Growth $59 · lead popup + Contacts + API</span> <span class="pill">Yearly · 2 months free</span>' },
   };
   function showUpgradeModal(reason) {
     var u = (ent && ent.usage) || {};
@@ -1104,7 +1104,7 @@
     showModal({
       icon: lock ? 'fa-lock' : 'fa-bolt', tone: lock ? '' : 'warn',
       title: lock ? lock.title : 'Free impressions used up',
-      html: why + (lock ? lock.pills : '<span class="pill">Starter $9 · 10,000 impressions</span> <span class="pill">Growth $29 · 50,000 + lead popup</span>'),
+      html: why + (lock ? lock.pills : '<span class="pill">Starter $15 · 10,000 impressions</span> <span class="pill">Growth $59 · 50,000 + lead popup</span>'),
       actions: [
         { html: '<i class="fas fa-bolt"></i> See plans', primary: true, onClick: function () { closeModal(); if (!lock) dismissPrompt('limit_reached'); showView('plan'); } },
         { label: 'Not now', onClick: function () { closeModal(); if (!lock) dismissPrompt('limit_reached'); } },
@@ -1141,7 +1141,7 @@
     { view: 'contacts', target: '#view-contacts .kpis', place: 'below', title: 'Every person in one place', text: 'Contacts joins all of a shopper\'s devices with the phone, email and orders we learn from the popup, logins and checkouts. Export to CSV or use it in Retner for WhatsApp and SMS.' },
     { view: 'segments', target: '#segBehaviour .seg-tile', place: 'right', title: 'Ready-made segments', text: 'Counted live from visits, carts and orders. Click <b>Send campaign</b> on any segment to open the creator with that audience selected. On the Free plan the counts stay visible and the cards unlock with an upgrade.' },
     { view: 'analytics', target: '#analytics-root .ra2-kpis', place: 'below', title: 'Measure what worked', text: 'Sends, clicks, click rate and attributed revenue over time, plus your best campaigns and automations. Switch tabs for campaigns, automations and the live event feed.' },
-    { view: 'plan', target: '#tiers .tier', place: 'right', title: 'Plans in one place', text: 'Each plan adds one thing. <b>Free</b>: 1,000 impressions, Retner line on the popup. <b>Starter ($9)</b>: no branding + segments. <b>Growth ($29)</b>: lead popup + Contacts with phone, email and export. <b>Pro ($79)</b>: 250,000 impressions + API. Yearly = two months free. Your 7-day trial has everything; pick a plan when it ends.' },
+    { view: 'plan', target: '#tiers .tier', place: 'right', title: 'Plans in one place', text: 'Each plan adds one thing. <b>Free</b>: 1,000 impressions, Retner line on the popup. <b>Starter ($15)</b>: no branding + segments. <b>Growth ($59)</b>: lead popup + Contacts with phone, email and export. Need more than 50,000? <b>Custom</b>: write to us. Yearly = two months free. Your 7-day trial has everything; pick a plan when it ends.' },
     { view: 'settings', target: '#view-settings .settings-grid .card', place: 'right', title: 'Last step: your branding', text: 'Store name, logo and contact email appear on every notification. Set a dashboard password to sign in here without Shopify. That is the whole product. You can replay this tour any time from <b>Take a tour</b> in the top bar.' },
   ];
   var tourStep = -1, tourTarget = null, tourTimer = null;

@@ -17,8 +17,7 @@ const UNLIMITED_SENTINEL = 1000000; // monthly_limit stored for Unlimited stores
 
 // Each tier unlocks one headline thing on top of the previous one:
 // Free = try it · Starter = your brand (no Retner line) + segments ·
-// Growth = collect leads (lead popup + full Contacts + CSV) ·
-// Pro = volume + API/webhooks · Scale = custom.
+// Growth = collect leads (lead popup + full Contacts + CSV + API) · Custom = contact us.
 const PLANS = [
     {
         key: 'free', name: 'Free', limit: 1000, price: 0, currency: 'USD', segments: false, branding: true, lead_popup: false, contacts_full: false, api: false,
@@ -26,24 +25,19 @@ const PLANS = [
         features: ['1,000 impressions a month', 'Unlimited subscribers', 'All popup designs', 'Campaigns and all automations', '"Powered by Retner" on the popup', 'Segments and lead popup locked (preview only)'],
     },
     {
-        key: 'starter', name: 'Starter', limit: 10000, price: 9, currency: 'USD', segments: true, branding: false, lead_popup: false, contacts_full: false, api: false,
+        key: 'starter', name: 'Starter', limit: 10000, price: 15, currency: 'USD', segments: true, branding: false, lead_popup: false, contacts_full: false, api: false,
         blurb: 'Your brand, your audiences.',
         features: ['10,000 impressions a month', 'Remove "Powered by Retner"', 'Segments: cart, inactive, buyers, new', 'Email support'],
     },
     {
-        key: 'growth', name: 'Growth', limit: 50000, price: 29, currency: 'USD', segments: true, branding: false, lead_popup: true, contacts_full: true, api: false,
+        key: 'growth', name: 'Growth', limit: 50000, price: 59, currency: 'USD', segments: true, branding: false, lead_popup: true, contacts_full: true, api: false,
         blurb: 'Collect phone numbers and emails.',
-        features: ['50,000 impressions a month', 'Lead popup: phone, email, reward code', 'Contacts with phone and email, CSV export', 'WhatsApp opt-in filter', 'Everything in Starter', 'Priority support'],
+        features: ['50,000 impressions a month', 'Lead popup: phone, email, reward code', 'Contacts with phone and email, CSV export', 'WhatsApp opt-in filter', 'API and webhooks (coming)', 'Everything in Starter', 'Priority support'],
     },
     {
-        key: 'pro', name: 'Pro', limit: 250000, price: 79, currency: 'USD', segments: true, branding: false, lead_popup: true, contacts_full: true, api: true,
-        blurb: 'For high-volume stores and big launches.',
-        features: ['250,000 impressions a month', 'API and webhooks: send contacts to your CRM', 'Everything in Growth', 'Onboarding call'],
-    },
-    {
-        key: 'scale', name: 'Scale', limit: null, price: null, currency: 'USD', segments: true, branding: false, lead_popup: true, contacts_full: true, api: true,
-        blurb: 'No cap, custom integrations, dedicated manager.',
-        features: ['Unlimited impressions', 'Everything in Pro', 'Custom integrations', 'Dedicated account manager', 'Invoice billing for agencies'],
+        key: 'custom', name: 'Custom', limit: null, price: null, currency: 'USD', segments: true, branding: false, lead_popup: true, contacts_full: true, api: true,
+        blurb: 'More than 50,000 a month? We set it up for you.',
+        features: ['Custom impression allowance', 'Everything in Growth', 'Custom integrations', 'Dedicated account manager', 'Invoice billing for agencies'],
     },
 ];
 // Yearly = two months free (shown on the plan pages).
@@ -63,17 +57,16 @@ function byKey(key) {
     return PLANS.find((p) => p.key === key) || null;
 }
 
-// The plan a store is on. stores.plan_key wins ("unlimited" from the first
-// ladder maps to Pro); stores without one are derived from the allowance the
-// super admin set.
-const LEGACY_KEYS = { unlimited: 'pro' };
+// The plan a store is on. stores.plan_key wins (older keys map to the nearest
+// current plan; a bigger stores.monthly_limit still applies as a custom
+// allowance); stores without one are derived from the allowance the super admin set.
+const LEGACY_KEYS = { unlimited: 'growth', pro: 'growth', scale: 'custom' };
 function planForStore(row) {
     const r = row || {};
     const keyed = byKey(LEGACY_KEYS[r.plan_key] || r.plan_key);
     if (keyed) return keyed;
     const n = Number(r.monthly_limit);
-    if (n >= UNLIMITED_SENTINEL) return byKey('scale');
-    if (n >= 250000) return byKey('pro');
+    if (n >= UNLIMITED_SENTINEL) return byKey('custom');
     if (n >= 50000) return byKey('growth');
     if (n >= 10000) return byKey('starter');
     return byKey('free');
@@ -142,7 +135,7 @@ function entitlements(row, usage, now) {
         contacts_unlocked: trial.active || !!plan.contacts_full,
         api_unlocked: trial.active || !!plan.api,
         // The cheapest plan that unlocks each locked feature (for the lock cards).
-        unlock: { segments: 'starter', branding: 'starter', lead_popup: 'growth', contacts: 'growth', api: 'pro' },
+        unlock: { segments: 'starter', branding: 'starter', lead_popup: 'growth', contacts: 'growth', api: 'growth' },
         usage: {
             limit,
             unlimited: limit === null,
