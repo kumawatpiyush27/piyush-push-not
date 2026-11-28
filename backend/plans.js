@@ -163,7 +163,20 @@ function entitlements(row, usage, now) {
         },
         review_url: reviewUrl(),
         contact_email: contactEmail(),
+        // Shopify Billing state as last synced by the app (null when on Free / never billed).
+        billing: row && row.billing_subscription_id ? {
+            subscription_id: row.billing_subscription_id, status: row.billing_status || 'ACTIVE', interval: row.billing_interval || 'monthly',
+            period_end: row.billing_period_end ? new Date(row.billing_period_end).toISOString() : null, test: !!row.billing_test,
+        } : null,
     };
+}
+
+// The app's plan page in the Shopify admin; ?pick=<plan>&interval=<monthly|yearly>
+// sends the merchant straight to Shopify's approval screen.
+function billingUrl(storeId, planKey, interval) {
+    const clientId = process.env.SHOPIFY_API_KEY || process.env.SHOPIFY_CLIENT_ID || 'd5c35985fb2e26a210f931c4b6a92c87';
+    const q = planKey ? `?pick=${encodeURIComponent(planKey)}&interval=${interval === 'yearly' ? 'yearly' : 'monthly'}` : '';
+    return `https://admin.shopify.com/store/${storeId}/apps/${clientId}/app/plan${q}`;
 }
 
 function mailto(plan, storeId) {
@@ -174,4 +187,4 @@ function mailto(plan, storeId) {
     return `mailto:${contactEmail()}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }
 
-module.exports = { PLANS, ANNUAL_MONTHS, TRIAL_DAYS, UNLIMITED_SENTINEL, byKey, planForStore, planForLimit, trialState, effectiveLimit, entitlements, contactEmail, reviewUrl, mailto };
+module.exports = { PLANS, ANNUAL_MONTHS, billingUrl, TRIAL_DAYS, UNLIMITED_SENTINEL, byKey, planForStore, planForLimit, trialState, effectiveLimit, entitlements, contactEmail, reviewUrl, mailto };

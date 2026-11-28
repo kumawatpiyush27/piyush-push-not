@@ -13,13 +13,19 @@ function ensureColumns(db) {
             ADD COLUMN IF NOT EXISTS trial_started_at TIMESTAMPTZ,
             ADD COLUMN IF NOT EXISTS trial_ends_at TIMESTAMPTZ,
             ADD COLUMN IF NOT EXISTS trial_extended_at TIMESTAMPTZ,
-            ADD COLUMN IF NOT EXISTS plan_prompts JSONB NOT NULL DEFAULT '{}'::jsonb`)
+            ADD COLUMN IF NOT EXISTS plan_prompts JSONB NOT NULL DEFAULT '{}'::jsonb,
+            ADD COLUMN IF NOT EXISTS billing_subscription_id TEXT,
+            ADD COLUMN IF NOT EXISTS billing_status TEXT,
+            ADD COLUMN IF NOT EXISTS billing_interval TEXT,
+            ADD COLUMN IF NOT EXISTS billing_period_end TIMESTAMPTZ,
+            ADD COLUMN IF NOT EXISTS billing_test BOOLEAN,
+            ADD COLUMN IF NOT EXISTS billing_updated_at TIMESTAMPTZ`)
             .catch((e) => { columnsReady = null; throw e; });
     }
     return columnsReady;
 }
 
-const ROW_COLS = 'store_id, monthly_limit, plan_key, trial_started_at, trial_ends_at, trial_extended_at, plan_prompts, created_at';
+const ROW_COLS = 'store_id, monthly_limit, plan_key, trial_started_at, trial_ends_at, trial_extended_at, plan_prompts, created_at, billing_subscription_id, billing_status, billing_interval, billing_period_end, billing_test';
 
 // The store row with its trial started: the first read after this feature
 // shipped starts the 7-day trial, so every store (old or new) gets it once.
@@ -75,4 +81,30 @@ async function setPlan(db, storeId, planKey) {
     return p;
 }
 
-module.exports = { ensureColumns, loadRow, get, dismissPrompt, setPlan };
+// What Shopify Billing says about the store, from the app (approval return,
+// APP_SUBSCRIPTIONS_UPDATE webhook, uninstall). ACTIVE with a known plan sets
+// that plan; anything else about the current subscription drops to Free.
+// Returns { changed, plan }.
+async function syncBilling(db, storeId, b) {
+    await ensureColumns(db);
+    const status = String((b && b.status) || 'NONE').toUpperCase();
+    const { rows } = await db.query('SELECT plan_key, billing_subscription_id FROM stores WHERE store_id = $1', [storeId]);
+    if (!rows[0]) throw Object.assign(new Error('Store not found'), { status: 404 });
+    const cur = rows[0];
+    const subId = (b && b.subscription_id) || null;
+    if (status === 'ACTIVE' && b.plan && plans.byKey(b.plan) && plans.byKey(b.plan).price > 0) {
+        await setPlan(db, storeId, b.plan);
+        await db.query(`UPDATE stores SET billing_subscription_id = $2, billing_status = 'ACTIVE', billing_interval = $3, billing_period_end = $4, billing_test = $5, billing_updated_at = NOW() WHERE store_id = $1`,
+            [storeId, subId, b.interval === 'yearly' ? 'yearly' : 'monthly', b.current_period_end ? new Date(b.current_period_end) : null, !!b.test]);
+        return { changed: cur.plan_key !== b.plan, plan: b.plan };
+    }
+    // Not active. Only act when it is about the subscription we know (or we know none / the app says there is none).
+    const aboutCurrent = !subId || !cur.billing_subscription_id || subId === cur.billing_subscription_id || status === 'NONE';
+    if (!aboutCurrent) return { changed: false, plan: cur.plan_key, ignored: true };
+    const wasPaid = !!(plans.byKey(cur.plan_key) && plans.byKey(cur.plan_key).price > 0);
+    if (wasPaid || status === 'NONE') await setPlan(db, storeId, 'free');
+    await db.query(`UPDATE stores SET billing_subscription_id = NULL, billing_status = $2, billing_interval = NULL, billing_period_end = NULL, billing_updated_at = NOW() WHERE store_id = $1`, [storeId, status]);
+    return { changed: wasPaid, plan: 'free' };
+}
+
+module.exports = { ensureColumns, loadRow, get, dismissPrompt, setPlan, syncBilling };

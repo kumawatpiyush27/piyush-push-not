@@ -63,6 +63,10 @@ function bearer(req) {
     return h.startsWith('Bearer ') ? h.slice(7).trim() : null;
 }
 
+function isAppToken(token) {
+    try { verifySsoToken(token); return true; } catch { return false; }
+}
+
 // Store id from a dashboard session token, or — for server-to-server calls
 // from the Shopify app — from a short-lived token signed with the app secret.
 function storeIdFromToken(token) {
@@ -82,6 +86,8 @@ function requireStore(req, res, next) {
         if (!token) return res.status(401).json({ success: false, error: 'login_required' });
         const storeId = storeIdFromToken(token);
         if (!storeId) return res.status(401).json({ success: false, error: 'login_required' });
+        // Server-to-server call from the Shopify app (vs. a merchant's dashboard session).
+        req.fromApp = isAppToken(token);
         const asked = (req.query && req.query.storeId) || (req.body && req.body.storeId);
         if (asked && asked !== storeId) return res.status(403).json({ success: false, error: 'forbidden' });
         req.storeId = storeId;

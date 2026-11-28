@@ -658,7 +658,8 @@ app.get('/my-store/plan', async (req, res) => {
             plans: plans.PLANS,
             annual_months: plans.ANNUAL_MONTHS,
             contact_email: plans.contactEmail(),
-            pending_request: await pendingPlanRequest(db, req.storeId),
+            billing: ent.billing,
+            billing_url: plans.billingUrl(req.storeId),
         });
     } catch (e) {
         console.error('Plan error:', e.message);
@@ -795,27 +796,39 @@ app.get('/my-store/entitlements', async (req, res) => {
 // The merchant picks their plan (after, or during, the trial). It applies at
 // once; a paid choice also leaves a plan request so the team follows up on
 // billing (no automatic charge).
+// Plan changes happen through Shopify Billing in the app. The dashboard can only
+// pick Free when nothing is billed; otherwise it gets a billing_url to open.
 app.post('/my-store/select-plan', async (req, res) => {
     const plan = plans.byKey(String((req.body && req.body.plan) || ''));
+    const interval = req.body && req.body.interval === 'yearly' ? 'yearly' : 'monthly';
     if (!plan) return res.status(400).json({ success: false, error: 'Pick a plan first.' });
     if (plan.price === null) return res.status(400).json({ success: false, error: 'Scale is set up with us: write to ' + plans.contactEmail() + ' and we switch you over.' });
     try {
         const db = getPool();
-        await ensurePlanRequests(db);
-        await entitlements.setPlan(db, req.storeId, plan.key);
-        if (plan.price > 0) {
-            const pending = await pendingPlanRequest(db, req.storeId);
-            if (pending) await db.query('UPDATE plan_requests SET plan = $1, note = $2, created_at = NOW() WHERE id = $3', [plan.key, 'selected by merchant', pending.id]);
-            else await db.query('INSERT INTO plan_requests (store_id, plan, note) VALUES ($1, $2, $3)', [req.storeId, plan.key, 'selected by merchant']);
-        } else {
-            await db.query(`UPDATE plan_requests SET status = 'dismissed', resolved_at = NOW() WHERE store_id = $1 AND status = 'pending'`, [req.storeId]);
+        const before = await entitlements.get(db, req.storeId);
+        if (plan.price > 0 || before.billing) {
+            return res.status(409).json({ success: false, needs_billing: true, billing_url: plans.billingUrl(req.storeId, plan.key, interval), error: plan.price > 0 ? 'Paid plans are approved through Shopify. Opening the approval screen…' : 'Your subscription is cancelled from the Shopify app. Opening it…' });
         }
+        await entitlements.setPlan(db, req.storeId, plan.key);
+        await ensurePlanRequests(db);
+        await db.query(`UPDATE plan_requests SET status = 'dismissed', resolved_at = NOW() WHERE store_id = $1 AND status = 'pending'`, [req.storeId]);
         const ent = await entitlements.get(db, req.storeId);
-        res.json({ success: true, plan: ent.plan, entitlements: ent, pending_request: await pendingPlanRequest(db, req.storeId), contact_email: plans.contactEmail() });
+        res.json({ success: true, plan: ent.plan, entitlements: ent, contact_email: plans.contactEmail() });
     } catch (e) {
         console.error('Select plan error:', e.message);
         res.status(e.status || 500).json({ success: false, error: e.status ? e.message : 'Could not change your plan. Please try again.' });
     }
+});
+// Shopify Billing state, from the app only (approval return, webhook, uninstall).
+app.post('/my-store/billing-sync', async (req, res) => {
+    if (!req.fromApp) return res.status(403).json({ success: false, error: 'forbidden' });
+    try {
+        const db = getPool();
+        const r = await entitlements.syncBilling(db, req.storeId, req.body || {});
+        const ent = await entitlements.get(db, req.storeId);
+        console.log(`Billing sync ${req.storeId}: ${String((req.body || {}).status || 'NONE')} → ${r.plan}${r.changed ? ' (changed)' : ''}${r.ignored ? ' (ignored: other subscription)' : ''} [${(req.body || {}).reason || ''}]`);
+        res.json({ success: true, plan: ent.plan, entitlements: ent, changed: r.changed });
+    } catch (e) { console.error('Billing sync error:', e.message); res.status(e.status || 500).json({ success: false, error: e.status ? e.message : 'Could not sync billing' }); }
 });
 // Popup dismissed: trial_ended (once), limit_reached (per month), tour (once).
 app.post('/my-store/prompts/dismiss', async (req, res) => {

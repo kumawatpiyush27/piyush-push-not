@@ -668,7 +668,7 @@
       $('pu-used').textContent = num(u.used); $('pu-left').textContent = u.limit === null ? 'Unlimited' : num(u.remaining); $('pu-reset').textContent = dateShort(u.resets_on);
       renderTrialBox(tr, p);
       $('planContact').href = 'mailto:' + r.data.contact_email + '?subject=' + encodeURIComponent('SmartPush custom plan for ' + window.store.id);
-      renderPending(r.data.pending_request);
+      renderPending();
       renderTiers();
     });
   }
@@ -686,38 +686,45 @@
         '<a class="btn sm" href="' + esc(review) + '" target="_blank" rel="noopener"><i class="fas fa-star"></i> Leave a review</a>';
     }
   }
-  function renderPending(req) {
-    var box = $('planPending');
-    if (!req) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+  // Shopify Billing status (paid plans are approved and charged through Shopify).
+  function renderPending() {
+    var box = $('planPending'), b = planData.billing;
+    if (!b || !b.subscription_id) { box.classList.add('hidden'); box.innerHTML = ''; return; }
     box.classList.remove('hidden');
-    box.innerHTML = '<i class="fas fa-circle-check"></i> <b>' + esc(req.plan_name) + ' plan selected</b> on ' + esc(dateShort(req.created_at)) + '. It is active now; we will email you about billing' +
-      (req.mailto ? ' — or <a href="' + esc(req.mailto) + '" target="_blank" rel="noopener">email us</a> if you have questions.' : '.');
+    box.innerHTML = '<i class="fas fa-circle-check"></i> <b>Billed through Shopify · ' + (b.interval === 'yearly' ? 'yearly' : 'monthly') + (b.test ? ' · test' : '') + '</b>. ' +
+      (b.period_end ? 'Next charge on ' + esc(dateShort(b.period_end)) + '. ' : '') + 'The charge appears on your Shopify bill; change or cancel any time from the <a href="' + esc(planData.billing_url) + '" target="_blank" rel="noopener">Shopify app</a>.';
   }
+  var planYearly = false;
   function renderTiers() {
-    var cur = planData.plan, pending = planData.pending_request;
+    var cur = planData.plan;
     var curIdx = planData.plans.findIndex(function (p) { return p.key === cur.key; });
+    if (planData.billing && planData.billing.interval === 'yearly' && !planData._intervalSet) { planYearly = true; planData._intervalSet = true; }
+    var sw = $('planInterval'); if (sw) sw.querySelectorAll('button').forEach(function (x) { x.classList.toggle('active', (x.getAttribute('data-interval') === 'yearly') === planYearly); });
     $('tiers').innerHTML = planData.plans.map(function (p, i) {
       var onTrial = !!(planData.trial && planData.trial.active);
       var isCur = p.key === cur.key && !cur.custom_limit;
       var tag = isCur ? (cur.selected ? 'Your plan' : (onTrial ? 'After the trial' : 'Current plan')) : (p.key === 'growth' && curIdx < 2 ? 'Most popular' : '');
       var btn;
-      if (isCur && cur.selected) btn = '<button class="btn block" disabled><i class="fas fa-check"></i> Selected</button>';
+      var sameInterval = !p.price || !planData.billing || !planData.billing.interval || planData.billing.interval === (planYearly ? 'yearly' : 'monthly');
+      if (isCur && cur.selected && sameInterval) btn = '<button class="btn block" disabled><i class="fas fa-check"></i> ' + (p.price ? 'Current plan' : 'Selected') + '</button>';
       else if (p.price === null) btn = '<a class="btn block" href="mailto:' + esc(planData.contact_email) + '?subject=' + encodeURIComponent('SmartPush Scale plan for ' + window.store.id) + '"><i class="far fa-envelope"></i> Contact us</a>';
-      else btn = '<button class="btn block' + (i > curIdx || !cur.selected ? ' primary' : '') + '" data-req-plan="' + esc(p.key) + '"><i class="fas fa-check"></i> Select ' + esc(p.name) + '</button>';
+      else btn = '<button class="btn block' + (i > curIdx || !cur.selected ? ' primary' : '') + '" data-req-plan="' + esc(p.key) + '"><i class="fas fa-' + (p.price ? 'bolt' : 'check') + '"></i> ' + (p.price ? (isCur ? 'Switch to ' + (planYearly ? 'yearly' : 'monthly') : 'Choose ' + esc(p.name)) : 'Move to Free') + '</button>';
       return '<div class="tier' + (isCur ? ' current' : '') + (tag === 'Most popular' ? ' recommended' : '') + '">' + (tag ? '<span class="tag">' + tag + '</span>' : '') +
-        '<h3>' + esc(p.name) + '</h3><div class="price">' + (p.price === null ? 'Custom' : p.price ? usd(p.price) + '<small> / month</small>' : 'Free') + '</div>' + (p.price ? '<div class="help">or ' + usd(p.price * (planData.annual_months || 10)) + ' / year · 2 months free</div>' : '') +
+        '<h3>' + esc(p.name) + '</h3><div class="price">' + (p.price === null ? 'Custom' : p.price ? (planYearly ? usd(p.price * (planData.annual_months || 10)) + '<small> / year</small>' : usd(p.price) + '<small> / month</small>') : 'Free') + '</div>' + (p.price ? '<div class="help">' + (planYearly ? usd(p.price) + ' / month billed yearly · 2 months free' : 'or ' + usd(p.price * (planData.annual_months || 10)) + ' / year · 2 months free') + '</div>' : '') +
         '<div class="limit"><i class="fas fa-' + (p.limit === null ? 'infinity' : 'paper-plane') + '"></i> ' + (p.limit === null ? 'Unlimited impressions' : num(p.limit) + ' impressions / month') + '</div>' +
         '<p class="blurb">' + esc(p.blurb) + '</p><ul>' + p.features.map(function (f) { return '<li><i class="fas fa-check"></i>' + esc(f) + '</li>'; }).join('') + '</ul>' + btn + '</div>';
     }).join('');
   }
+  var pi = $('planInterval'); if (pi) pi.addEventListener('click', function (e) { var b = e.target.closest('[data-interval]'); if (!b || !planData) return; planYearly = b.getAttribute('data-interval') === 'yearly'; renderTiers(); });
   $('tiers').addEventListener('click', function (e) {
     var b = e.target.closest('[data-req-plan]'); if (!b || !planData) return;
     var key = b.getAttribute('data-req-plan');
     var p = planData.plans.filter(function (x) { return x.key === key; })[0]; if (!p) return;
-    if (!window.confirm('Select the ' + p.name + ' plan (' + (p.limit === null ? 'unlimited impressions' : num(p.limit) + ' impressions a month') + (p.price ? ', ' + usd(p.price) + '/month' : ', free') + ')?' + (p.price ? ' It applies right away; we will email you about billing, nothing is charged automatically.' : ''))) return;
-    b.disabled = true; b.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving…';
-    api('/my-store/select-plan', { method: 'POST', body: { plan: key } }).then(function (r) {
-      if (!r.ok || !r.data.success) { b.disabled = false; b.innerHTML = '<i class="fas fa-check"></i> Select ' + esc(p.name); return toast(r.data.error || 'Could not change the plan.', 'err'); }
+    if (!p.price && !window.confirm(planData.billing && planData.billing.subscription_id ? 'Move to Free? Your Shopify subscription is cancelled and the unused part is credited. Everything you built is kept.' : 'Select the Free plan?')) return;
+    b.disabled = true; b.innerHTML = '<i class="fas fa-spinner fa-spin"></i> ' + (p.price ? 'Opening Shopify…' : 'Saving…');
+    api('/my-store/select-plan', { method: 'POST', body: { plan: key, interval: planYearly ? 'yearly' : 'monthly' } }).then(function (r) {
+      if (r.data && r.data.needs_billing && r.data.billing_url) { toast('Approve the plan in Shopify; this page updates when you come back.', 'ok'); window.open(r.data.billing_url, '_blank', 'noopener'); setTimeout(function () { renderTiers(); }, 1500); return; }
+      if (!r.ok || !r.data.success) { b.disabled = false; renderTiers(); return toast(r.data.error || 'Could not change the plan.', 'err'); }
       toast(p.name + ' plan selected.', 'ok');
       ent = r.data.entitlements || ent;
       loadPlan();

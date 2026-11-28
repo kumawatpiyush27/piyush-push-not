@@ -18,7 +18,7 @@
   <script src="/js/analytics.js?v=2" defer></script>
   <script src="/js/campaign-preview.js?v=2" defer></script>
   <script src="/js/campaigns.js?v=2" defer></script>
-  <script src="/app/app.js?v=16" defer></script>
+  <script src="/app/app.js?v=17" defer></script>
 </head>
 <body>
   <!-- LOGIN -->
@@ -337,8 +337,9 @@
           </div>
           <div class="trial-box hidden" id="planTrial" style="margin-top:20px;"></div>
           <div class="ok-box hidden" id="planPending" style="margin-top:20px;"></div>
-          <h2 class="section-title">Choose a plan</h2>
-          <p class="muted" style="margin:-8px 0 16px;">Request a plan and we switch you over, usually the same day. No charge until you confirm with us.</p>
+          <div class="row-between" style="flex-wrap:wrap;gap:10px;"><div><h2 class="section-title" style="margin-bottom:4px;">Choose a plan</h2>
+          <p class="muted" style="margin:0 0 16px;">Paid plans are approved and billed through Shopify; the plan is live the moment you approve. Pick one during the trial and the charge starts only when the trial ends.</p></div>
+          <div class="seg" id="planInterval"><button data-interval="monthly" class="active">Monthly</button><button data-interval="yearly">Yearly · 2 months free</button></div></div>
           <div class="tiers" id="tiers"><div class="muted">Loading plans…</div></div>
           <div class="card" style="margin-top:20px;">
             <div class="row-between">
