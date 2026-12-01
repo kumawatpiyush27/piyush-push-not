@@ -44,9 +44,10 @@
   function updateSendLabel(mode) {
     var b = $('btnSend');
     if (!b || b.disabled) return;
-    b.innerHTML = mode === 'later'
-      ? '<i class="fas fa-calendar-check"></i> Schedule campaign'
-      : '<i class="fas fa-paper-plane"></i> Send campaign';
+    var reach = $('estReach') ? $('estReach').textContent : '';
+    var who = reach && reach !== '…' ? reach + ' subscriber' + (reach === '1' ? '' : 's') : 'subscribers';
+    var ic = window.RUI ? window.RUI.i('send', 15) : '';
+    b.innerHTML = ic + (mode === 'later' ? 'Schedule for ' + who : 'Send to ' + who);
   }
   function onScheduleMode(mode) {
     var input = $('scheduleTime');
@@ -111,37 +112,42 @@
   }
 
   // --------------------------------------------------------------- history
+  // [label, chip tone, tooltip]
   var STATUS = {
-    sent: ['Sent', 'grey', ''],
-    sending: ['Sending', 'blue', 'Being sent right now.'],
-    scheduled: ['Scheduled', 'amber', ''],
-    missed: ['Missed', 'red', 'Not sent: the server was unavailable at the scheduled time. Create it again to send it.'],
-    cancelled: ['Cancelled', 'grey', 'Cancelled before it was sent.'],
-    expired: ['Offer ended', 'grey', 'Not sent because the offer had already ended.'],
+    sent: ['Sent ✓', 'ok', ''],
+    sending: ['Sending', 'cv', 'Being sent right now.'],
+    scheduled: ['Scheduled', 'data', ''],
+    missed: ['Missed', 'bad', 'Not sent: the server was unavailable at the scheduled time. Create it again to send it.'],
+    cancelled: ['Cancelled', 'mute', 'Cancelled before it was sent.'],
+    expired: ['Offer ended', 'mute', 'Not sent because the offer had already ended.'],
   };
   function statusBadge(c) {
-    var s = STATUS[c.status] || [c.status || 'Sent', 'grey', ''];
-    return '<span class="rc-badge rc-' + s[1] + '"' + (s[2] ? ' title="' + esc(s[2]) + '"' : '') + '>' + esc(s[0]) + '</span>';
+    var s = STATUS[c.status] || [c.status || 'Sent ✓', 'ok', ''];
+    return '<span class="chip sm ' + s[1] + '"' + (s[2] ? ' title="' + esc(s[2]) + '"' : '') + '>' + esc(s[0]) + '</span>';
   }
   function isDelivered(c) { return c.status === 'sent' || !c.status; }
   // Same keys as SEGMENTS in backend/automations.js.
   var SEGMENT_NAMES = { all: 'All subscribers', active_7d: 'Active 7 days', active_30d: 'Active 30 days', new_7d: 'New this week', inactive_30d: 'Inactive 30+ days', cart_30d: 'Added to cart', buyers_30d: 'Bought recently', chrome: 'Chrome', safari: 'Safari / iPhone', firefox: 'Firefox', edge: 'Edge' };
   function segmentName(key) { return SEGMENT_NAMES[key] || (key ? key : 'All subscribers'); }
+  function num(n) { return Number(n || 0).toLocaleString('en-IN'); }
   function historyRow(c) {
+    var U = window.RUI;
     var when = c.status === 'scheduled' && c.scheduled_at
-      ? '<span class="rc-when"><i class="far fa-clock"></i> ' + esc(fmt(c.scheduled_at)) + '</span>'
-      : esc(c.created_at ? new Date(c.created_at).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '-');
-    var type = (c.type === 'flash' ? '⚡ Flash sale' : 'Regular') + (c.segment && c.segment !== 'all' ? '<div class="rc-seg"><i class="fas fa-users"></i> ' + esc(segmentName(c.segment)) + '</div>' : '');
+      ? '<span title="Scheduled">' + esc(fmt(c.scheduled_at)) + '</span>'
+      : esc(c.created_at ? new Date(c.created_at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '—');
+    var flash = c.type === 'flash';
+    var tile = U ? (flash ? U.tile('alarm', 'tp', 42) : U.tile('megaphone', 'tm', 42)) : '';
     var msg = String(c.message || '');
-    var action = c.status === 'scheduled'
-      ? ' <button class="rc-cancel" type="button" data-cancel="' + esc(c.id) + '">Cancel</button>' : '';
-    return '<tr class="rc-row">' +
-      '<td>' + when + '</td>' +
-      '<td>' + type + '</td>' +
-      '<td class="rc-title">' + esc(c.title) + '</td>' +
-      '<td class="rc-msg" title="' + esc(msg) + '">' + esc(msg.length > 60 ? msg.slice(0, 60) + '…' : msg) + '</td>' +
-      '<td>' + statusBadge(c) + action + '</td>' +
-      '<td>' + (isDelivered(c) ? '<span class="rc-count">' + Number(c.sent_count || 0).toLocaleString('en-IN') + '</span>' : '—') + '</td>' +
+    var delivered = isDelivered(c), sent = Number(c.sent_count) || 0, tracked = c.clicks !== null && c.clicks !== undefined, clicks = Number(c.clicks) || 0;
+    var action = c.status === 'scheduled' ? '<button class="link" type="button" data-cancel="' + esc(c.id) + '" style="font-size:12px;color:var(--pd);display:block;margin-top:4px">Cancel</button>' : '';
+    return '<tr>' +
+      '<td class="full"><div class="tt">' + tile + '<div><b>' + esc(c.title) + (flash ? ' <span class="chip data sm" style="margin-left:4px">⚡ Flash</span>' : '') + '</b><small title="' + esc(msg) + '">' + esc(msg) + '</small></div></div></td>' +
+      '<td class="hm"><span class="chip sm">' + esc(segmentName(c.segment)) + '</span></td>' +
+      '<td class="muted num" style="font-size:13px;white-space:nowrap">' + when + '</td>' +
+      '<td class="r num serif">' + (delivered ? num(sent) : '—') + '</td>' +
+      '<td class="r num hm">' + (delivered && tracked ? num(clicks) : '—') + '</td>' +
+      '<td class="r num hm">' + (delivered && sent && tracked ? (Math.round((clicks / sent) * 1000) / 10) + '%' : '—') + '</td>' +
+      '<td class="hm">' + statusBadge(c) + action + '</td>' +
       '</tr>';
   }
   function cancel(id, btn) {
