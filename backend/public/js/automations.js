@@ -118,7 +118,7 @@
   var ORDER = ['welcome', 'abandoned_cart', 'browse_abandonment', 'price_drop', 'back_in_stock', 'order_thank_you', 'winback'];
 
   // ------------------------------------------------------------------ state
-  var S = { el: null, api: null, store: null, data: null, edit: null, busy: false };
+  var S = { el: null, api: null, store: null, data: null, edit: null, busy: false, filter: 'all' };
 
   // --------------------------------------------------------------- helpers
   function esc(v) {
@@ -192,14 +192,19 @@
 
   // ------------------------------------------------------------- loading
   function load() {
-    S.el.innerHTML = '<div class="ra"><div class="ra-loading"><i class="fas fa-spinner fa-spin"></i> Loading automations…</div></div>';
+    var U = window.RUI;
+    if (!S.data) {
+      S.el.innerHTML = '<div class="hello"><div><h1>Automations</h1><p>Set them up once — they run on their own every 5 minutes.</p></div></div>' +
+        U.bandSkeleton('b-g', 'alarm', ['Running', 'Sent · 30 days', 'Clicks', 'Cart orders recovered']) +
+        '<div class="au-grid mt">' + [1, 2, 3].map(function () { return '<div class="card auto"><div class="h2"><span class="tile skel-b"></span><div style="flex:1"><b class="skel">Automation name</b><p class="skel" style="margin-top:6px">Loading description text</p></div></div><div class="ast skel-b" style="height:64px"></div></div>'; }).join('') + '</div>';
+    }
     return S.api('/my-store/automations').then(function (r) {
       if (!r.ok || !r.data.success) {
-        S.el.innerHTML = '<div class="ra"><div class="ra-alert ra-alert-err">Could not load automations. ' + esc(r.data.error || '') + ' <button class="ra-btn" data-act="reload">Try again</button></div></div>';
+        S.el.innerHTML = '<div class="hello"><div><h1>Automations</h1></div></div><div class="card">' + U.empty('', 'Could not load automations', esc(r.data.error || 'Check your connection and try again.'), '<button class="btn sm o" data-act="reload">Try again</button>') + '</div>';
         return;
       }
       S.data = r.data;
-      // Deep link from the ideas feed (window.__openAutomation = key): open that editor straight away.
+      // Deep link from the ideas feed / Overview (window.__openAutomation = key): open that editor straight away.
       var want = window.__openAutomation; window.__openAutomation = null;
       if (want && S.data.automations && S.data.automations[want] !== undefined) { openEditor(want); return; }
       if (S.edit) renderEditor(); else renderList();
@@ -207,76 +212,100 @@
   }
 
   // ------------------------------------------------------------- list view
+  // Design data per automation: short name, 3D icon + tint, trigger -> action chips.
+  var LOOK = {
+    welcome: { name: 'Welcome', icon: 'phone', tint: 'tg', flow: ['Subscribes', 'Push right away'] },
+    abandoned_cart: { name: 'Abandoned cart', icon: 'bag', tint: 'tp', flow: ['Leaves a cart', 'Up to 3 reminders'] },
+    browse_abandonment: { name: 'Browse abandonment', icon: 'bottle', tint: 'tg', flow: ['Views a product', 'Push reminder'] },
+    price_drop: { name: 'Price drop', icon: 'coupon', tint: 'tp', flow: ['Price falls', 'Push'] },
+    back_in_stock: { name: 'Back in stock', icon: 'ticket', tint: 'tm', flow: ['Restocked', 'Push'] },
+    order_thank_you: { name: 'Order thank-you', icon: 'coins', tint: 'tm', flow: ['Places an order', 'Push + code'] },
+    winback: { name: 'Win-back', icon: 'medal', tint: 'tg', flow: ['30 days inactive', 'Push + code'] },
+  };
+
   function checklistItem(state, title, text) {
-    var icon = state === 'ok' ? 'fa-circle-check' : state === 'warn' ? 'fa-circle-exclamation' : 'fa-circle-info';
-    return '<div class="ra-check ra-check-' + state + '"><i class="fas ' + icon + '"></i><div><div class="ra-check-title">' + esc(title) + '</div><div class="ra-check-text">' + text + '</div></div></div>';
+    return '<div class="' + state + '"><span class="st-ic">' + window.RUI.i(state === 'ok' ? 'check' : 'info', 12) + '</span><div><b>' + esc(title) + '</b>' + text + '</div></div>';
   }
 
+  // Setup checks; shown only while something needs attention.
   function renderChecklist() {
     var h = S.data.health || {};
     var popupOk = h.new_subscribers_7d > 0 || h.visitors_seen_24h > 0;
     var trackOk = h.carts_tracked_7d > 0 || h.product_views_7d > 0 || h.visitors_seen_24h > 0;
-    return '<section class="ra-card ra-checklist"><h3>Setup checklist</h3><div class="ra-checks">' +
-      checklistItem(popupOk ? 'ok' : 'warn', 'Push popup is live on your store',
+    var allOk = popupOk && trackOk && h.engine_ok && h.order_detection;
+    if (allOk) return '';
+    return '<section class="card clip mt"><div class="hd"><h3>Set-up <em>checks.</em></h3><p>Fix these so every automation can run.</p></div><div class="checks" style="border-top:1px solid var(--line)">' +
+      checklistItem(popupOk ? 'ok' : 'warn', 'Push popup is live',
         popupOk ? esc(num(h.new_subscribers_7d)) + ' new subscribers this week · ' + esc(num(h.subscribers)) + ' total'
-          : 'No new subscribers this week. Make sure the <b>Retner SmartPush</b> app embed is on: Shopify admin → Online Store → Themes → Customize → App embeds.') +
+          : 'No new subscribers this week. Turn on the <b>Retner SmartPush</b> app embed: Online Store → Themes → Customize → App embeds.') +
       checklistItem(trackOk ? 'ok' : 'warn', 'Shopper activity tracking',
-        trackOk ? esc(num(h.carts_tracked_7d)) + ' carts and ' + esc(num(h.product_views_7d)) + ' product views tracked in 7 days'
-          : 'Waiting for the first subscriber to visit your store after this update (usually within a few hours).') +
+        trackOk ? esc(num(h.carts_tracked_7d)) + ' carts and ' + esc(num(h.product_views_7d)) + ' product views in 7 days'
+          : 'Waiting for the first subscriber to visit your store (usually within a few hours).') +
       checklistItem(h.engine_ok ? 'ok' : 'warn', 'Automation engine',
         h.engine_ok ? 'Running every 5 minutes · last run ' + esc(ago(h.engine_last_run)) : 'Not running yet' + (h.engine_last_run ? ' · last run ' + esc(ago(h.engine_last_run)) : '') + '. It starts automatically after deployment.') +
       (h.order_detection
-        ? checklistItem('ok', 'Instant order detection', esc(num(h.orders_tracked_7d)) + ' orders from subscribers in 7 days. Cart reminders stop right after a purchase.')
+        ? checklistItem('ok', 'Instant order detection', esc(num(h.orders_tracked_7d)) + ' orders from subscribers in 7 days.')
         : checklistItem('warn', 'Instant order detection is off',
-            'Stops cart reminders the moment someone buys and shows recovered revenue. ' +
-            '<a class="ra-link" target="_blank" rel="noopener" href="' + esc(h.order_detection_setup_url || '#') + '">Turn on in Shopify admin →</a>')) +
+            'Stops cart reminders the moment someone buys and shows recovered revenue. <a target="_blank" rel="noopener" href="' + esc(h.order_detection_setup_url || '#') + '">Turn on in Shopify admin →</a>')) +
       '</div></section>';
   }
 
   function statusPill(key) {
-    if (needsReview(key)) return '<span class="ra-pill ra-pill-warn">Review needed</span>';
-    return isOn(key) ? '<span class="ra-pill ra-pill-on">On</span>' : '<span class="ra-pill">Off</span>';
+    var U = window.RUI;
+    if (needsReview(key)) return U.chip('Review needed', 'warn sm');
+    return isOn(key) ? U.chip('On', 'ok sm') : U.chip('Off', 'sm');
   }
 
   function card(key) {
-    var m = META[key];
+    var U = window.RUI, m = META[key], L = LOOK[key];
     var s = (S.data.stats && S.data.stats[key]) || { sent: 0, clicks: 0 };
-    var extra = '';
-    if (key === 'abandoned_cart') extra = '<div class="ra-stat"><b>' + esc(num(S.data.health.open_carts)) + '</b><span>Open carts</span></div>';
-    if (key === 'welcome' && s.sent_all_time) extra = '<div class="ra-stat"><b>' + esc(num(s.sent_all_time)) + '</b><span>Sent all-time</span></div>';
-    if ((key === 'price_drop' || key === 'back_in_stock') && isOn(key)) {
-      extra = '<div class="ra-stat"><b>' + esc(num(key === 'price_drop' ? S.data.health.products_watched : S.data.health.products_sold_out)) + '</b><span>' + (key === 'price_drop' ? 'Products watched' : 'Sold out now') + '</span></div>';
-    }
-    if (s.revenue) extra += '<div class="ra-stat"><b>' + esc(money(s.revenue)) + '</b><span>Revenue (' + esc(num(s.orders)) + ' orders)</span></div>';
-    var review = needsReview(key)
-      ? '<div class="ra-note">We imported your old settings. Please review the text and timing, then turn it on.</div>' : '';
-    if (key === 'order_thank_you' && !S.data.health.order_detection) {
-      review += '<div class="ra-note">Needs instant order detection. <a class="ra-link" target="_blank" rel="noopener" href="' + esc(S.data.health.order_detection_setup_url || '#') + '">Turn it on in Shopify admin →</a></div>';
-    }
-    return '<div class="ra-card ra-auto" data-key="' + key + '">' +
-      '<div class="ra-auto-head"><div class="ra-icon"><i class="fas ' + m.icon + '"></i></div>' +
-      '<div class="ra-auto-title"><div class="ra-row"><h4>' + esc(m.name) + '</h4>' + statusPill(key) + '</div><p>' + esc(m.desc) + '</p></div></div>' +
-      review +
-      '<div class="ra-stats"><div class="ra-stat"><b>' + esc(num(s.sent)) + '</b><span>Sent (30 days)</span></div>' +
-      '<div class="ra-stat"><b>' + esc(num(s.clicks)) + '</b><span>Clicks</span></div>' +
-      '<div class="ra-stat"><b>' + esc(ctr(s)) + '</b><span>Click rate</span></div>' + extra + '</div>' +
-      '<div class="ra-auto-foot"><label class="ra-switch" title="Turn on/off"><input type="checkbox" data-act="toggle" data-key="' + key + '"' + (isOn(key) ? ' checked' : '') + '><span></span></label>' +
-      '<span class="ra-foot-text">' + (isOn(key) ? 'Running automatically' : 'Turned off') + '</span>' +
-      '<button class="ra-btn" data-act="edit" data-key="' + key + '"><i class="fas fa-pen"></i> ' + (isOn(key) ? 'Edit' : 'Set up') + '</button></div>' +
+    var on = isOn(key), h = S.data.health || {};
+    var flow = L.flow.slice();
+    if (key === 'winback' && S.data.automations.winback && S.data.automations.winback.inactive_days) flow[0] = S.data.automations.winback.inactive_days + ' days inactive';
+    var extra = [];
+    if (key === 'abandoned_cart') extra.push(num(h.open_carts) + ' open carts');
+    if (key === 'welcome' && s.sent_all_time) extra.push(num(s.sent_all_time) + ' sent all time');
+    if (key === 'price_drop' && on) extra.push(num(h.products_watched) + ' products watched');
+    if (key === 'back_in_stock' && on) extra.push(num(h.products_sold_out) + ' sold out now');
+    if (s.revenue) extra.push(money(s.revenue) + ' from ' + num(s.orders) + ' orders');
+    var notes = '';
+    if (needsReview(key)) notes += '<div class="warnline">We imported your old settings. Review the text and timing, then turn it on.</div>';
+    if (key === 'order_thank_you' && !h.order_detection) notes += '<div class="warnline">Needs instant order detection. <a target="_blank" rel="noopener" href="' + esc(h.order_detection_setup_url || '#') + '">Turn it on in Shopify admin →</a></div>';
+    return '<div class="card auto' + (on ? '' : ' off') + '" data-key="' + key + '">' +
+      '<div class="h2">' + U.tile(L.icon, L.tint, 52) + '<div><b>' + esc(L.name) + ' ' + statusPill(key) + '</b><p>' + esc(m.desc) + '</p></div></div>' +
+      '<div class="flow"><span class="chip">' + esc(flow[0]) + '</span>' + U.i('arr') + '<span class="chip">' + esc(flow[1]) + '</span></div>' + notes +
+      '<div class="ast"><div><b class="num">' + esc(num(s.sent)) + '</b><small>Sent · 30 days</small></div><div><b class="num">' + esc(num(s.clicks)) + '</b><small>Clicks</small></div><div><b class="num">' + esc(ctr(s)) + '</b><small>Click rate</small></div></div>' +
+      '<div class="ft"><label class="switch" title="Turn on or off"><input type="checkbox" data-act="toggle" data-key="' + key + '"' + (on ? ' checked' : '') + ' aria-label="' + esc(L.name) + ' on or off"><span></span></label>' +
+      '<span>' + (on ? 'Running' : 'Off') + '</span>' + (extra.length ? '<span class="muted" style="font-size:12px">· ' + esc(extra.join(' · ')) + '</span>' : '') +
+      '<button class="btn sm ' + (on ? 'o' : 'k') + '" data-act="edit" data-key="' + key + '">' + (on ? 'Edit' : 'Set up') + '</button></div>' +
       '</div>';
   }
 
   function renderList() {
-    var html = '<div class="ra">' +
-      '<div class="ra-head"><div><h2>Automations</h2><p>Set them up once — they run on their own every 5 minutes.</p></div>' +
-      '<button class="ra-btn ra-btn-ghost" data-act="reload"><i class="fas fa-rotate"></i> Refresh</button></div>' +
+    var U = window.RUI, h = S.data.health || {}, st = S.data.stats || {};
+    var running = ORDER.filter(isOn).length, off = ORDER.length - running;
+    var sent = 0, clicks = 0;
+    ORDER.forEach(function (k) { if (st[k]) { sent += Number(st[k].sent) || 0; clicks += Number(st[k].clicks) || 0; } });
+    var cartOrders = st.abandoned_cart ? Number(st.abandoned_cart.orders) || 0 : 0;
+    var list = ORDER.filter(function (k) { return S.filter === 'all' || (S.filter === 'on' ? isOn(k) : !isOn(k)); });
+    var engine = h.engine_ok ? U.chip('<span class="dot" style="background:var(--kd)"></span>Engine ran ' + esc(ago(h.engine_last_run)), 'cv') : U.chip('Engine not running yet', 'warn');
+    var html = '<div class="hello"><div><h1>Automations</h1><p>Set them up once — they run on their own every 5 minutes.</p></div>' +
+      '<div class="r">' + engine + '<button class="btn o" data-act="reload">' + U.i('refresh', 15) + 'Refresh</button></div></div>' +
+      U.band('b-g', 'alarm', [
+        ['Running', running + ' of ' + ORDER.length, off ? off + ' switched off' : 'all switched on'],
+        ['Sent · 30 days', num(sent), 'across automations'],
+        ['Clicks', num(clicks), sent ? ((clicks / sent) * 100).toFixed(1) + '% click rate' : 'no sends yet'],
+        ['Cart orders recovered', num(cartOrders), 'after a cart reminder · 30 days'],
+      ]) +
       renderChecklist() +
-      '<div class="ra-grid">' + ORDER.map(card).join('') + '</div>' +
-      '<h3 class="ra-subhead">Coming next</h3><div class="ra-grid">' +
-      SOON.map(function (c) {
-        return '<div class="ra-card ra-auto ra-soon"><div class="ra-auto-head"><div class="ra-icon"><i class="fas ' + c.icon + '"></i></div>' +
-          '<div class="ra-auto-title"><div class="ra-row"><h4>' + esc(c.name) + '</h4><span class="ra-pill">' + esc(c.badge) + '</span></div><p>' + esc(c.desc) + '</p></div></div></div>';
-      }).join('') + '</div></div>';
+      '<div class="hd flat" style="padding-top:24px"><div class="seg">' +
+      [['all', 'All', ORDER.length], ['on', 'Running', running], ['off', 'Off', off]].map(function (x) {
+        return '<button data-act="filter" data-f="' + x[0] + '" class="' + (S.filter === x[0] ? 'on' : '') + '">' + x[1] + '<span>' + x[2] + '</span></button>';
+      }).join('') + '</div></div>' +
+      '<div class="au-grid">' + (list.length ? list.map(card).join('') : '<div class="card" style="grid-column:1/-1">' + U.empty('alarm', S.filter === 'on' ? 'Nothing running yet' : 'Everything is switched on', S.filter === 'on' ? 'Turn on Welcome first, then Abandoned cart.' : 'Nice — every automation is working for you.') + '</div>') +
+      (S.filter !== 'on' ? SOON.map(function (c) {
+        return '<div class="card auto soon"><div class="h2">' + U.tile('scooter', 'ti', 52) + '<div><b>' + esc(c.name) + ' ' + U.chip('Coming soon', 'data sm') + '</b><p>' + esc(c.desc) + '</p></div></div><p class="hint" style="margin-top:auto">Waiting for Shopify approval — we’ll switch it on for you.</p></div>';
+      }).join('') : '') + '</div>';
     S.el.innerHTML = html;
   }
 
@@ -326,7 +355,7 @@
         '<div class="ra-step-meta">' + (st.enabled ? 'After ' + esc(delayLabel(st.delay_minutes)) : 'Off') + '</div>' +
         '<span class="ra-pill ' + (st.enabled ? 'ra-pill-on' : '') + '">' + (st.enabled ? 'On' : 'Off') + '</span></button>';
     }).join('');
-    return '<div class="ra-card ra-timeline"><div class="ra-step ra-step-trigger"><div class="ra-step-title"><i class="fas fa-bolt"></i> Trigger</div>' +
+    return '<div class="ra-card ra-timeline"><div class="ra-step ra-step-trigger"><div class="ra-step-title">Trigger</div>' +
       '<div class="ra-step-meta">Subscriber adds to cart and leaves</div></div>' + items +
       '<div class="ra-hint" style="margin-top:12px">Wait times count from the shopper\'s last cart activity.</div></div>';
   }
@@ -404,16 +433,16 @@
     var body = render(c.body, v) || 'Message';
     var img = c.image || (['abandoned_cart', 'browse_abandonment', 'price_drop', 'back_in_stock'].indexOf(S.edit.key) !== -1 ? 'product' : '');
     var imgHtml = img === 'product'
-      ? '<div class="ra-pv-img ra-pv-img-ph"><i class="fas fa-shirt"></i><span>Product photo</span></div>'
+      ? '<div class="ra-pv-img ra-pv-img-ph">' + window.RUI.img('bag', 40) + '<span>Product photo</span></div>'
       : img ? '<img class="ra-pv-img" src="' + esc(img) + '" alt="">' : '';
     var btn = S.edit.key === 'welcome' ? 'Visit store' : (c.button || 'Open');
     var domain = (S.store && S.store.domain) || 'yourstore.com';
     return '<div class="ra-card ra-preview"><h4>Live preview</h4>' +
       '<div class="ra-pv-label">Android</div><div class="ra-pv-android">' +
-      '<div class="ra-pv-app"><i class="fab fa-chrome"></i> Chrome · ' + esc(domain) + ' · now</div>' +
+      '<div class="ra-pv-app">Chrome · ' + esc(domain) + ' · now</div>' +
       '<div class="ra-pv-title">' + esc(title) + '</div><div class="ra-pv-body">' + esc(body) + '</div>' + imgHtml +
       '<div class="ra-pv-actions">' + esc(btn).toUpperCase() + '</div></div>' +
-      '<div class="ra-pv-label">Windows / Mac</div><div class="ra-pv-desktop"><div class="ra-pv-logo"><i class="fas fa-store"></i></div><div>' +
+      '<div class="ra-pv-label">Windows / Mac</div><div class="ra-pv-desktop"><div class="ra-pv-logo">' + esc(((S.store && (S.store.name || S.store.id)) || 'S').slice(0, 2).toUpperCase()) + '</div><div>' +
       '<div class="ra-pv-title">' + esc(title) + '</div><div class="ra-pv-body">' + esc(body) + '</div><div class="ra-pv-site">' + esc(domain) + '</div>' +
       '<div class="ra-pv-dbtn">' + esc(btn) + '</div></div></div>' +
       '<div class="ra-hint" style="margin-top:10px">Preview uses sample data. Real notifications show the shopper\'s own product, cart total and store logo.</div></div>';
@@ -428,21 +457,20 @@
     var review = needsReview(e.key) ? '<div class="ra-alert ra-alert-warn">These are your old settings. Check the text and timing of every reminder so no old test text reaches shoppers, then save and turn it on.</div>' : '';
 
     S.el.innerHTML = '<div class="ra">' +
-      '<div class="ra-head"><div class="ra-row"><button class="ra-btn ra-btn-ghost" data-act="back"><i class="fas fa-arrow-left"></i> Back</button>' +
-      '<h2 style="margin:0 0 0 8px">' + esc(m.name) + '</h2>' + statusPill(e.key) + '</div></div>' +
+      '<div class="hello"><div><button class="back" data-act="back">' + window.RUI.i('back', 13) + 'Automations</button><h1>' + esc(LOOK[e.key].name) + ' <em>' + (on ? 'running.' : 'set-up.') + '</em></h1><p>' + esc(m.desc) + '</p></div><div class="r">' + statusPill(e.key) + '</div></div>' +
       review + errors + msg +
-      '<div class="ra-how"><b>How it works:</b><ul>' + m.how.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div>' +
+      '<div class="ra-how"><b>How it works</b><ul>' + m.how.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div>' +
       '<div class="ra-editor' + (e.key === 'abandoned_cart' ? ' ra-editor-3' : '') + '">' +
       timelineHtml() +
       '<div class="ra-card ra-form">' + formHtml() + '</div>' +
       '<div class="ra-preview-col">' + previewHtml() + '</div>' +
       '</div>' +
       '<div class="ra-actions">' +
-      '<button class="ra-btn" data-act="test"><i class="fas fa-paper-plane"></i> Send test to this browser</button>' +
+      '<button class="btn o" data-act="test">' + window.RUI.i('bell', 15) + 'Send test to this browser</button>' +
       '<span class="ra-spacer"></span>' +
-      '<button class="ra-btn" data-act="save" data-enable="keep">Save</button>' +
-      (on ? '<button class="ra-btn ra-btn-danger" data-act="save" data-enable="off">Turn off</button>'
-        : '<button class="ra-btn ra-btn-primary" data-act="save" data-enable="on">Save &amp; turn on</button>') +
+      '<button class="btn o" data-act="save" data-enable="keep">Save</button>' +
+      (on ? '<button class="btn danger" data-act="save" data-enable="off">Turn off</button>'
+        : '<button class="btn k" data-act="save" data-enable="on">Save &amp; turn on</button>') +
       '</div></div>';
 
     var f = S.el.querySelector('[data-field="' + e.focus + '"]');
@@ -546,6 +574,7 @@
       e.cfg = clone(r.data.config);
       if (e.key === 'abandoned_cart') { while (e.cfg.steps.length < 3) e.cfg.steps.push({ enabled: false, delay_minutes: [60, 1440, 4320][e.cfg.steps.length], title: '', body: '', button: 'Complete order', image: '', discount_code: '' }); }
       e.msg = { type: 'ok', text: cfg.enabled ? 'Saved. This automation is now running.' : 'Saved. This automation is turned off.' };
+      if (window.__retnerAutomationsChanged) window.__retnerAutomationsChanged();
       return S.api('/my-store/automations').then(function (r2) {
         if (r2.ok && r2.data.success) S.data = r2.data;
         renderEditor();
@@ -563,6 +592,7 @@
       if (!r.ok || !r.data.success) {
         alert('Could not update: ' + ((r.data.errors || [r.data.error]).join('\n') || 'unknown error') + '\nOpen “Set up” to fix it.');
       }
+      if (window.__retnerAutomationsChanged) window.__retnerAutomationsChanged();
       load();
     });
   }
@@ -621,6 +651,7 @@
     if (act === 'toggle') return; // handled by change
     ev.preventDefault();
     if (act === 'reload') load();
+    else if (act === 'filter') { S.filter = t.getAttribute('data-f'); renderList(); }
     else if (act === 'edit') openEditor(t.getAttribute('data-key'));
     else if (act === 'back') { S.edit = null; load(); }
     else if (act === 'step') { S.edit.step = Number(t.getAttribute('data-step')); S.edit.msg = null; renderEditor(); }

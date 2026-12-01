@@ -1,0 +1,23 @@
+/* Retner SmartPush — design tokens */
+:root{
+  /* neutrals */
+  --base:#FAFAF7; --surface:#FFFFFF; --sunk:#F3F2EC; --line:#ECEBE5; --line2:#DFDED7;
+  --ink:#202923; --ink2:#565E58; --ink3:#8B928D; --ink4:#B9BEBA;
+  /* Khus (retention / success) */
+  --kt:#E3F5EA; --k:#25B865; --kd:#0E7C45;
+  /* Peach (sales) */
+  --pt:#FFE7E2; --p:#FF8A7A; --pd:#E8335E;
+  /* Mango (marketing) */
+  --mt:#FFF1CC; --m:#FFB21E; --md:#F25C0C;
+  /* gradients */
+  --g-coral:linear-gradient(135deg,#FF9A8B 0%,#F4637A 100%);
+  --g-mango:linear-gradient(160deg,#FFF6DB 0%,#FFE7A6 55%,#FFD36A 100%);
+  --g-blush:linear-gradient(165deg,#FFF7F4 0%,#FFE7E2 75%,#FFD5CC 100%);
+  --g-mint:linear-gradient(165deg,#F6FCF8 0%,#E3F5EA 70%,#D2EFDD 100%);
+  --g-retention:linear-gradient(165deg,#DDF5E7 0%,#BDE9CE 100%);
+  /* type */
+  --font-serif:'Newsreader',Georgia,serif;
+  --font-sans:'Geist',system-ui,sans-serif;
+  /* radius */
+  --r-card:24px; --r-hero:28px; --r-input:14px; --r-tile:13px; --r-pill:999px;
+}
