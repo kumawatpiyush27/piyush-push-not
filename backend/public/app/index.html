@@ -4,32 +4,32 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Retner SmartPush</title>
-  <link rel="icon" href="/logo.png">
+  <link rel="icon" href="/app/assets/app-icon.png">
+  <meta name="theme-color" content="#FAFAF7">
+  <link rel="preload" href="/app/assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/app/assets/fonts/Newsreader-Variable.woff2" as="font" type="font/woff2" crossorigin>
+  <!-- Font Awesome: small glyphs inside the media picker (media.js) only -->
   <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-  <link rel="stylesheet" href="/css/automations.css?v=3">
-  <link rel="stylesheet" href="/css/dashboard.css?v=5">
-  <link rel="stylesheet" href="/app/app.css?v=15">
+  <link rel="stylesheet" href="/app/app.css?v=24">
   <script>window.__RETNER_STORE__ = "__RETNER_STORE_JSON__";</script>
-  <script src="/js/automations.js?v=4" defer></script>
+  <script src="/app/ui.js?v=2" defer></script>
+  <script src="/js/automations.js?v=5" defer></script>
   <script src="/js/media.js?v=2" defer></script>
-  <script src="/js/analytics.js?v=2" defer></script>
-  <script src="/js/campaign-preview.js?v=2" defer></script>
-  <script src="/js/campaigns.js?v=2" defer></script>
-  <script src="/app/app.js?v=19" defer></script>
+  <script src="/js/analytics.js?v=3" defer></script>
+  <script src="/js/campaign-preview.js?v=3" defer></script>
+  <script src="/js/campaigns.js?v=3" defer></script>
+  <script src="/app/app.js?v=25" defer></script>
 </head>
 <body>
   <!-- LOGIN -->
   <div id="login" class="lg-wrap hidden">
     <form class="lg-card" id="loginForm" autocomplete="on">
-      <img src="/full-logo.png" alt="Retner SmartPush">
-      <h1>Welcome back</h1>
-      <p>Sign in to your push dashboard</p>
+      <div class="brand" data-logo><b>retner</b><em>SmartPush</em></div>
+      <h1>Welcome <em>back.</em></h1>
+      <p>Sign in to your push dashboard.</p>
       <div class="field"><label for="storeId">Store ID</label><input class="input" id="storeId" placeholder="e.g. mystore" autocomplete="username"></div>
       <div class="field"><label for="password">Password</label><input class="input" type="password" id="password" placeholder="••••••••" autocomplete="current-password"></div>
-      <button class="btn primary lg block" type="submit" id="loginBtn">Sign in</button>
+      <button class="btn k lg block" type="submit" id="loginBtn">Sign in</button>
       <div class="lg-error hidden" id="loginError"></div>
       <div class="lg-note">New here or forgot your password? Open the dashboard from your <b>Shopify admin → Apps → Retner SmartPush → Open Dashboard</b>. You can set a password in Settings.</div>
     </form>
@@ -37,355 +37,287 @@
 
   <!-- APP -->
   <div id="app" class="app">
-    <div class="frame">
-      <header class="topbar">
-        <div class="brand"><img src="/full-logo.png" alt="Retner SmartPush"></div>
-        <nav class="nav" id="topnav">
-          <button data-view="home">Home</button>
-          <button data-view="campaigns">Campaigns</button>
-          <button data-view="automations">Automations</button>
-          <button data-view="subscribers">Subscribers</button>
-          <button data-view="segments">Segments</button>
-          <button data-view="contacts">Contacts</button>
-          <button data-view="popups">Popups</button>
-          <button data-view="analytics">Analytics</button>
-          <button data-view="plan">Plan</button>
-        </nav>
-        <div class="tb-right">
-          <button class="btn sm guide-btn" id="guideBtn" title="Guided tour of every feature"><i class="fas fa-wand-magic-sparkles"></i> Take a tour</button>
-          <button class="icon-btn" id="bellBtn" aria-label="Notifications" title="What's new"><i class="far fa-bell"></i><span class="dot hidden" id="bellDot"></span></button>
-          <button class="icon-btn" data-view="settings" aria-label="Settings" title="Settings"><i class="fas fa-gear"></i></button>
-          <div class="avatar" id="avatar" title="">R</div>
+    <aside class="side" id="side" aria-label="Main navigation">
+      <div class="brand" data-logo><b>retner</b><em>SmartPush</em></div>
+      <div class="store">
+        <button type="button" id="storeBtn" aria-haspopup="true" aria-expanded="false">
+          <span class="av" id="storeAv">R</span>
+          <span class="nm"><b id="storeName">Your store</b><small id="storeDomain">&nbsp;</small></span>
+          <span data-i="down" style="color:var(--ink3)"></span>
+        </button>
+        <div class="menu hidden" id="storeMenu" role="menu">
+          <button type="button" data-view="settings" role="menuitem"><span data-i="sliders"></span>Store settings</button>
+          <button type="button" id="guideBtn" role="menuitem"><span data-i="spark"></span>Take a tour</button>
+          <button type="button" id="helpBtn" role="menuitem"><span data-i="help"></span>Help</button>
+          <hr>
+          <button type="button" id="logoutBtn" role="menuitem"><span data-i="out"></span>Log out</button>
         </div>
+      </div>
+      <nav class="nav" id="topnav">
+        <button type="button" data-view="home"><span data-i="home"></span>Overview</button>
+        <div class="grp"><i style="background:var(--m)"></i>Engage</div>
+        <button type="button" data-view="campaigns"><span data-i="mega"></span>Campaigns</button>
+        <button type="button" data-view="automations"><span data-i="zap"></span>Automations<span class="b hidden" id="autoOffBadge"></span></button>
+        <button type="button" data-view="popups"><span data-i="win"></span>Popups</button>
+        <div class="grp"><i style="background:var(--k)"></i>Audience</div>
+        <button type="button" data-view="subscribers"><span data-i="users"></span>Subscribers</button>
+        <button type="button" data-view="segments"><span data-i="layers"></span>Segments</button>
+        <button type="button" data-view="contacts"><span data-i="card"></span>Contacts</button>
+        <div class="grp"><i style="background:var(--p)"></i>Insights</div>
+        <button type="button" data-view="analytics"><span data-i="chart"></span>Analytics</button>
+        <div class="grp"><i style="background:var(--ink)"></i>Account</div>
+        <button type="button" data-view="plan"><span data-i="bill"></span>Plan &amp; billing</button>
+        <button type="button" data-view="settings"><span data-i="sliders"></span>Settings</button>
+      </nav>
+      <button type="button" class="trial hidden" id="trialCard" data-view="plan">
+        <small id="trialLbl">Free trial</small>
+        <b id="trialDays">&nbsp;</b>
+        <div class="bar"><i id="trialBar"></i></div>
+        <span class="go" id="trialCta">Choose a plan <span data-i="arr"></span></span>
+      </button>
+    </aside>
+    <div class="scrim hidden" id="scrim"></div>
+
+    <div class="main">
+      <header class="top">
+        <button type="button" class="ib mb" id="menuBtn" aria-label="Open menu"><span data-i="menu"></span></button>
+        <div class="crumb" id="crumb"></div>
+        <button type="button" class="s" id="searchBtn"><span data-i="search"></span><span>Search or jump to…</span><kbd>⌘K</kbd></button>
+        <button type="button" class="ib mb sp" id="searchBtnM" aria-label="Search"><span data-i="search"></span></button>
+        <button type="button" class="ib" id="bellBtn" aria-label="Notifications and ideas"><span data-i="bell"></span><span class="dot hidden" id="bellDot"></span></button>
+        <div class="me" id="avatar" title="">R</div>
       </header>
 
-      <aside class="rail">
-        <div class="grp">
-          <button data-view="home" data-tip="Home"><i class="fas fa-house"></i></button>
-          <button data-view="campaigns" data-tip="Campaigns"><i class="fas fa-bullhorn"></i></button>
-          <button data-view="automations" data-tip="Automations"><i class="fas fa-wand-magic-sparkles"></i></button>
-          <button data-view="subscribers" data-tip="Subscribers"><i class="fas fa-users"></i></button>
-          <button data-view="segments" data-tip="Segments"><i class="fas fa-layer-group"></i></button>
-          <button data-view="contacts" data-tip="Contacts"><i class="fas fa-address-book"></i></button>
-          <button data-view="popups" data-tip="Popups"><i class="fas fa-window-restore"></i></button>
-          <button data-view="analytics" data-tip="Analytics"><i class="fas fa-chart-line"></i></button>
-        </div>
-        <div class="grp bottom">
-          <button data-view="plan" data-tip="Plan &amp; usage"><i class="fas fa-bolt"></i></button>
-          <button data-view="settings" data-tip="Settings"><i class="fas fa-gear"></i></button>
-          <button id="helpBtn" data-tip="Help"><i class="far fa-circle-question"></i></button>
-          <button id="logoutBtn" data-tip="Log out"><i class="fas fa-arrow-right-from-bracket"></i></button>
-        </div>
-      </aside>
-
-      <main class="main">
-        <!-- HOME -->
+      <main class="page">
+        <!-- OVERVIEW -->
         <section class="view" id="view-home">
-          <div class="page-head">
-            <div><h1 id="greeting">Good morning</h1><p id="homeTipLine">Stay on top of your subscribers, campaigns and automations.</p></div>
-            <div class="head-actions">
-              <div class="seg" id="homeRange"><button data-days="7">7 days</button><button data-days="30" class="active">30 days</button><button data-days="90">90 days</button></div>
-              <button class="btn primary" data-view="creator"><i class="fas fa-plus"></i> New campaign</button>
+          <div class="hello">
+            <div><h1 id="greeting">Good morning</h1><p id="homeSub">Here’s who came back in the last 30 days — and who’s still out there.</p></div>
+            <div class="r">
+              <div class="seg" id="homeRange"><button data-days="7">7d</button><button data-days="30" class="active">30d</button><button data-days="90">90d</button></div>
+              <button class="btn k" data-view="creator"><span data-i="plus"></span>New campaign</button>
             </div>
           </div>
-          <div class="grid-home">
-            <div>
-              <div class="kpis">
-                <div class="kpi"><div class="k-top"><span class="k-ic"><i class="fas fa-users"></i></span>Subscribers</div><div class="k-val"><span id="k-subs" class="skel">00000</span><span class="k-trend" id="k-subs-t"></span></div><div class="k-foot" id="k-subs-f">&nbsp;</div></div>
-                <div class="kpi"><div class="k-top"><span class="k-ic violet"><i class="fas fa-paper-plane"></i></span>Notifications sent</div><div class="k-val"><span id="k-sent" class="skel">00000</span><span class="k-trend" id="k-sent-t"></span></div><div class="k-foot" id="k-sent-f">&nbsp;</div></div>
-                <div class="kpi"><div class="k-top"><span class="k-ic amber"><i class="fas fa-hand-pointer"></i></span>Clicks</div><div class="k-val"><span id="k-clicks" class="skel">00000</span><span class="k-trend" id="k-clicks-t"></span></div><div class="k-foot" id="k-clicks-f">&nbsp;</div></div>
-                <div class="kpi"><div class="k-top"><span class="k-ic green"><i class="fas fa-indian-rupee-sign"></i></span>Revenue</div><div class="k-val"><span id="k-rev" class="skel">00000</span><span class="k-trend" id="k-rev-t"></span></div><div class="k-foot" id="k-rev-f">&nbsp;</div></div>
-              </div>
-              <div class="card">
-                <div class="card-head">
-                  <div><h3>Activity</h3><div class="big-num" id="chartTotal">—</div></div>
-                  <div class="seg" id="chartMetric"><button data-m="sent" class="active">Sent</button><button data-m="clicks">Clicks</button><button data-m="subscribers">Subscribers</button></div>
-                </div>
-                <div class="chart-big"><canvas id="homeChart"></canvas></div>
-              </div>
-            </div>
-            <div class="side">
-              <div class="card">
-                <h3>Quick actions</h3>
-                <p class="sub">Everything you do most, one click away.</p>
-                <div class="qa-grid">
-                  <div class="qa" data-view="creator"><i class="fas fa-paper-plane"></i>Campaign</div>
-                  <div class="qa" data-view="automations"><i class="fas fa-wand-magic-sparkles"></i>Automations</div>
-                  <div class="qa" data-view="settings"><i class="fas fa-gear"></i>Settings</div>
+          <section class="grid g-a">
+            <div class="coral" id="heroCart">
+              <div class="halo"></div><div class="obj" id="heroObj"></div>
+              <div class="body">
+                <div class="lbl" id="heroLbl">Open carts · last 30 days</div>
+                <div class="big num" id="heroVal"><span class="skel">₹0,00,000</span></div>
+                <p id="heroText"><span class="skel">Loading your carts and reminders right now</span></p>
+                <div class="chips" id="heroChips"></div>
+                <div class="cta">
+                  <button class="btn w" id="heroSend"><span data-i="send"></span>Send a cart reminder</button>
+                  <button class="btn line" id="heroView">View open carts</button>
                 </div>
               </div>
-              <div class="card ideas" id="ideasCard">
-                <div class="card-head"><div><h3>Ideas for you</h3><p class="sub" id="ideasSub">Fresh every day.</p></div><button class="btn sm" id="ideasRefresh" title="Show other ideas"><i class="fas fa-rotate"></i></button></div>
-                <div class="ideas-list" id="ideasList"><div class="muted">Loading ideas…</div></div>
-              </div>
-              <div class="plan" id="planCard">
-                <span class="plan-chip hidden" id="planTrialChip"></span>
-                <h3 id="planName">Free plan</h3>
-                <p id="planText">Loading your monthly usage…</p>
-                <div class="bar" id="planBar"><span style="width:0%"></span></div>
-                <small id="planFoot"></small>
-                <button class="btn block" id="planBtn"><i class="fas fa-bolt"></i> Upgrade plan</button>
-              </div>
-              <div class="card">
-                <div class="card-head"><h3>Recent campaigns</h3><button class="btn sm" data-view="campaigns">View all</button></div>
-                <ul class="list" id="recentList"><li class="muted">Loading…</li></ul>
-              </div>
             </div>
-          </div>
+            <div class="subs" id="subsCard">
+              <div class="ph" id="subsObj"></div>
+              <div class="lbl">Subscribers</div>
+              <div class="v2 num" id="subsVal"><span class="skel">0,000</span></div>
+              <div class="d" id="subsMeta"><span class="skel">loading growth</span></div>
+              <div class="ch" id="subsChart"></div>
+            </div>
+          </section>
+          <section class="card toran mt" id="journeyCard">
+            <div class="hd"><h3>The customer <em>journey.</em></h3><p>Last 30 days · from subscribe to purchase</p><div class="r"><button class="btn sm o" data-view="analytics">Open analytics <span data-i="arr"></span></button></div></div>
+            <div class="string-wrap" id="journey"></div>
+          </section>
+          <section class="jobs" id="jobs"></section>
+          <section class="grid g-a mt">
+            <div class="card clip"><div class="hd"><h3>Recent campaigns</h3><div class="r"><button class="link" data-view="campaigns">View all <span data-i="arr"></span></button></div></div><div id="recentList"></div></div>
+            <div class="card clip"><div class="hd"><h3>Live</h3><div class="r"><button class="link" style="color:var(--kd)" id="homeLiveLink"><span class="dot"></span>Streaming</button></div></div><div id="homeLive"></div></div>
+          </section>
         </section>
 
         <!-- CAMPAIGNS (history) -->
         <section class="view" id="view-campaigns">
-          <div class="page-head">
-            <div><h1>Campaigns</h1><p>Every notification you sent or scheduled.</p></div>
-            <div class="head-actions"><button class="btn" id="processBtn"><i class="fas fa-rotate"></i> Process pending</button><button class="btn primary" data-view="creator"><i class="fas fa-plus"></i> New campaign</button></div>
+          <div class="hello">
+            <div><h1>Campaigns</h1><p>Every notification you’ve sent or scheduled.</p></div>
+            <div class="r"><button class="btn o" id="processBtn"><span data-i="spark"></span>Process pending</button><button class="btn k" data-view="creator"><span data-i="plus"></span>New campaign</button></div>
           </div>
-          <div class="kpis">
-            <div class="kpi"><div class="k-top"><span class="k-ic"><i class="fas fa-bullhorn"></i></span>Campaigns sent</div><div class="k-val"><span id="h-camp">0</span></div></div>
-            <div class="kpi"><div class="k-top"><span class="k-ic violet"><i class="fas fa-paper-plane"></i></span>Notifications delivered</div><div class="k-val"><span id="h-imp">0</span></div></div>
-            <div class="kpi"><div class="k-top"><span class="k-ic amber"><i class="fas fa-hand-pointer"></i></span>Average click rate</div><div class="k-val"><span id="h-ctr">0%</span></div></div>
-            <div class="kpi"><div class="k-top"><span class="k-ic green"><i class="fas fa-indian-rupee-sign"></i></span>Revenue</div><div class="k-val"><span id="h-rev">₹0</span></div></div>
-          </div>
-          <div class="card">
-            <div class="tabs" id="histTabs"><button data-f="all" class="active">All</button><button data-f="sent">Sent (<span id="count-sent">0</span>)</button><button data-f="scheduled">Scheduled (<span id="count-scheduled">0</span>)</button></div>
-            <div class="table-wrap"><table class="tbl"><thead><tr><th>When</th><th>Type</th><th>Title</th><th>Message</th><th>Status</th><th>Delivered</th></tr></thead><tbody id="historyTableBody"></tbody></table></div>
-          </div>
+          <div id="campBand"></div>
+          <section class="card clip mt">
+            <div class="hd">
+              <div class="seg" id="histTabs"><button data-f="all" class="active">All<span id="count-all">0</span></button><button data-f="sent">Sent<span id="count-sent">0</span></button><button data-f="scheduled">Scheduled<span id="count-scheduled">0</span></button></div>
+              <div class="r"><label class="inp" style="width:260px"><span data-i="search"></span><input id="campSearch" placeholder="Search campaigns" aria-label="Search campaigns"></label></div>
+            </div>
+            <table class="tbl"><thead><tr><th>Campaign</th><th>Audience</th><th>Sent on</th><th class="r">Delivered</th><th class="r">Clicks</th><th class="r">CTR</th><th>Status</th></tr></thead><tbody id="historyTableBody"></tbody></table>
+            <div class="pager hidden" id="campPager"><span id="campPagerNote"></span><div><button class="btn sm o" id="campPrev">Previous</button><button class="btn sm o" id="campNext">Next</button></div></div>
+          </section>
         </section>
 
-        <!-- CAMPAIGN CREATOR -->
+        <!-- NEW CAMPAIGN -->
         <section class="view" id="view-creator">
-          <div class="page-head">
-            <div><h1>Campaign creator</h1><p>Write once, see how it looks on every device, then send or schedule.</p></div>
-            <div class="head-actions"><button class="btn" data-view="campaigns"><i class="fas fa-arrow-left"></i> Back</button></div>
+          <div class="hello">
+            <div><button class="back" data-view="campaigns"><span data-i="back"></span>Campaigns</button><h1>New <em>campaign.</em></h1><p>Write once, preview on every device, then send or schedule.</p></div>
+            <div class="r"><button class="btn o" id="testBtn" type="button"><span data-i="bell"></span>Send test to me</button></div>
           </div>
-          <div class="creator">
-            <div class="form">
-              <div class="cr-section">
-                <h3>Start from a template</h3>
-                <p class="sub">Pick one and edit the text, or write your own below. Seasonal templates appear first when a season is near.</p>
-                <div class="tpl-row" id="tplRow"></div>
-              </div>
-
-              <div class="cr-section">
-                <h3>Campaign type</h3>
-                <p class="sub">Flash sales can have an end time: shoppers who come online later do not get the notification.</p>
-                <div class="cr-type">
-                  <div class="pick active" data-type="regular"><b>Regular broadcast</b><span>Standard notification to all subscribers.</span></div>
-                  <div class="pick" data-type="flash"><b>Flash sale ⚡</b><span>Time-sensitive offer with an end time.</span></div>
+          <section class="grid g-cr" style="align-items:start">
+            <div class="card">
+              <div class="step"><span class="no tm">01</span><div><h4>Pick a template</h4><div class="sub">Or write your own. Seasonal templates come first.</div><div class="tchips" id="tplRow"></div></div></div>
+              <div class="step"><span class="no tp">02</span><div><h4>Write the message</h4><div class="sub">Keep the title under 50 and the message under 120 characters so nothing gets cut off.</div>
+                <div class="opts cr-type" style="margin-bottom:16px">
+                  <button type="button" class="opt pick active" data-type="regular"><span class="rd"></span><span><b>Regular</b><small>Standard broadcast</small></span></button>
+                  <button type="button" class="opt pick" data-type="flash"><span class="rd"></span><span><b>Flash sale</b><small>Stops after an end time</small></span></button>
                 </div>
-              </div>
-
-              <div class="cr-section">
-                <h3>Content</h3>
-                <p class="sub">Keep the title under 50 and the message under 120 characters so nothing gets cut off.</p>
-                <div class="field pos-rel">
-                  <label for="campTitle">Title <span class="req">*</span></label>
-                  <div class="input-row"><input class="input" id="campTitle" maxlength="120" placeholder="e.g. Weekend sale is live 🎉"><button type="button" class="emoji-btn" data-emoji-for="campTitle" aria-label="Add emoji"><i class="far fa-face-smile"></i></button></div>
-                  <div class="counter" id="titleCount">0 / 50</div>
+                <div class="stack">
+                  <div class="f pos-rel"><label for="campTitle">Title <span class="counter" id="titleCount">0 / 50</span></label>
+                    <div class="input-row"><input class="input" id="campTitle" maxlength="120" placeholder="e.g. Weekend sale is live 🎉"><button type="button" class="emoji-btn" data-emoji-for="campTitle" aria-label="Add emoji"><span data-i="smile"></span></button></div></div>
+                  <div class="f pos-rel"><label for="campMsg">Message <span class="counter" id="msgCount">0 / 120</span></label>
+                    <div class="input-row"><textarea class="input" id="campMsg" maxlength="500" placeholder="Describe your offer in one or two short sentences."></textarea><button type="button" class="emoji-btn" data-emoji-for="campMsg" aria-label="Add emoji"><span data-i="smile"></span></button></div></div>
+                  <div class="grid g2" style="gap:14px">
+                    <div class="f"><label for="campUrl">Link <span class="req">Required</span></label><input class="input" id="campUrl" placeholder="yourstore.com/collections/sale"><span class="hint">Where shoppers land. UTM tags are added for you.</span></div>
+                    <div class="f"><label for="campDiscount">Discount code <a href="#" id="discountLink" target="_blank" rel="noopener" class="link" style="font-size:12px">Shopify codes ↗</a></label><input class="input" id="campDiscount" placeholder="e.g. BF20"><span class="hint">Optional. Added as “Use code …” if not in the text.</span></div>
+                  </div>
+                  <div class="grid g2" style="gap:14px">
+                    <div class="f"><label>Image <span>2:1 · 1350 × 675</span></label><input type="hidden" id="campImg"><div data-media-for="campImg" data-purpose="hero" data-max-side="1440" data-hint="best at 1350 × 675 px (2:1)"></div></div>
+                    <div class="f"><label>Icon / logo <span>Square</span></label><input type="hidden" id="campIcon"><div data-media-for="campIcon" data-purpose="icon" data-max-side="256" data-hint="at least 192 × 192 px. Your store logo is used when empty."></div></div>
+                  </div>
+                  <div class="f"><label>Buttons <span>Up to 2 · Android and Windows</span></label><div id="btnRows"></div><button class="link" type="button" id="addBtnRow" style="font-size:12.5px;align-self:flex-start"><span data-i="plus"></span>Add button</button></div>
                 </div>
-                <div class="field pos-rel">
-                  <label for="campMsg">Message <span class="req">*</span></label>
-                  <div class="input-row"><textarea class="input" id="campMsg" maxlength="500" placeholder="Describe your offer in one or two short sentences."></textarea><button type="button" class="emoji-btn" data-emoji-for="campMsg" aria-label="Add emoji"><i class="far fa-face-smile"></i></button></div>
-                  <div class="counter" id="msgCount">0 / 120</div>
+              </div></div>
+              <div class="step"><span class="no tg">03</span><div><h4>Choose who gets it</h4><div class="sub">Live counts. Only subscribers with notifications on.</div>
+                <div class="aud" id="segGrid"><div class="muted">Loading audiences…</div></div>
+              </div></div>
+              <div class="step"><span class="no tg">04</span><div><h4>Send or schedule</h4><div class="sub">Goes out within 5 minutes of the time you pick.</div>
+                <div class="opts">
+                  <button type="button" class="opt active" id="sel-now"><span class="rd"></span><span><b>Send now</b><small>As soon as you confirm</small></span></button>
+                  <button type="button" class="opt" id="sel-later"><span class="rd"></span><span><b>Schedule</b><small>Pick a date and time</small></span></button>
                 </div>
-                <div class="field">
-                  <label for="campUrl">Primary link <span class="req">*</span></label>
-                  <input class="input" id="campUrl" placeholder="https://yourstore.com/collections/sale">
-                  <div class="help">Where shoppers land when they tap the notification. Click tracking and UTM tags are added for you.</div>
-                </div>
-                <div class="field">
-                  <label for="campDiscount">Discount code <a href="#" id="discountLink" target="_blank" rel="noopener" style="float:right; font-weight:600; font-size:12.5px;">View all in Shopify ↗</a></label>
-                  <input class="input" id="campDiscount" placeholder="e.g. WELCOME10">
-                  <div class="help">Added to the message as "Use code WELCOME10" if you leave it out of the text.</div>
-                </div>
-              </div>
-
-              <div class="cr-section">
-                <h3>Images</h3>
-                <p class="sub">One hero image works on Android and Windows (2:1, best at 1350 × 675). macOS and iPhone show only the icon.</p>
-                <div class="field"><label>Hero image</label><input type="hidden" id="campImg"><div data-media-for="campImg" data-purpose="hero" data-max-side="1440" data-hint="best at 1350 × 675 px (2:1)"></div></div>
-                <div class="field"><label>Icon / logo</label><input type="hidden" id="campIcon"><div data-media-for="campIcon" data-purpose="icon" data-max-side="256" data-hint="square, at least 192 × 192 px. Your store logo is used when empty."></div></div>
-              </div>
-
-              <div class="cr-section">
-                <h3>Buttons</h3>
-                <p class="sub">Up to two buttons on Android and Windows. Each can open a different link.</p>
-                <div id="btnRows"></div>
-                <button class="btn sm" type="button" id="addBtnRow"><i class="fas fa-plus"></i> Add button</button>
-              </div>
-
-              <div class="cr-section">
-                <h3>Audience</h3>
-                <p class="sub">Choose who gets this campaign. Counts are live; only subscribers with notifications on are included.</p>
-                <div class="seg-grid" id="segGrid"><div class="muted">Loading audiences…</div></div>
-                <div class="ok-box" style="margin-top:12px;"><i class="fas fa-users"></i> Sending to <b id="estReach">…</b> subscribers · <span id="segName">All subscribers</span></div>
-              </div>
-
-              <div class="cr-section">
-                <h3>Schedule</h3>
-                <p class="sub">Send now, or pick a time: it goes out within 5 minutes of that time.</p>
-                <div class="cr-type">
-                  <div class="pick active" id="sel-now"><b>Send now</b><span>Goes out as soon as you confirm.</span></div>
-                  <div class="pick" id="sel-later"><b>Schedule for later</b><span>Pick a date and time.</span></div>
-                </div>
-                <div id="scheduleTimeWrapper" class="hidden" style="margin-top:14px;">
-                  <label for="scheduleTime" class="strong" style="font-size:13px;">Send date &amp; time</label>
-                  <input type="datetime-local" class="input" id="scheduleTime" style="margin-top:6px;">
+                <div id="scheduleTimeWrapper" class="f mt hidden">
+                  <label for="scheduleTime">Send date &amp; time</label>
+                  <input type="datetime-local" class="input" id="scheduleTime">
                   <div class="rc-hint" id="scheduleHint"></div>
                 </div>
-                <div class="flash-box hidden" id="expiryCard" style="margin-top:14px;">
-                  <h4><i class="fas fa-bolt"></i> Flash sale end time</h4>
-                  <p>Optional. Shoppers who come online after this do not get the notification, and a scheduled flash sale is not sent once the offer has ended.</p>
-                  <input type="datetime-local" class="input" id="expiryTime">
+                <div class="f mt hidden" id="expiryCard">
+                  <label for="expiryTime">Flash sale ends <span>Optional</span></label>
+                  <input type="datetime-local" class="input mango" id="expiryTime">
+                  <span class="hint">Shoppers who come online after this won’t receive it, and a scheduled flash sale is not sent once the offer has ended.</span>
                 </div>
                 <div class="rc-error hidden" id="step3Error" role="alert"></div>
-              </div>
-
-              <div class="cr-foot">
-                <div class="reach"><i class="fas fa-circle-check" style="color:var(--ok)"></i> <span id="footNote">Ready when you are.</span></div>
-                <div style="display:flex; gap:8px;">
-                  <button class="btn" id="testBtn" type="button"><i class="far fa-bell"></i> Send test to me</button>
-                  <button class="btn primary lg" id="btnSend" type="button"><i class="fas fa-paper-plane"></i> Send campaign</button>
-                </div>
+              </div></div>
+            </div>
+            <div class="pv">
+              <div id="rpPreview"></div>
+              <div class="card sum mt">
+                <div class="ln"><span>Audience</span><b id="segName">All subscribers</b></div>
+                <div class="ln"><span>Recipients</span><b id="estReach">…</b></div>
+                <div class="ln"><span>Delivery</span><b id="sumWhen">Now</b></div>
+                <button class="btn k lg block" id="btnSend" type="button" style="margin-top:12px"><span data-i="send"></span>Send campaign</button>
               </div>
             </div>
-            <div class="sticky"><div class="card rp-card"><div id="rpPreview"></div></div></div>
-          </div>
+          </section>
         </section>
 
         <!-- SUBSCRIBERS -->
         <section class="view" id="view-subscribers">
-          <div class="page-head">
-            <div><h1>Subscribers</h1><p>Who said yes to your notifications, and how that is growing.</p></div>
+          <div class="hello">
+            <div><h1>Subscribers</h1><p>Who said yes to your notifications, and how that’s growing.</p></div>
+            <div class="r"><button class="btn k" data-view="popups">Grow with popups</button></div>
           </div>
-          <div class="kpis">
-            <div class="kpi"><div class="k-top"><span class="k-ic"><i class="fas fa-users"></i></span>Subscribers</div><div class="k-val"><span id="s-total" class="skel">0000</span></div><div class="k-foot" id="s-total-f">&nbsp;</div></div>
-            <div class="kpi"><div class="k-top"><span class="k-ic green"><i class="fas fa-arrow-trend-up"></i></span>Gained, last 7 days</div><div class="k-val"><span id="s-gain" class="skel">000</span><span class="k-trend" id="s-gain-t"></span></div><div class="k-foot" id="s-gain-f">&nbsp;</div></div>
-            <div class="kpi"><div class="k-top"><span class="k-ic amber"><i class="fas fa-eye"></i></span>Active, last 7 days</div><div class="k-val"><span id="s-active" class="skel">000</span></div><div class="k-foot">Visited your store with notifications on</div></div>
-            <div class="kpi"><div class="k-top"><span class="k-ic violet"><i class="fas fa-user-xmark"></i></span>Unsubscribed</div><div class="k-val"><span id="s-lost" class="skel">00</span></div><div class="k-foot">Turned notifications off, all time</div></div>
-          </div>
-          <div class="sub-grid">
+          <div id="subBand"></div>
+          <section class="grid g-a mt">
             <div class="card">
-              <div class="card-head"><div><h3>Subscriber growth</h3><div class="muted" style="font-size:12.5px" id="subRangeText">Last 30 days</div></div><div class="seg" id="subRange"><button data-days="7">7</button><button data-days="30" class="active">30</button><button data-days="90">90</button></div></div>
-              <div class="chart-big"><canvas id="subChart"></canvas></div>
+              <div class="hd"><h3>Growth</h3><p id="subRangeText">All-time sign-ups · last 30 days</p><div class="r"><div class="seg" id="subRange"><button data-days="7">7d</button><button data-days="30" class="active">30d</button><button data-days="90">90d</button></div></div></div>
+              <div style="padding:0 24px" id="subChart"></div>
+              <div id="subAxis"></div>
             </div>
-            <div class="side">
-              <div class="card"><div class="card-head"><h3>Segments</h3><button class="btn sm" data-view="segments">View all</button></div><p class="sub">Pick any of these as the audience of a campaign.</p><ul class="seg-list" id="segList"><li class="muted">Loading…</li></ul></div>
-            </div>
-          </div>
-          <div class="card" style="margin-top:20px;">
-            <div class="card-head"><h3>Latest subscribers</h3><span class="chip" id="subListNote"></span></div>
-            <div class="table-wrap"><table class="tbl"><thead><tr><th>Subscribed</th><th>Subscriber</th><th>Browser</th><th>Last seen</th><th>Status</th></tr></thead><tbody id="subscribersTableBody"></tbody></table></div>
-          </div>
+            <div class="card clip"><div class="hd"><h3>By browser</h3><div class="r"><button class="link" data-view="segments">Segments <span data-i="arr"></span></button></div></div><div id="byBrowser"></div></div>
+          </section>
+          <section class="card clip mt">
+            <div class="hd"><h3>All subscribers</h3>
+              <div class="r"><div class="seg" id="subFilter"><button data-f="all" class="active">All</button><button data-f="active">Active</button><button data-f="expired">Unsubscribed</button></div>
+              <label class="inp" style="width:200px"><span data-i="search"></span><input id="subSearch" placeholder="Search ID" aria-label="Search subscriber ID" inputmode="numeric"></label></div></div>
+            <table class="tbl"><thead><tr><th>Subscriber</th><th>Subscribed</th><th>Browser</th><th>Last seen</th><th>Status</th></tr></thead><tbody id="subscribersTableBody"></tbody></table>
+            <div class="pager"><span id="subListNote"></span><div><button class="btn sm o" id="subPrev">Previous</button><button class="btn sm o" id="subNext">Next</button></div></div>
+          </section>
         </section>
 
         <!-- SEGMENTS -->
         <section class="view" id="view-segments">
-          <div class="page-head">
-            <div><h1>Segments</h1><p>Ready-made audiences, counted live from your subscribers. Pick one to send a targeted campaign.</p></div>
-            <div class="head-actions"><button class="btn" id="segRefresh"><i class="fas fa-rotate"></i> Refresh</button><button class="btn primary" data-view="creator"><i class="fas fa-plus"></i> New campaign</button></div>
+          <div class="hello">
+            <div><h1>Segments</h1><p>Ready-made audiences, counted live. Pick one to send a targeted campaign.</p></div>
+            <div class="r"><button class="btn o" id="segRefresh"><span data-i="refresh"></span>Refresh</button><button class="btn k" data-view="creator"><span data-i="plus"></span>New campaign</button></div>
           </div>
-          <div class="kpis">
-            <div class="kpi"><div class="k-top"><span class="k-ic"><i class="fas fa-users"></i></span>Reachable subscribers</div><div class="k-val"><span id="sg-all" class="skel">0000</span></div><div class="k-foot">Everyone with notifications on</div></div>
-            <div class="kpi"><div class="k-top"><span class="k-ic green"><i class="fas fa-bolt"></i></span>Active this week</div><div class="k-val"><span id="sg-active" class="skel">000</span></div><div class="k-foot" id="sg-active-f">&nbsp;</div></div>
-            <div class="kpi"><div class="k-top"><span class="k-ic amber"><i class="fas fa-cart-shopping"></i></span>Added to cart</div><div class="k-val"><span id="sg-cart" class="skel">000</span></div><div class="k-foot">In the last 30 days</div></div>
-            <div class="kpi"><div class="k-top"><span class="k-ic violet"><i class="fas fa-moon"></i></span>Inactive 30+ days</div><div class="k-val"><span id="sg-inactive" class="skel">000</span></div><div class="k-foot">Good for a win-back offer</div></div>
-          </div>
-          <div class="card">
-            <div class="card-head"><div><h3>Behaviour</h3><div class="muted" style="font-size:12.5px">Based on visits, carts and orders of subscribers with notifications on.</div></div><span class="chip" id="segUpdated"></span></div>
-            <div class="lockable" id="segLockA"><div class="seg-page-grid" id="segBehaviour"><div class="muted">Loading…</div></div></div>
-          </div>
-          <div class="card" style="margin-top:20px;">
-            <div class="card-head"><div><h3>Browser &amp; device</h3><div class="muted" style="font-size:12.5px">Useful when a promotion or image only works well on some devices.</div></div></div>
-            <div class="lockable" id="segLockB"><div class="seg-page-grid" id="segBrowser"><div class="muted">Loading…</div></div></div>
-          </div>
-          <div class="card" style="margin-top:20px;">
-            <h3>How segments work</h3>
-            <p class="sub">Nothing to set up: segments are recalculated from live data every time you open this page or the campaign creator.</p>
+          <div class="hd flat"><h3>By <em>behaviour.</em></h3><p id="segUpdated">Visits, carts and orders</p></div>
+          <div class="lockable" id="segLockA"><div class="grid g4" id="segBehaviour"></div></div>
+          <section class="card clip mt">
+            <div class="hd"><h3>By <em>browser &amp; device.</em></h3><p>When an image or offer only works on some devices</p></div>
+            <div class="lockable" id="segLockB"><div class="rows" id="segBrowser"></div></div>
+          </section>
+          <section class="card mt">
+            <div class="hd"><h3>How segments <em>work.</em></h3><p>Nothing to set up: recalculated from live data every time you open this page or the campaign creator.</p></div>
             <ul class="how-list">
-              <li><i class="fas fa-circle-check"></i> A subscriber can be in several segments at once; the same person is never sent one campaign twice.</li>
-              <li><i class="fas fa-circle-check"></i> Only subscribers whose notifications are still on are counted, so the reach you see is the reach you get.</li>
-              <li><i class="fas fa-circle-check"></i> "Added to cart" and "Bought recently" need Retner running on your storefront (turned on in the theme editor).</li>
+              <li><span data-i="check"></span>A subscriber can be in several segments at once; the same person is never sent one campaign twice.</li>
+              <li><span data-i="check"></span>Only subscribers whose notifications are still on are counted, so the reach you see is the reach you get.</li>
+              <li><span data-i="check"></span>“Added to cart” and “Bought recently” need Retner running on your storefront (turned on in the theme editor).</li>
             </ul>
-          </div>
+          </section>
         </section>
 
-        <!-- PLAN & USAGE -->
+        <!-- PLAN & BILLING -->
         <section class="view" id="view-plan">
-          <div class="page-head">
-            <div><h1>Plan &amp; usage</h1><p>Your free trial, monthly impressions, and the plans you can move to.</p></div>
-          </div>
-          <div class="plan-grid">
-            <div class="plan plan-hero" id="planHero">
-              <div class="plan-hero-top"><span class="plan-chip" id="planHeroChip">Current plan</span><span class="plan-chip ghost" id="planHeroPrice"></span></div>
-              <h3 id="planHeroName">Loading…</h3>
-              <p id="planHeroText">Fetching this month's usage…</p>
-              <div class="bar" id="planHeroBar"><span style="width:0%"></span></div>
-              <small id="planHeroFoot"></small>
+          <div class="hello"><div><h1>Plan &amp; billing</h1><p>Your trial, this month’s usage, and the plans you can move to.</p></div></div>
+          <section class="grid g-a">
+            <div class="trialhero" id="planHero">
+              <div class="o" id="planHeroObj"></div>
+              <div class="bdy">
+                <div class="lb" id="planHeroChip">Current plan</div>
+                <h2 id="planHeroName"><span class="skel">Loading plan</span></h2>
+                <p id="planHeroText">Fetching this month’s usage…</p>
+                <div class="tb"><div class="bar" id="planHeroBar"><i style="width:0%"></i></div><span id="planHeroFoot"></span></div>
+              </div>
             </div>
-            <div class="card">
-              <h3>This month</h3>
-              <p class="sub">Every impression (a notification delivered to a push service) counts, including automations. Test sends are free.</p>
-              <ul class="usage-list">
-                <li><span><i class="fas fa-bullhorn"></i> Campaigns</span><b id="pu-camp">—</b></li>
-                <li><span><i class="fas fa-wand-magic-sparkles"></i> Automations</span><b id="pu-auto">—</b></li>
-                <li><span><i class="fas fa-paper-plane"></i> Total used</span><b id="pu-used">—</b></li>
-                <li><span><i class="fas fa-battery-half"></i> Remaining</span><b id="pu-left">—</b></li>
-                <li><span><i class="far fa-calendar"></i> Resets on</span><b id="pu-reset">—</b></li>
-              </ul>
+            <div class="card clip">
+              <div class="hd"><h3>This <em>month.</em></h3><p id="pu-reset">—</p></div>
+              <div id="planUsage"></div>
             </div>
-          </div>
-          <div class="trial-box hidden" id="planTrial" style="margin-top:20px;"></div>
-          <div class="ok-box hidden" id="planPending" style="margin-top:20px;"></div>
-          <div class="row-between" style="flex-wrap:wrap;gap:10px;"><div><h2 class="section-title" style="margin-bottom:4px;">Choose a plan</h2>
-          <p class="muted" style="margin:0 0 16px;">Paid plans are approved and billed through Shopify; the plan is live the moment you approve. Pick one during the trial and the charge starts only when the trial ends.</p></div>
-          <div class="seg" id="planInterval"><button data-interval="monthly" class="active">Monthly</button><button data-interval="yearly">Yearly · 2 months free</button></div></div>
-          <div class="tiers" id="tiers"><div class="muted">Loading plans…</div></div>
-          <div class="card" style="margin-top:20px;">
-            <div class="row-between">
-              <div><h3>Need a custom allowance, or an annual deal?</h3><p class="sub" style="margin:0;">Write to us and we will set up a custom allowance for your store.</p></div>
-              <a class="btn" id="planContact" href="#" target="_blank" rel="noopener"><i class="far fa-envelope"></i> Contact us</a>
-            </div>
-          </div>
+          </section>
+          <div class="note mt hidden" id="planTrial"></div>
+          <div class="note ok mt hidden" id="planPending"></div>
+          <div class="hd flat" style="padding-top:30px"><h3 class="sec-title">Choose a <em>plan.</em></h3><div class="r"><div class="seg" id="planInterval"><button data-interval="monthly" class="active">Monthly</button><button data-interval="yearly">Yearly · 2 months free</button></div></div></div>
+          <p class="muted" style="margin:-4px 0 16px;font-size:13px">Paid plans are approved and billed through Shopify; the plan is live the moment you approve. Pick one during the trial and the charge starts only when the trial ends.</p>
+          <section class="plans" id="tiers"></section>
         </section>
 
         <!-- CONTACTS -->
         <section class="view" id="view-contacts">
-          <div class="page-head">
-            <div><h1>Contacts</h1><p>One row per person: every device they subscribed on, plus the phone, email and orders we have learned about them.</p></div>
-            <div class="head-actions"><a class="btn" id="contactsCsv" href="#"><i class="fas fa-download"></i> Export CSV</a><button class="btn primary" data-view="popups"><i class="fas fa-window-restore"></i> Collect phone &amp; email</button></div>
+          <div class="hello">
+            <div><h1>Contacts</h1><p>One row per person — every device, plus the phone, email and orders we’ve learned.</p></div>
+            <div class="r"><a class="btn o" id="contactsCsv" href="#"><span data-i="dl"></span>Export CSV</a><button class="btn k" data-view="popups">Collect phone &amp; email</button></div>
           </div>
-          <div class="lock-inline hidden" id="contactsLock"><span class="ic"><i class="fas fa-lock"></i></span><div><b>Phone numbers, emails and export are part of Growth ($59/month)</b><p>You can see that a contact has a phone or email; the values, CSV export and the WhatsApp filter unlock on Growth. Nothing is deleted meanwhile.</p><button class="btn primary sm" type="button" data-unlock="contacts"><i class="fas fa-bolt"></i> See plans</button></div></div>
-          <div class="kpis">
-            <div class="kpi"><div class="k-top"><span class="k-ic"><i class="fas fa-users"></i></span>Contacts</div><div class="k-val"><span id="c-total" class="skel">0000</span></div><div class="k-foot">People across all devices</div></div>
-            <div class="kpi"><div class="k-top"><span class="k-ic green"><i class="fas fa-phone"></i></span>With phone</div><div class="k-val"><span id="c-phone" class="skel">000</span></div><div class="k-foot" id="c-phone-f">&nbsp;</div></div>
-            <div class="kpi"><div class="k-top"><span class="k-ic amber"><i class="fas fa-envelope"></i></span>With email</div><div class="k-val"><span id="c-email" class="skel">000</span></div><div class="k-foot">&nbsp;</div></div>
-            <div class="kpi"><div class="k-top"><span class="k-ic violet"><i class="fas fa-bag-shopping"></i></span>Buyers</div><div class="k-val"><span id="c-buyers" class="skel">00</span></div><div class="k-foot" id="c-leads-f">&nbsp;</div></div>
-          </div>
-          <div class="card">
-            <div class="card-head">
-              <div class="tabs" id="contactTabs"><button data-f="all" class="active">All</button><button data-f="contact">With phone or email</button><button data-f="phone">Phone</button><button data-f="email">Email</button><button data-f="whatsapp">WhatsApp opt-in</button><button data-f="buyers">Buyers</button></div>
-              <input class="input" id="contactSearch" placeholder="Search name, phone, email, customer id" style="max-width:300px;">
+          <div class="lock-inline hidden" id="contactsLock"><span class="ic"><span data-i="lock"></span></span><div><b>Phone numbers, emails and export are part of Growth ($59/month)</b><p>You can see that a contact has a phone or email; the values, CSV export and the WhatsApp filter unlock on Growth. Nothing is deleted meanwhile.</p><button class="btn ink sm" type="button" data-unlock="contacts">See plans</button></div></div>
+          <div id="contactBand"></div>
+          <div class="notice mt hidden" id="contactNotice" style="background:var(--g-mango)"></div>
+          <section class="card clip mt">
+            <div class="hd">
+              <div class="seg" id="contactTabs"><button data-f="all" class="active">All</button><button data-f="contact">Phone or email</button><button data-f="phone">Phone</button><button data-f="email">Email</button><button data-f="whatsapp">WhatsApp opt-in</button><button data-f="buyers">Buyers</button></div>
+              <div class="r"><label class="inp" style="width:280px"><span data-i="search"></span><input id="contactSearch" placeholder="Name, phone, email or ID" aria-label="Search contacts"></label></div>
             </div>
-            <div class="table-wrap"><table class="tbl"><thead><tr><th>Contact</th><th>Phone</th><th>Email</th><th>Subscriber ID</th><th>Devices</th><th>Consent</th><th>Orders</th><th>Last seen</th></tr></thead><tbody id="contactsBody"><tr><td colspan="8" class="muted">Loading…</td></tr></tbody></table></div>
-            <div class="row-between" style="margin-top:12px;"><span class="muted" id="contactsNote"></span><div><button class="btn sm" id="contactsPrev">‹ Previous</button> <button class="btn sm" id="contactsNext">Next ›</button></div></div>
-          </div>
-          <div class="card hidden" id="contactDetail" style="margin-top:20px;"></div>
+            <table class="tbl"><thead><tr><th>Contact</th><th>Phone</th><th>Email</th><th>Consent</th><th class="r">Orders</th><th>Last seen</th></tr></thead><tbody id="contactsBody"></tbody></table>
+            <div class="pager"><span id="contactsNote"></span><div><button class="btn sm o" id="contactsPrev">Previous</button><button class="btn sm o" id="contactsNext">Next</button></div></div>
+          </section>
+          <section class="card clip mt hidden" id="contactDetail"></section>
         </section>
 
         <!-- POPUPS -->
         <section class="view" id="view-popups">
-          <div class="page-head">
-            <div><h1>Popups</h1><p>Two popups on your storefront: the <b>Subscribe popup</b> asks for notification permission; the <b>Lead popup</b> asks for a phone number or email a few seconds later. Each has its own designs, text and timing.</p></div>
-            <div class="head-actions"><button class="btn primary" id="popupSave" disabled><i class="fas fa-check"></i> Saved</button></div>
+          <div class="hello">
+            <div><h1>Popups</h1><p>Two popups on your store: one asks for notification permission, the other for a phone number or email.</p></div>
+            <div class="r"><a class="btn o" id="popupStoreLink" href="#" target="_blank" rel="noopener"><span data-i="spark"></span>Preview on store</a><button class="btn k" id="popupSave" disabled>Saved</button></div>
           </div>
-          <div class="pp-flow" id="popupFlow"></div>
-          <div class="tabs pp-tabs" id="popupKind"><button data-kind="push" class="active"><i class="fas fa-bell"></i> Subscribe popup</button><button data-kind="lead"><i class="fas fa-address-card"></i> Lead popup</button></div>
-          <div class="ok-box hidden" id="popupNotice" style="margin-bottom:16px;"></div>
-          <h2 class="section-title" style="margin-top:0;" id="popupGalleryTitle">Ready designs</h2>
-          <p class="muted" style="margin:-8px 0 14px;">One click applies the layout, colours and copy. Your logo, timing and settings are kept.</p>
-          <div class="pp-gallery" id="popupGallery"><div class="muted">Loading designs…</div></div>
-          <div class="pp-editor" id="popupEditor"></div>
+          <div class="pp-toggles" id="popupKind"></div>
+          <p class="pp-flow-hint" id="popupFlow"></p>
+          <div class="note hidden" id="popupNotice" style="margin-bottom:18px"></div>
+          <section class="grid g-pp" style="align-items:start">
+            <div>
+              <div class="card"><div class="hd"><h3 id="popupGalleryTitle">Design</h3><p>Keeps your logo, text and timing</p></div><div class="thumbs" id="popupGallery"><div class="muted">Loading designs…</div></div></div>
+              <div class="card mt clip" id="popupEditor"></div>
+            </div>
+            <div class="pv" id="ppPreviewCol"></div>
+          </section>
         </section>
 
         <!-- ANALYTICS / AUTOMATIONS (rendered by their modules) -->
@@ -394,38 +326,61 @@
 
         <!-- SETTINGS -->
         <section class="view" id="view-settings">
-          <div class="page-head"><div><h1>Settings</h1><p>Your store details, logo and dashboard login.</p></div></div>
-          <div class="settings-grid">
-            <div class="card">
-              <h3>Store</h3>
-              <p class="sub">The name and logo shoppers see in notifications.</p>
-              <div class="field"><label for="setStoreName">Store name</label><input class="input" id="setStoreName" placeholder="My Store"></div>
-              <div class="field"><label>Store logo</label><input type="hidden" id="setLogoUrl"><div data-media-for="setLogoUrl" data-purpose="logo" data-max-side="512" data-hint="square works best"></div><div class="help">Used as the notification icon when a campaign has none.</div></div>
-              <div class="field"><label for="setStoreEmail">Contact email</label><input class="input" type="email" id="setStoreEmail" placeholder="you@yourstore.com"><div class="help">Sent to push services as the sender contact.</div></div>
-              <div class="row-between" style="background:var(--surface-2); padding:14px; border-radius:14px; margin-bottom:16px;">
-                <div><b>Skip the custom popup</b><div class="help">Show the browser's own permission prompt straight away.</div></div>
-                <label class="switch"><input type="checkbox" id="setDirectPrompt"><span></span></label>
+          <div class="hello"><div><h1>Settings</h1><p>Your store details, logo and dashboard login.</p></div></div>
+          <section class="set">
+            <nav class="setnav" id="setNav">
+              <button type="button" class="on" data-to="setStore"><span data-i="home"></span>Store</button>
+              <button type="button" data-to="setLogin"><span data-i="lock"></span>Login &amp; security</button>
+              <button type="button" data-view="plan"><span data-i="bill"></span>Billing</button>
+            </nav>
+            <div>
+              <div class="card" id="setStore">
+                <div class="srow"><div><h4>Store name</h4><p>Shown to shoppers in notifications</p></div><div class="ctl"><input class="input" id="setStoreName" placeholder="My Store" aria-label="Store name"></div></div>
+                <div class="srow"><div><h4>Logo</h4><p>The notification icon when a campaign has none</p></div><div class="ctl"><input type="hidden" id="setLogoUrl"><div data-media-for="setLogoUrl" data-purpose="logo" data-max-side="512" data-hint="square works best"></div></div></div>
+                <div class="srow"><div><h4>Contact email</h4><p>Sent to push services as the sender contact</p></div><div class="ctl"><input class="input" type="email" id="setStoreEmail" placeholder="you@yourstore.com" aria-label="Contact email"></div></div>
+                <div class="srow"><div><h4>Skip the custom popup</h4><p>Show the browser’s own permission prompt straight away</p></div><div class="ctl"><label class="switch"><input type="checkbox" id="setDirectPrompt" aria-label="Skip the custom popup"><span></span></label></div></div>
+                <div class="sfoot"><span class="chip ok hidden" id="saveMsg">Saved ✓</span><button class="btn o" id="discardSettingsBtn">Discard</button><button class="btn k" id="saveSettingsBtn">Save changes</button></div>
               </div>
-              <button class="btn primary" id="saveSettingsBtn">Save changes</button>
-              <span class="chip ok hidden" id="saveMsg" style="margin-left:10px;">Saved</span>
+              <div class="card mt" id="setLogin">
+                <div class="srow"><div><h4>Dashboard password</h4><p>Sign in without opening Shopify. At least 10 characters.</p></div>
+                  <div class="ctl"><div style="display:flex;gap:10px;flex-wrap:wrap"><input class="input" type="password" id="setNewPassword" autocomplete="new-password" placeholder="New password" style="flex:1;min-width:200px" aria-label="New password"><button class="btn o" id="savePasswordBtn">Set password</button></div><div id="pwMsg" class="hint" style="margin-top:10px"></div></div></div>
+              </div>
             </div>
-            <div class="card">
-              <h3>Dashboard password</h3>
-              <p class="sub">Optional. Lets you sign in here without opening Shopify. At least 10 characters.</p>
-              <div class="field"><label for="setNewPassword">New password</label><input class="input" type="password" id="setNewPassword" autocomplete="new-password" placeholder="At least 10 characters"></div>
-              <button class="btn" id="savePasswordBtn">Set password</button>
-              <div id="pwMsg" class="help" style="margin-top:10px;"></div>
-            </div>
-          </div>
+          </section>
         </section>
       </main>
     </div>
+
+    <nav class="bnav" id="bnav" aria-label="Quick navigation">
+      <button type="button" data-view="home" aria-label="Overview"><span data-i="home" data-s="20"></span></button>
+      <button type="button" data-view="campaigns" aria-label="Campaigns"><span data-i="mega" data-s="20"></span></button>
+      <button type="button" class="plus" data-view="creator" aria-label="New campaign"><span data-i="plus" data-s="22"></span></button>
+      <button type="button" data-view="subscribers" data-group="audience" aria-label="Audience"><span data-i="users" data-s="20"></span></button>
+      <button type="button" id="moreBtn" data-group="more" aria-label="More"><span data-i="menu" data-s="20"></span></button>
+    </nav>
   </div>
 
-  <!-- POPUPS (trial ended, limit reached) -->
+  <!-- Bell: alerts + ideas -->
+  <div class="pop hidden" id="bellPop" role="dialog" aria-label="Notifications and ideas">
+    <div class="hd"><h3>For <em>you.</em></h3><div class="r"><button class="btn sm o" id="ideasRefresh" title="Show other ideas"><span data-i="refresh"></span>More ideas</button></div></div>
+    <div class="alert" id="bellAlert">No new alerts. Campaigns, automations and subscriber updates will show here.</div>
+    <div class="tipline hidden" id="homeTipLine"></div>
+    <p class="tipline" id="ideasSub" style="color:var(--ink3)">Fresh every day.</p>
+    <div class="ideas-list" id="ideasList"><div class="tipline muted">Loading ideas…</div></div>
+  </div>
+
+  <!-- Command palette (⌘K) -->
+  <div class="cmd-bg hidden" id="cmd" role="dialog" aria-modal="true" aria-label="Search or jump to">
+    <div class="cmd">
+      <div class="in"><span data-i="search" data-s="18"></span><input id="cmdInput" placeholder="Search pages, actions and campaigns" autocomplete="off" aria-label="Search"><kbd>esc</kbd></div>
+      <div class="list" id="cmdList"></div>
+    </div>
+  </div>
+
+  <!-- MODAL (trial ended, limit reached, locked features) -->
   <div id="modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
     <div class="modal-card">
-      <span class="modal-ic" id="modalIcon"><i class="fas fa-gift"></i></span>
+      <span class="modal-ic" id="modalIcon"></span>
       <h2 id="modalTitle"></h2>
       <div class="modal-body" id="modalBody"></div>
       <div class="modal-actions" id="modalActions"></div>
@@ -441,7 +396,7 @@
       <h3 id="tourTitle"></h3>
       <p id="tourText"></p>
       <div class="tour-dots" id="tourDots"></div>
-      <div class="tour-actions"><button type="button" class="btn sm" id="tourPrev"><i class="fas fa-arrow-left"></i> Back</button><button type="button" class="btn sm primary" id="tourNext">Next <i class="fas fa-arrow-right"></i></button></div>
+      <div class="tour-actions"><button type="button" class="btn sm o" id="tourPrev">Back</button><button type="button" class="btn sm k" id="tourNext">Next</button></div>
     </div>
   </div>
 </body>
