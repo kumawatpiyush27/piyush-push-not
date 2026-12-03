@@ -123,24 +123,30 @@ const SEED = [
     { seed_key: 'idea_browser', kind: 'idea', title: 'Images look different on Safari', body: 'macOS and iPhone show only the icon. For an image-led campaign, target the Chrome segment.', cta_label: 'See browser segments', cta_view: 'segments', priority: 3 },
     { seed_key: 'idea_revenue', kind: 'idea', title: 'Revenue follows the click', body: 'Analytics attributes an order to the last notification clicked. Add UTM-free links; tracking is added for you.', cta_label: 'Open analytics', cta_view: 'analytics', conditions: { has_campaign: true }, priority: 4 },
     { seed_key: 'idea_password', kind: 'idea', title: 'Log in without Shopify', body: 'Set a dashboard password in Settings and open the dashboard from any device.', cta_label: 'Set a password', cta_view: 'settings', priority: 2 },
-    { seed_key: 'idea_plan', kind: 'idea', title: 'Pick your plan before the trial ends', body: 'Free keeps 1,000 impressions a month; Starter ($9) removes the Retner line and keeps segments, Growth ($29) keeps the lead popup and Contacts. Your data stays either way.', cta_label: 'See plans', cta_view: 'plan', conditions: { on_trial: true }, day_min: 4, priority: 7 },
+    { seed_key: 'idea_plan', kind: 'idea', title: 'Pick your plan before the trial ends', body: 'Free keeps 1,000 impressions a month; Starter ($9) removes the Retner line, Growth ($29) keeps segments, the lead popup and Contacts. Your data stays either way.', cta_label: 'See plans', cta_view: 'plan', conditions: { on_trial: true }, day_min: 4, priority: 7 },
     { seed_key: 'ob_leadpopup', kind: 'onboarding', title: 'Collect phone numbers with the Lead popup', body: 'A second popup asks for a phone or email a few seconds after the subscribe step and shows a reward code. Works even when notifications are blocked.', cta_label: 'Turn on the lead popup', cta_view: 'popups', conditions: { plan: ['growth', 'pro', 'scale'] }, day_min: 1, day_max: 45, priority: 8 },
     { seed_key: 'ob_leadpopup_trial', kind: 'onboarding', title: 'Your trial includes the Lead popup', body: 'Switch it on now: it asks for a phone or email after the subscribe step. Every number you collect stays in Contacts after the trial.', cta_label: 'Turn on the lead popup', cta_view: 'popups', conditions: { on_trial: true }, day_min: 1, priority: 8 },
+    { seed_key: 'idea_segments_growth', kind: 'idea', title: 'Send to shoppers who added to cart', body: 'Growth ($29) unlocks segments: cart, inactive, buyers, new. The counts you see are live; one click sends a campaign to that audience.', cta_label: 'See plans', cta_view: 'plan', conditions: { plan: ['free', 'starter'], on_trial: false }, day_min: 4, priority: 5 },
     { seed_key: 'idea_leads_growth', kind: 'idea', title: 'Phone numbers are worth more than devices', body: 'Growth ($29) adds the lead popup and full Contacts with CSV export: WhatsApp-ready numbers from the same visitors who already subscribe.', cta_label: 'See plans', cta_view: 'plan', conditions: { plan: ['free', 'starter'], on_trial: false }, day_min: 5, priority: 5 },
     { seed_key: 'feat_contacts', kind: 'feature', title: 'Contacts: one row per person', body: 'Every device, phone, email and order a shopper gives you lands in one profile. Export to CSV or filter by WhatsApp opt-in.', cta_label: 'Open Contacts', cta_view: 'contacts', priority: 5 },
     { seed_key: 'idea_popup_design', kind: 'idea', title: 'Try a centered popup for a week', body: 'Centered designs get more subscribers than corner cards on most stores. Switch in one click and compare in Analytics.', cta_label: 'Change design', cta_view: 'popups', conditions: { subscribers_gte: 20 }, priority: 4 },
-    { seed_key: 'idea_branding', kind: 'idea', title: 'Make the popup fully yours', body: 'Starter ($9) removes the "Powered by Retner" line, unlocks segments and 10,000 impressions a month.', cta_label: 'See plans', cta_view: 'plan', conditions: { plan: ['free'], on_trial: false }, day_min: 3, priority: 4 },
+    { seed_key: 'idea_branding', kind: 'idea', title: 'Make the popup fully yours', body: 'Starter ($9) removes the "Powered by Retner" line and gives you 10,000 impressions a month.', cta_label: 'See plans', cta_view: 'plan', conditions: { plan: ['free'], on_trial: false }, day_min: 3, priority: 4 },
     // ---- coming soon (collects interest)
     { seed_key: 'soon_ab', kind: 'coming_soon', title: 'Coming soon: A/B test two titles', body: 'Send two titles to 10% of subscribers, the winner goes to the rest. Tell us if you want it.', cta_label: 'I want this', cta_view: 'home', priority: 3 },
     { seed_key: 'soon_product_segments', kind: 'coming_soon', title: 'Coming soon: segments by product', body: '"Viewed sneakers in the last 30 days" as an audience. Tell us if you want it.', cta_label: 'I want this', cta_view: 'home', priority: 3 },
     { seed_key: 'soon_recurring', kind: 'coming_soon', title: 'Coming soon: recurring campaigns', body: 'A weekly "new this week" that sends itself every Friday. Tell us if you want it.', cta_label: 'I want this', cta_view: 'home', priority: 3 },
 ];
 
+// Seeded copy follows the code (prices, plan names) unless the team edited the tip in the
+// master admin: an edit sets updated_at, a fresh seed leaves it equal to created_at.
 async function seed(db) {
     for (const t of SEED) {
         await db.query(
             `INSERT INTO merchant_tips (seed_key, kind, title, body, cta_label, cta_view, cta_params, day_min, day_max, conditions, season_from, season_to, priority)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) ON CONFLICT (seed_key) DO NOTHING`,
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+             ON CONFLICT (seed_key) DO UPDATE SET kind = EXCLUDED.kind, title = EXCLUDED.title, body = EXCLUDED.body, cta_label = EXCLUDED.cta_label, cta_view = EXCLUDED.cta_view,
+                 cta_params = EXCLUDED.cta_params, day_min = EXCLUDED.day_min, day_max = EXCLUDED.day_max, conditions = EXCLUDED.conditions, priority = EXCLUDED.priority
+             WHERE merchant_tips.updated_at = merchant_tips.created_at`,
             [t.seed_key, t.kind, t.title, t.body, t.cta_label || null, t.cta_view || null, JSON.stringify(t.cta_params || {}), t.day_min ?? null, t.day_max ?? null, JSON.stringify(t.conditions || {}), t.season_from || null, t.season_to || null, t.priority || 5]
         );
     }

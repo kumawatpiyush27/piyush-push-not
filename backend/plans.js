@@ -15,30 +15,30 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const UNLIMITED_SENTINEL = 1000000; // monthly_limit stored for Unlimited stores (legacy readers)
 
 // Each tier unlocks one headline thing on top of the previous one:
-// Free = try it · Starter = your brand (no Retner line) + segments ·
-// Growth = collect leads (lead popup + full Contacts + CSV) ·
+// Free = try it · Starter = your brand (no Retner line) + scheduling ·
+// Growth = audiences (segments) + leads (lead popup, full Contacts, CSV) ·
 // Pro = volume + API/webhooks · Scale = custom (from $199, contact us).
 // Ladder from the pricing research of 2026-11-28 (smartpush-pricing-plan.html).
 const PLANS = [
     {
         key: 'free', name: 'Free', limit: 1000, price: 0, currency: 'USD', segments: false, branding: true, lead_popup: false, contacts_full: false, api: false,
         blurb: 'Start with push at no cost.',
-        features: ['1,000 impressions a month', 'Unlimited subscribers', 'All popup designs', 'Campaigns and all automations', '"Powered by Retner" on the popup', 'Segments and lead popup locked (preview only)'],
+        features: ['1,000 impressions a month', 'Unlimited subscribers', 'All popup designs', 'Campaigns, automations and analytics', '"Powered by Retner" on the popup', 'Segments and lead popup: preview only'],
     },
     {
-        key: 'starter', name: 'Starter', limit: 10000, price: 9, currency: 'USD', segments: true, branding: false, lead_popup: false, contacts_full: false, api: false,
-        blurb: 'Your brand, your audiences.',
-        features: ['10,000 impressions a month', 'Remove "Powered by Retner"', 'Segments: cart, inactive, buyers, new', 'Email support'],
+        key: 'starter', name: 'Starter', limit: 10000, price: 9, currency: 'USD', segments: false, branding: false, lead_popup: false, contacts_full: false, api: false,
+        blurb: 'Your brand on the popup.',
+        features: ['10,000 impressions a month', 'Remove "Powered by Retner"', 'All popup designs and campaign scheduling', 'Email support', 'Segments and lead popup: preview only'],
     },
     {
         key: 'growth', name: 'Growth', limit: 50000, price: 29, currency: 'USD', segments: true, branding: false, lead_popup: true, contacts_full: true, api: false,
-        blurb: 'Collect phone numbers and emails.',
-        features: ['50,000 impressions a month', 'Lead popup: phone, email, reward code', 'Contacts with phone and email, CSV export', 'WhatsApp opt-in filter', 'Everything in Starter', 'Priority support'],
+        blurb: 'Target segments and collect phone numbers.',
+        features: ['50,000 impressions a month', 'Segments unlocked: cart, inactive, buyers, new', 'Lead popup: phone, email and reward code, from anonymous visitors too', 'Contacts with phone and email, CSV export', 'WhatsApp opt-in filter', 'Everything in Starter', 'Priority support'],
     },
     {
         key: 'pro', name: 'Pro', limit: 250000, price: 79, currency: 'USD', segments: true, branding: false, lead_popup: true, contacts_full: true, api: true,
         blurb: 'For high-volume stores and big launches.',
-        features: ['250,000 impressions a month', 'API and webhooks: send contacts to your CRM', 'Everything in Growth', 'Onboarding call'],
+        features: ['250,000 impressions a month', 'Everything in Growth', 'API and webhooks: send contacts to your CRM', 'Onboarding call'],
     },
     {
         // price null = not billable through Shopify; `from` is the starting price shown on the card.
@@ -143,7 +143,7 @@ function entitlements(row, usage, now) {
         contacts_unlocked: trial.active || !!plan.contacts_full,
         api_unlocked: trial.active || !!plan.api,
         // The cheapest plan that unlocks each locked feature (for the lock cards).
-        unlock: { segments: 'starter', branding: 'starter', lead_popup: 'growth', contacts: 'growth', api: 'pro' },
+        unlock: { segments: 'growth', branding: 'starter', lead_popup: 'growth', contacts: 'growth', api: 'pro' },
         usage: {
             limit,
             unlimited: limit === null,

@@ -891,7 +891,7 @@
       var old = wrap.querySelector('.lock-overlay'); if (old) old.remove();
       if (locked && pair[1]) {
         var o = document.createElement('div'); o.className = 'lock-overlay';
-        o.innerHTML = '<div class="lock-card"><span class="ic">' + U.i('lock', 18) + '</span><b>Unlock your plan to use segments</b><p>Segments are included in Starter ($9/month) and every plan above it. Your counts keep updating meanwhile.</p><button class="btn k" type="button" data-unlock-plan>Unlock your plan</button></div>';
+        o.innerHTML = '<div class="lock-card"><span class="ic">' + U.i('lock', 18) + '</span><b>Unlock your plan to use segments</b><p>Segments are included in Growth ($29/month) and every plan above it. Your counts keep updating meanwhile.</p><button class="btn k" type="button" data-unlock-plan>Unlock your plan</button></div>';
         wrap.appendChild(o);
       }
     });
@@ -1604,7 +1604,7 @@
     });
   }
   var LOCK_COPY = {
-    segments: { title: 'Segments are part of Starter', icon: 'bottle', why: '<p>Targeted segments come with <b>Starter</b> ($9/month) and every plan above it. Send campaigns to shoppers who added to cart, went quiet, or just joined.</p>', pills: '<span class="pill">Starter $9 · segments + no branding</span> <span class="pill">Growth $29 · + lead popup</span>' },
+    segments: { title: 'Segments are part of Growth', icon: 'bottle', why: '<p>Targeted segments come with <b>Growth</b> ($29/month) and every plan above it. Send campaigns to shoppers who added to cart, went quiet, or just joined.</p>', pills: '<span class="pill">Growth $29 · segments + lead popup + Contacts</span> <span class="pill">Pro $79 · + API</span>' },
     lead_popup: { title: 'The lead popup is part of Growth', icon: 'ticket', why: '<p>The <b>Lead popup</b> collects phone numbers and emails and comes with <b>Growth</b> ($29/month) and above. Your design is saved and goes live the moment you upgrade.</p>', pills: '<span class="pill">Growth $29 · lead popup + Contacts</span> <span class="pill">Pro $79 · + API</span>' },
     contacts: { title: 'Phone numbers and export are part of Growth', icon: 'bag', why: '<p>Full <b>Contacts</b> (phone, email, CSV export, WhatsApp filter) comes with <b>Growth</b> ($29/month) and above. Nothing is deleted; the values unlock when you upgrade.</p>', pills: '<span class="pill">Growth $29 · lead popup + Contacts</span> <span class="pill">Pro $79 · + API</span>' },
   };
@@ -1653,7 +1653,7 @@
     { view: 'contacts', target: '#contactBand', place: 'below', title: 'Every person in one place', text: 'Contacts joins all of a shopper’s devices with the phone, email and orders we learn from the popup, logins and checkouts. Export to CSV or use it in Retner for WhatsApp and SMS.' },
     { view: 'segments', target: '#segBehaviour .segc', place: 'right', title: 'Ready-made segments', text: 'Counted live from visits, carts and orders. Click <b>Send</b> on any segment to open the creator with that audience selected. On the Free plan the counts stay visible and the cards unlock with an upgrade.' },
     { view: 'analytics', target: '#analytics-root .g4', place: 'below', title: 'Measure what worked', text: 'Sends, clicks, click rate and attributed revenue over time, the cart recovery funnel, your automations and the live event feed.' },
-    { view: 'plan', target: '#tiers .plan', place: 'right', title: 'Plans in one place', text: 'Each plan adds one thing. <b>Free</b>: 1,000 impressions, Retner line on the popup. <b>Starter ($9)</b>: no branding + segments. <b>Growth ($29)</b>: lead popup + Contacts with phone, email and export. <b>Pro ($79)</b>: 250,000 impressions + API. <b>Scale</b>: from $199, write to us. Yearly = two months free.' },
+    { view: 'plan', target: '#tiers .plan', place: 'right', title: 'Plans in one place', text: 'Each plan adds one thing. <b>Free</b>: 1,000 impressions, Retner line on the popup. <b>Starter ($9)</b>: no branding + scheduling. <b>Growth ($29)</b>: segments + lead popup + Contacts with phone, email and export. <b>Pro ($79)</b>: 250,000 impressions + API. <b>Scale</b>: from $199, write to us. Yearly = two months free.' },
     { view: 'settings', target: '#setStore', place: 'right', title: 'Last step: your branding', text: 'Store name, logo and contact email appear on every notification. Set a dashboard password to sign in here without Shopify. You can replay this tour any time from the store menu at the top of the sidebar, or with ⌘K.' },
   ];
   var tourStep = -1, tourTarget = null, tourTimer = null;
