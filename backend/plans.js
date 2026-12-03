@@ -12,12 +12,13 @@
 
 const TRIAL_DAYS = 7;
 const DAY_MS = 24 * 60 * 60 * 1000;
-// Growth allowance: the brief fixed only the price; change here or via env.
 const UNLIMITED_SENTINEL = 1000000; // monthly_limit stored for Unlimited stores (legacy readers)
 
 // Each tier unlocks one headline thing on top of the previous one:
 // Free = try it · Starter = your brand (no Retner line) + segments ·
-// Growth = collect leads (lead popup + full Contacts + CSV + API) · Custom = contact us.
+// Growth = collect leads (lead popup + full Contacts + CSV) ·
+// Pro = volume + API/webhooks · Scale = custom (from $199, contact us).
+// Ladder from the pricing research of 2026-11-28 (smartpush-pricing-plan.html).
 const PLANS = [
     {
         key: 'free', name: 'Free', limit: 1000, price: 0, currency: 'USD', segments: false, branding: true, lead_popup: false, contacts_full: false, api: false,
@@ -25,19 +26,25 @@ const PLANS = [
         features: ['1,000 impressions a month', 'Unlimited subscribers', 'All popup designs', 'Campaigns and all automations', '"Powered by Retner" on the popup', 'Segments and lead popup locked (preview only)'],
     },
     {
-        key: 'starter', name: 'Starter', limit: 10000, price: 15, currency: 'USD', segments: true, branding: false, lead_popup: false, contacts_full: false, api: false,
+        key: 'starter', name: 'Starter', limit: 10000, price: 9, currency: 'USD', segments: true, branding: false, lead_popup: false, contacts_full: false, api: false,
         blurb: 'Your brand, your audiences.',
         features: ['10,000 impressions a month', 'Remove "Powered by Retner"', 'Segments: cart, inactive, buyers, new', 'Email support'],
     },
     {
-        key: 'growth', name: 'Growth', limit: 50000, price: 59, currency: 'USD', segments: true, branding: false, lead_popup: true, contacts_full: true, api: false,
+        key: 'growth', name: 'Growth', limit: 50000, price: 29, currency: 'USD', segments: true, branding: false, lead_popup: true, contacts_full: true, api: false,
         blurb: 'Collect phone numbers and emails.',
-        features: ['50,000 impressions a month', 'Lead popup: phone, email, reward code', 'Contacts with phone and email, CSV export', 'WhatsApp opt-in filter', 'API and webhooks (coming)', 'Everything in Starter', 'Priority support'],
+        features: ['50,000 impressions a month', 'Lead popup: phone, email, reward code', 'Contacts with phone and email, CSV export', 'WhatsApp opt-in filter', 'Everything in Starter', 'Priority support'],
     },
     {
-        key: 'custom', name: 'Custom', limit: null, price: null, currency: 'USD', segments: true, branding: false, lead_popup: true, contacts_full: true, api: true,
-        blurb: 'More than 50,000 a month? We set it up for you.',
-        features: ['Custom impression allowance', 'Everything in Growth', 'Custom integrations', 'Dedicated account manager', 'Invoice billing for agencies'],
+        key: 'pro', name: 'Pro', limit: 250000, price: 79, currency: 'USD', segments: true, branding: false, lead_popup: true, contacts_full: true, api: true,
+        blurb: 'For high-volume stores and big launches.',
+        features: ['250,000 impressions a month', 'API and webhooks: send contacts to your CRM', 'Everything in Growth', 'Onboarding call'],
+    },
+    {
+        // price null = not billable through Shopify; `from` is the starting price shown on the card.
+        key: 'scale', name: 'Scale', limit: null, price: null, from: 199, currency: 'USD', segments: true, branding: false, lead_popup: true, contacts_full: true, api: true,
+        blurb: 'A million impressions and more. We set it up for you.',
+        features: ['1M+ impressions a month', 'Everything in Pro', 'Custom popup and API work', 'Dedicated account manager', 'Invoice billing for agencies'],
     },
 ];
 // Yearly = two months free (shown on the plan pages).
@@ -60,13 +67,14 @@ function byKey(key) {
 // The plan a store is on. stores.plan_key wins (older keys map to the nearest
 // current plan; a bigger stores.monthly_limit still applies as a custom
 // allowance); stores without one are derived from the allowance the super admin set.
-const LEGACY_KEYS = { unlimited: 'growth', pro: 'growth', scale: 'custom' };
+const LEGACY_KEYS = { unlimited: 'pro', custom: 'scale' };
 function planForStore(row) {
     const r = row || {};
     const keyed = byKey(LEGACY_KEYS[r.plan_key] || r.plan_key);
     if (keyed) return keyed;
     const n = Number(r.monthly_limit);
-    if (n >= UNLIMITED_SENTINEL) return byKey('custom');
+    if (n >= UNLIMITED_SENTINEL) return byKey('scale');
+    if (n >= 250000) return byKey('pro');
     if (n >= 50000) return byKey('growth');
     if (n >= 10000) return byKey('starter');
     return byKey('free');
@@ -135,7 +143,7 @@ function entitlements(row, usage, now) {
         contacts_unlocked: trial.active || !!plan.contacts_full,
         api_unlocked: trial.active || !!plan.api,
         // The cheapest plan that unlocks each locked feature (for the lock cards).
-        unlock: { segments: 'starter', branding: 'starter', lead_popup: 'growth', contacts: 'growth', api: 'growth' },
+        unlock: { segments: 'starter', branding: 'starter', lead_popup: 'growth', contacts: 'growth', api: 'pro' },
         usage: {
             limit,
             unlimited: limit === null,
@@ -176,7 +184,7 @@ function mailto(plan, storeId) {
     const allowance = plan.limit === null ? 'unlimited impressions' : plan.limit.toLocaleString('en-US') + ' impressions a month';
     void ANNUAL_MONTHS;
     const subject = `SmartPush ${plan.name} plan for ${storeId}`;
-    const body = `Hi Retner,\n\nI would like to move ${storeId} to the ${plan.name} plan (${allowance}${plan.price ? ', $' + plan.price + '/month' : ''}).\n\nThanks`;
+    const body = `Hi Retner,\n\nI would like to move ${storeId} to the ${plan.name} plan (${allowance}${plan.price ? ', $' + plan.price + '/month' : plan.from ? ', from $' + plan.from + '/month' : ''}).\n\nThanks`;
     return `mailto:${contactEmail()}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }
 

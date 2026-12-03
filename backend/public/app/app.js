@@ -891,7 +891,7 @@
       var old = wrap.querySelector('.lock-overlay'); if (old) old.remove();
       if (locked && pair[1]) {
         var o = document.createElement('div'); o.className = 'lock-overlay';
-        o.innerHTML = '<div class="lock-card"><span class="ic">' + U.i('lock', 18) + '</span><b>Unlock your plan to use segments</b><p>Segments are included in Starter ($15/month) and Growth. Your counts keep updating meanwhile.</p><button class="btn k" type="button" data-unlock-plan>Unlock your plan</button></div>';
+        o.innerHTML = '<div class="lock-card"><span class="ic">' + U.i('lock', 18) + '</span><b>Unlock your plan to use segments</b><p>Segments are included in Starter ($9/month) and every plan above it. Your counts keep updating meanwhile.</p><button class="btn k" type="button" data-unlock-plan>Unlock your plan</button></div>';
         wrap.appendChild(o);
       }
     });
@@ -986,11 +986,11 @@
       var btn;
       var sameInterval = !p.price || !planData.billing || !planData.billing.interval || planData.billing.interval === (planYearly ? 'yearly' : 'monthly');
       if (isCur && cur.selected && sameInterval) btn = '<button class="btn block o" disabled>' + U.i('check', 15) + (p.price ? 'Current plan' : 'Selected') + '</button>';
-      else if (p.price === null) btn = '<a class="btn block o" href="mailto:' + esc(planData.contact_email) + '?subject=' + encodeURIComponent('SmartPush Custom plan for ' + window.store.id) + '">Contact us</a>';
+      else if (p.price === null) btn = '<a class="btn block o" href="mailto:' + esc(planData.contact_email) + '?subject=' + encodeURIComponent('SmartPush Scale plan for ' + window.store.id) + '">Contact us</a>';
       else btn = '<button class="btn block ' + (highlight || (i > curIdx && !cur.selected && p.key === 'growth') ? 'k' : 'o') + '" data-req-plan="' + esc(p.key) + '">' + (p.price ? (isCur && cur.selected ? 'Switch to ' + (planYearly ? 'yearly' : 'monthly') : 'Choose ' + esc(p.name)) : 'Move to Free') + '</button>';
-      var price = p.price === null ? 'Custom' : p.price ? (planYearly ? usd(p.price * (planData.annual_months || 10)) + '<span> / year</span>' : usd(p.price) + '<span> / month</span>') : '$0';
+      var price = p.price === null ? (p.from ? 'From ' + usd(p.from) + '<span> / month</span>' : 'Custom') : p.price ? (planYearly ? usd(p.price * (planData.annual_months || 10)) + '<span> / year</span>' : usd(p.price) + '<span> / month</span>') : '$0';
       return '<div class="plan' + (highlight ? ' rec' : '') + (isCur && cur.selected ? ' cur' : '') + '"><h4>' + esc(p.name) + (tag ? U.chip(tag, highlight ? 'ok sm' : 'out sm') : '') + '</h4>' +
-        '<div class="pr">' + price + '</div>' + (p.price ? '<div class="alt">' + (planYearly ? usd(p.price) + ' / month billed yearly · 2 months free' : 'or ' + usd(p.price * (planData.annual_months || 10)) + ' / year · 2 months free') + '</div>' : '') +
+        '<div class="pr">' + price + '</div>' + (p.price ? '<div class="alt">' + (planYearly ? usd(p.price) + ' / month billed yearly · 2 months free' : 'or ' + usd(p.price * (planData.annual_months || 10)) + ' / year · 2 months free') + '</div>' : p.from ? '<div class="alt">Priced for your volume · invoice billing</div>' : '') +
         (p.blurb ? '<p class="blurb">' + esc(p.blurb) + '</p>' : '') +
         '<ul>' + (p.features.some(function (f) { return /impression/i.test(f); }) ? '' : '<li>' + U.i('check') + (p.limit === null ? 'Unlimited impressions' : num(p.limit) + ' impressions / month') + '</li>') + p.features.map(function (f) { return '<li>' + U.i('check') + esc(f) + '</li>'; }).join('') + '</ul>' + btn + '</div>';
     }).join('');
@@ -1245,7 +1245,7 @@
         '<span class="tile" style="background:' + x[3] + '">' + U.img(x[2], 30) + '</span><div class="t"><b>' + x[1] + '</b><small>' + esc(popupMeta(x[0])) + '</small></div>' +
         '<label class="switch" title="Turn on or off"><input type="checkbox" data-pp-toggle="' + x[0] + '"' + (d.enabled ? ' checked' : '') + ' aria-label="' + x[1] + ' on or off"><span></span></label></div>';
     }).join('');
-    $('popupFlow').textContent = leadLocked() ? 'Lead popup goes live on Growth ($59). Design it now; nothing is lost.' : !p.enabled && !l.enabled ? 'Both popups are off: shoppers see nothing.' : (l.enabled && l.delay === 0 && l.trigger === 'after_push' ? 'Lead delay is 0: it opens the moment the subscribe popup closes.' : 'Never both at once. Each remembers its own answer. Click a card to edit that popup.');
+    $('popupFlow').textContent = leadLocked() ? 'Lead popup goes live on Growth ($29). Design it now; nothing is lost.' : !p.enabled && !l.enabled ? 'Both popups are off: shoppers see nothing.' : (l.enabled && l.delay === 0 && l.trigger === 'after_push' ? 'Lead delay is 0: it opens the moment the subscribe popup closes.' : 'Never both at once. Each remembers its own answer. Click a card to edit that popup.');
   }
   function setSaved(saved) { var b = $('popupSave'); b.disabled = saved; b.textContent = saved ? 'Saved' : 'Publish changes'; var b2 = $('popupSave2'); if (b2) { b2.disabled = saved; } }
   function markDirty() { ppDirty = true; setSaved(false); }
@@ -1339,7 +1339,7 @@
   }
   function brandField() {
     if (ppData.can_remove_branding) return fld('Show “Powered by Retner.ai”', 'show_brand', 'check');
-    return '<label class="chk"><span>Show “Powered by Retner.ai” ' + U.chip('Starter+', 'data sm') + '</span><span class="switch"><input type="checkbox" checked disabled><span></span></span></label><p class="hint" style="margin:-4px 0 12px">Removing the Retner line is part of Starter ($15) and Growth. <button class="link" data-view="plan" style="font-size:12px">See plans</button></p>';
+    return '<label class="chk"><span>Show “Powered by Retner.ai” ' + U.chip('Starter+', 'data sm') + '</span><span class="switch"><input type="checkbox" checked disabled><span></span></span></label><p class="hint" style="margin:-4px 0 12px">Removing the Retner line is part of Starter ($9) and above. <button class="link" data-view="plan" style="font-size:12px">See plans</button></p>';
   }
   function colorsField(d) {
     return '<div class="field"><label>Colours</label><div class="pp-colors"><div><input type="color" data-pp="accent" value="' + esc(d.accent) + '" aria-label="Brand colour"><div class="help">Brand</div></div><div><input type="color" data-pp="bg" value="' + esc(d.bg) + '" aria-label="Background colour"><div class="help">Background</div></div><div><input type="color" data-pp="text" value="' + esc(d.text) + '" aria-label="Text colour"><div class="help">Text</div></div></div></div>';
@@ -1370,7 +1370,7 @@
         acc('later', 'After “' + esc(d.later_text || 'Later') + '”', 'Hide for ' + d.later_days + ' ' + plural(d.later_days, 'day'), fld('“Later” hides it for (days)', 'later_days', 'range', { min: 0, max: 30 })) +
         '</div>';
     } else {
-      html = (leadLocked() ? '<div class="lock-inline" style="margin:18px 18px 0"><span class="ic">' + U.i('lock', 18) + '</span><div><b>Part of Growth ($59/month)</b><p>Design and preview it here. It goes live on your storefront, and every phone number or email lands in Contacts, once you are on Growth.</p><button class="btn ink sm" type="button" data-unlock="lead_popup">See plans</button></div></div>' : '') +
+      html = (leadLocked() ? '<div class="lock-inline" style="margin:18px 18px 0"><span class="ic">' + U.i('lock', 18) + '</span><div><b>Part of Growth ($29/month)</b><p>Design and preview it here. It goes live on your storefront, and every phone number or email lands in Contacts, once you are on Growth or above.</p><button class="btn ink sm" type="button" data-unlock="lead_popup">See plans</button></div></div>' : '') +
         '<div class="hd"><h3>Content</h3><p>The lead is saved in Contacts even when notifications are blocked.</p></div><div style="padding:0 24px 10px">' +
         fld('Title', 'title', 'text') + fld('Message', 'message', 'textarea') +
         '<div class="grid g2" style="gap:12px">' + fld('Button', 'button_text', 'text', { max: 30 }) + fld('Skip link', 'skip_text', 'text', { max: 20 }) + '</div>' +
@@ -1595,7 +1595,7 @@
     var review = (ent && ent.review_url) || 'https://apps.shopify.com/retner-smartpush-live/reviews';
     showModal({
       icon: 'alarm', title: 'Your free trial has ended',
-      html: '<p>Pick the plan you want to continue with: <b>Free</b> (1,000 impressions a month), <b>Starter</b> ($15) or <b>Growth</b> ($59). Your subscribers, campaigns and automations are all kept.</p><p>Enjoying Retner? A review on the App Store helps us a lot.</p>',
+      html: '<p>Pick the plan you want to continue with: <b>Free</b> (1,000 impressions a month), <b>Starter</b> ($9), <b>Growth</b> ($29) or <b>Pro</b> ($79). Your subscribers, campaigns and automations are all kept.</p><p>Enjoying Retner? A review on the App Store helps us a lot.</p>',
       actions: [
         { label: 'Choose a plan', primary: true, onClick: function () { closeModal(); dismissPrompt('trial_ended'); showView('plan'); } },
         { label: 'Leave a review', onClick: function () { window.open(review, '_blank', 'noopener'); } },
@@ -1604,9 +1604,9 @@
     });
   }
   var LOCK_COPY = {
-    segments: { title: 'Segments are part of Starter', icon: 'bottle', why: '<p>Targeted segments come with <b>Starter</b> ($15/month) and every plan above it. Send campaigns to shoppers who added to cart, went quiet, or just joined.</p>', pills: '<span class="pill">Starter $15 · segments + no branding</span> <span class="pill">Growth $59 · + lead popup</span>' },
-    lead_popup: { title: 'The lead popup is part of Growth', icon: 'ticket', why: '<p>The <b>Lead popup</b> collects phone numbers and emails and comes with <b>Growth</b> ($59/month). Your design is saved and goes live the moment you upgrade.</p>', pills: '<span class="pill">Growth $59 · lead popup + Contacts + API</span> <span class="pill">Yearly · 2 months free</span>' },
-    contacts: { title: 'Phone numbers and export are part of Growth', icon: 'bag', why: '<p>Full <b>Contacts</b> (phone, email, CSV export, WhatsApp filter) comes with <b>Growth</b> ($59/month). Nothing is deleted; the values unlock when you upgrade.</p>', pills: '<span class="pill">Growth $59 · lead popup + Contacts + API</span> <span class="pill">Yearly · 2 months free</span>' },
+    segments: { title: 'Segments are part of Starter', icon: 'bottle', why: '<p>Targeted segments come with <b>Starter</b> ($9/month) and every plan above it. Send campaigns to shoppers who added to cart, went quiet, or just joined.</p>', pills: '<span class="pill">Starter $9 · segments + no branding</span> <span class="pill">Growth $29 · + lead popup</span>' },
+    lead_popup: { title: 'The lead popup is part of Growth', icon: 'ticket', why: '<p>The <b>Lead popup</b> collects phone numbers and emails and comes with <b>Growth</b> ($29/month) and above. Your design is saved and goes live the moment you upgrade.</p>', pills: '<span class="pill">Growth $29 · lead popup + Contacts</span> <span class="pill">Pro $79 · + API</span>' },
+    contacts: { title: 'Phone numbers and export are part of Growth', icon: 'bag', why: '<p>Full <b>Contacts</b> (phone, email, CSV export, WhatsApp filter) comes with <b>Growth</b> ($29/month) and above. Nothing is deleted; the values unlock when you upgrade.</p>', pills: '<span class="pill">Growth $29 · lead popup + Contacts</span> <span class="pill">Pro $79 · + API</span>' },
   };
   function showUpgradeModal(reason) {
     var u = (ent && ent.usage) || {};
@@ -1616,7 +1616,7 @@
     showModal({
       icon: lock ? lock.icon : 'coins', tone: lock ? '' : 'warn',
       title: lock ? lock.title : 'Free impressions used up',
-      html: why + (lock ? lock.pills : '<span class="pill">Starter $15 · 10,000 impressions</span> <span class="pill">Growth $59 · 50,000 + lead popup</span>'),
+      html: why + (lock ? lock.pills : '<span class="pill">Starter $9 · 10,000 impressions</span> <span class="pill">Growth $29 · 50,000 + lead popup</span>'),
       actions: [
         { label: 'See plans', primary: true, onClick: function () { closeModal(); if (!lock) dismissPrompt('limit_reached'); showView('plan'); } },
         { label: 'Not now', onClick: function () { closeModal(); if (!lock) dismissPrompt('limit_reached'); } },
@@ -1653,7 +1653,7 @@
     { view: 'contacts', target: '#contactBand', place: 'below', title: 'Every person in one place', text: 'Contacts joins all of a shopper’s devices with the phone, email and orders we learn from the popup, logins and checkouts. Export to CSV or use it in Retner for WhatsApp and SMS.' },
     { view: 'segments', target: '#segBehaviour .segc', place: 'right', title: 'Ready-made segments', text: 'Counted live from visits, carts and orders. Click <b>Send</b> on any segment to open the creator with that audience selected. On the Free plan the counts stay visible and the cards unlock with an upgrade.' },
     { view: 'analytics', target: '#analytics-root .g4', place: 'below', title: 'Measure what worked', text: 'Sends, clicks, click rate and attributed revenue over time, the cart recovery funnel, your automations and the live event feed.' },
-    { view: 'plan', target: '#tiers .plan', place: 'right', title: 'Plans in one place', text: 'Each plan adds one thing. <b>Free</b>: 1,000 impressions, Retner line on the popup. <b>Starter ($15)</b>: no branding + segments. <b>Growth ($59)</b>: lead popup + Contacts with phone, email and export. Need more? <b>Custom</b>: write to us. Yearly = two months free.' },
+    { view: 'plan', target: '#tiers .plan', place: 'right', title: 'Plans in one place', text: 'Each plan adds one thing. <b>Free</b>: 1,000 impressions, Retner line on the popup. <b>Starter ($9)</b>: no branding + segments. <b>Growth ($29)</b>: lead popup + Contacts with phone, email and export. <b>Pro ($79)</b>: 250,000 impressions + API. <b>Scale</b>: from $199, write to us. Yearly = two months free.' },
     { view: 'settings', target: '#setStore', place: 'right', title: 'Last step: your branding', text: 'Store name, logo and contact email appear on every notification. Set a dashboard password to sign in here without Shopify. You can replay this tour any time from the store menu at the top of the sidebar, or with ⌘K.' },
   ];
   var tourStep = -1, tourTarget = null, tourTimer = null;

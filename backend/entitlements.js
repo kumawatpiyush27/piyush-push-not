@@ -106,7 +106,7 @@ async function syncBilling(db, storeId, b) {
     // Nothing was ever billed through Shopify and nobody asked for Free: a plan the
     // team set by hand (e.g. Custom) must survive a routine "no subscription" sync.
     if (status === 'NONE' && !cur.billing_subscription_id && !explicit) return { changed: false, plan: cur.plan_key, ignored: true };
-    const wasPaid = !!(plans.byKey(cur.plan_key) && plans.byKey(cur.plan_key).price > 0 || cur.plan_key === 'custom');
+    const wasPaid = !!(plans.byKey(cur.plan_key) && plans.byKey(cur.plan_key).price > 0 || cur.plan_key === 'scale' || cur.plan_key === 'custom');
     if (wasPaid || explicit) await setPlan(db, storeId, 'free');
     await db.query(`UPDATE stores SET billing_subscription_id = NULL, billing_status = $2, billing_interval = NULL, billing_period_end = NULL, billing_updated_at = NOW() WHERE store_id = $1`, [storeId, status]);
     return { changed: wasPaid, plan: 'free' };
