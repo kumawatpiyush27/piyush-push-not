@@ -17,7 +17,7 @@ const UNLIMITED_SENTINEL = 1000000; // monthly_limit stored for Unlimited stores
 // Each tier unlocks one headline thing on top of the previous one:
 // Free = try it · Starter = your brand (no Retner line) + scheduling ·
 // Growth = audiences (segments) + leads (lead popup, full Contacts, CSV) ·
-// Pro = volume + API/webhooks · Scale = custom (from $199, contact us).
+// Pro = volume (1M impressions) + API/webhooks. Bigger needs: write to us (contact_email).
 // Ladder from the pricing research of 2026-11-28 (smartpush-pricing-plan.html).
 const PLANS = [
     {
@@ -36,15 +36,9 @@ const PLANS = [
         features: ['50,000 impressions a month', 'Segments unlocked: cart, inactive, buyers, new', 'Lead popup: phone, email and reward code, from anonymous visitors too', 'Contacts with phone and email, CSV export', 'WhatsApp opt-in filter', 'Everything in Starter', 'Priority support'],
     },
     {
-        key: 'pro', name: 'Pro', limit: 250000, price: 79, currency: 'USD', segments: true, branding: false, lead_popup: true, contacts_full: true, api: true,
+        key: 'pro', name: 'Pro', limit: 1000000, price: 79, currency: 'USD', segments: true, branding: false, lead_popup: true, contacts_full: true, api: true,
         blurb: 'For high-volume stores and big launches.',
-        features: ['250,000 impressions a month', 'Everything in Growth', 'API and webhooks: send contacts to your CRM', 'Onboarding call'],
-    },
-    {
-        // price null = not billable through Shopify; `from` is the starting price shown on the card.
-        key: 'scale', name: 'Scale', limit: null, price: null, from: 199, currency: 'USD', segments: true, branding: false, lead_popup: true, contacts_full: true, api: true,
-        blurb: 'A million impressions and more. We set it up for you.',
-        features: ['1M+ impressions a month', 'Everything in Pro', 'Custom popup and API work', 'Dedicated account manager', 'Invoice billing for agencies'],
+        features: ['1,000,000 impressions a month', 'Everything in Growth', 'API and webhooks: send contacts to your CRM', 'Onboarding call'],
     },
 ];
 // Yearly = two months free (shown on the plan pages).
@@ -67,13 +61,12 @@ function byKey(key) {
 // The plan a store is on. stores.plan_key wins (older keys map to the nearest
 // current plan; a bigger stores.monthly_limit still applies as a custom
 // allowance); stores without one are derived from the allowance the super admin set.
-const LEGACY_KEYS = { unlimited: 'pro', custom: 'scale' };
+const LEGACY_KEYS = { unlimited: 'pro', custom: 'pro', scale: 'pro' };
 function planForStore(row) {
     const r = row || {};
     const keyed = byKey(LEGACY_KEYS[r.plan_key] || r.plan_key);
     if (keyed) return keyed;
     const n = Number(r.monthly_limit);
-    if (n >= UNLIMITED_SENTINEL) return byKey('scale');
     if (n >= 250000) return byKey('pro');
     if (n >= 50000) return byKey('growth');
     if (n >= 10000) return byKey('starter');

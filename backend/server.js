@@ -802,7 +802,7 @@ app.post('/my-store/select-plan', async (req, res) => {
     const plan = plans.byKey(String((req.body && req.body.plan) || ''));
     const interval = req.body && req.body.interval === 'yearly' ? 'yearly' : 'monthly';
     if (!plan) return res.status(400).json({ success: false, error: 'Pick a plan first.' });
-    if (plan.price === null) return res.status(400).json({ success: false, error: 'Scale is set up with us: write to ' + plans.contactEmail() + ' and we switch you over.' });
+    if (plan.price === null) return res.status(400).json({ success: false, error: 'Larger plans are set up with us: write to ' + plans.contactEmail() + ' and we switch you over.' });
     try {
         const db = getPool();
         const before = await entitlements.get(db, req.storeId);
