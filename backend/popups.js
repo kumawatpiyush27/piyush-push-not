@@ -17,7 +17,7 @@ const PUSH_DEFAULTS = {
     accent: '#111111', bg: '#ffffff', text: '#111111', header: 'none', radius: 18,
     title: 'Stay in the loop', message: 'Be the first to hear about new drops, restocks and private sales.',
     allow_text: 'Allow notifications', later_text: 'Not now', badge_text: 'Early access to every sale',
-    show_bell: false, show_brand: true, delay: 5, later_days: 1, logo_url: '',
+    show_bell: false, show_brand: true, delay: 5, later_days: 1, logo_url: '', hide_mobile: false,
     ribbon_text: '', fine_print: '', success_title: "You're in", success_message: 'Watch for our next offer on this device.', success_button: 'Continue',
 };
 const LEAD_DEFAULTS = {
@@ -79,6 +79,7 @@ function normalizePush(input, base) {
         header: ['band', 'gradient', 'none'].indexOf(i.header) !== -1 ? i.header : b.header, radius: num(i.radius, b.radius, 0, 32),
         title: str(i, 'title', b, 60, PUSH_DEFAULTS.title), message: str(i, 'message', b, 160), allow_text: str(i, 'allow_text', b, 30, PUSH_DEFAULTS.allow_text), later_text: str(i, 'later_text', b, 20, PUSH_DEFAULTS.later_text), badge_text: str(i, 'badge_text', b, 60),
         show_bell: bool(i.show_bell, b.show_bell), show_brand: bool(i.show_brand, b.show_brand), delay: num(i.delay, b.delay, 0, 60), later_days: num(i.later_days, b.later_days, 0, 30), logo_url: url(i, 'logo_url', b),
+        hide_mobile: bool(i.hide_mobile, b.hide_mobile), // subscribe popup only; the lead popup keeps its own rules
         ribbon_text: str(i, 'ribbon_text', b, 40), fine_print: str(i, 'fine_print', b, 90), success_title: str(i, 'success_title', b, 50), success_message: str(i, 'success_message', b, 120), success_button: str(i, 'success_button', b, 24, PUSH_DEFAULTS.success_button),
     };
     return out;
@@ -124,7 +125,7 @@ function applyPreset(kind, key, current) {
     const p = byKey(list, key);
     if (!p) throw Object.assign(new Error('Unknown design'), { status: 400 });
     const keep = {};
-    if (current) { ['logo_url', 'delay', 'later_days', 'show_brand', 'enabled'].forEach((k) => { if (current[k] !== undefined) keep[k] = current[k]; }); if (kind === 'lead') ['collect', 'required', 'consent_text', 'country', 'reward_code', 'trigger', 'max_shows', 'pages', 'success_title', 'success_message', 'success_button'].forEach((k) => { keep[k] = current[k]; }); }
+    if (current) { ['logo_url', 'delay', 'later_days', 'show_brand', 'enabled', 'hide_mobile'].forEach((k) => { if (current[k] !== undefined) keep[k] = current[k]; }); if (kind === 'lead') ['collect', 'required', 'consent_text', 'country', 'reward_code', 'trigger', 'max_shows', 'pages', 'success_title', 'success_message', 'success_button'].forEach((k) => { keep[k] = current[k]; }); }
     const defaults = kind === 'lead' ? LEAD_DEFAULTS : PUSH_DEFAULTS;
     return (kind === 'lead' ? normalizeLead : normalizePush)(Object.assign({}, defaults, p.values, { preset: p.key }, keep));
 }

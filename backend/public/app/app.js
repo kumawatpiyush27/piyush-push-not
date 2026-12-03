@@ -1365,7 +1365,8 @@
           (d.layout === 'corner' ? fld('Corner', 'position', 'select', { options: [['right', 'Bottom right'], ['left', 'Bottom left']] }) : '') + colorsField(d) +
           (d.layout !== 'topbar' ? fld('Header', 'header', 'select', { options: [['band', 'Brand colour band'], ['gradient', 'Gradient band'], ['none', 'No band']] }) : '') +
           fld('Corner roundness (px)', 'radius', 'range', { min: 0, max: 32 }) + logoField(d) + fld('Animated bell', 'show_bell', 'check') + brandField()) +
-        acc('timing', 'Timing', d.delay + ' s after load', fld('Show after (seconds on the page)', 'delay', 'range', { min: 0, max: 60 }) +
+        acc('timing', 'Timing', d.delay + ' s after load' + (d.hide_mobile ? ' · desktop only' : ''), fld('Show after (seconds on the page)', 'delay', 'range', { min: 0, max: 60 }) +
+          fld('Hide on mobile phones', 'hide_mobile', 'check') + '<p class="hint">Phones skip this popup; the lead popup still shows there as usual.</p>' +
           '<p class="hint">To skip this popup and show the browser prompt directly, turn on “Skip the custom popup” in Settings.</p>') +
         acc('later', 'After “' + esc(d.later_text || 'Later') + '”', 'Hide for ' + d.later_days + ' ' + plural(d.later_days, 'day'), fld('“Later” hides it for (days)', 'later_days', 'range', { min: 0, max: 30 })) +
         '</div>';
