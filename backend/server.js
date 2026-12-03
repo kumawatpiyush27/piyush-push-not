@@ -701,9 +701,12 @@ app.post('/my-store/popup', async (req, res) => {
         const b = req.body || {};
         // Lead popup designs can be previewed and edited on every plan, but only switched on from Growth up.
         const wantsLeadOn = (b.lead && b.lead.enabled === true) || (b.apply_preset && b.apply_preset.kind === 'lead' && !(b.lead && b.lead.enabled === false));
-        if (wantsLeadOn) {
-            const ent = await entitlements.get(getPool(), req.storeId);
-            if (!ent.lead_popup_unlocked) return res.status(403).json({ success: false, error: 'The lead popup is part of the Growth plan ($29/month) and above.', locked: 'lead_popup' });
+        const ent = await entitlements.get(getPool(), req.storeId);
+        if (wantsLeadOn && !ent.lead_popup_unlocked) return res.status(403).json({ success: false, error: 'The lead popup is part of the Growth plan ($29/month) and above.', locked: 'lead_popup' });
+        if (!ent.can_remove_branding) {
+            // "Powered by Retner" is part of Free: keep it on server-side, the editors only disable the toggle.
+            if (b.push && typeof b.push === 'object') b.push.show_brand = true;
+            if (b.lead && typeof b.lead === 'object') b.lead.show_brand = true;
         }
         const settings = await popups.save(getPool(), req.storeId, b);
         res.json({ success: true, push: settings.push, lead: settings.lead });
@@ -942,6 +945,10 @@ app.post('/my-store/broadcast', async (req, res) => {
         if (!title || !message) return bad('Title and message are required.');
         const audience = segment ? String(segment) : 'all';
         if (!automations.SEGMENTS[audience]) return bad('Pick a valid audience.');
+        if (audience !== 'all') {
+            const ent = await entitlements.get(getPool(), storeId);
+            if (!ent.segments_unlocked) return res.status(403).json({ success: false, error: 'Segments are part of the Growth plan ($29/month) and above. This campaign can go to all subscribers.', locked: 'segments' });
+        }
         const now = Date.now();
 
         let sendAt = null;
@@ -1159,7 +1166,7 @@ app.get('/master-admin', (req, res) => {
       <head>
         <title>Retner Super Admin</title>
         <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-        <style>body{font-family: system-ui;} .container{max-width:1000px;}</style>
+        <style>body{font-family: system-ui;} .container{max-width:1280px;} #storeTable td{vertical-align:middle;}</style>
       </head>
       <body class="bg-light">
       <div class="container mt-5">
@@ -1174,8 +1181,20 @@ app.get('/master-admin', (req, res) => {
         </div>
 
         <div id="dashboardSection" style="display:none;" class="mt-4">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <h3>Stores &amp; plans</h3>
+                <div class="d-flex gap-2"><input class="form-control form-control-sm" id="storeSearch" placeholder="Search store, name, email" style="width:260px"><button class="btn btn-secondary btn-sm" onclick="loadStores()">Refresh</button></div>
+            </div>
+            <div class="mb-2" id="storeSummary"></div>
+            <p class="text-muted small">Set a plan by hand for stores that pay by invoice or that you want to upgrade yourself. Stores that pay through Shopify get their plan from the billing webhook (see the Billing column). Allowance overrides the plan's monthly impressions, bigger only. Trial buttons move that store's 7-day free trial.</p>
+            <div class="card shadow-sm mb-5">
+                <table class="table table-hover table-sm mb-0">
+                    <thead class="table-dark"><tr><th>Store</th><th>Plan</th><th>Allowance / month</th><th>Used this month</th><th>Free trial</th><th>Billing</th><th></th></tr></thead>
+                    <tbody id="storeTable"><tr><td colspan="7" class="text-muted">Loading…</td></tr></tbody>
+                </table>
+            </div>
             <div class="d-flex justify-content-between align-items-center mb-3">
-                <h3>Plan upgrade requests <span class="badge bg-warning text-dark" id="requestCount">0</span></h3>
+                <h3>Plan requests <small class="text-muted fs-6">(old email flow)</small> <span class="badge bg-warning text-dark" id="requestCount">0</span></h3>
             </div>
             <div class="card shadow-sm mb-5">
                 <table class="table table-hover mb-0">
@@ -1226,24 +1245,6 @@ app.get('/master-admin', (req, res) => {
                 <table class="table table-hover table-sm mb-0">
                     <thead class="table-dark"><tr><th>Kind</th><th>Title</th><th>Shows when</th><th>Shown</th><th>Clicked</th><th>Wanted</th><th>Actions</th></tr></thead>
                     <tbody id="tipTable"><tr><td colspan="7" class="text-muted">Loading…</td></tr></tbody>
-                </table>
-            </div>
-            <div class="d-flex justify-content-between align-items-center mb-3">
-                <h3>All Stores</h3>
-                <button class="btn btn-secondary btn-sm" onclick="location.reload()">Refresh</button>
-            </div>
-            <div class="card shadow-sm">
-                <table class="table table-hover mb-0">
-                    <thead class="table-dark">
-                        <tr>
-                            <th>Store ID (Name)</th>
-                            <th>Email</th>
-                            <th>Monthly Limit</th>
-                            <th>Joined</th>
-                            <th>Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody id="storeTable"></tbody>
                 </table>
             </div>
         </div>
@@ -1376,40 +1377,72 @@ app.get('/master-admin', (req, res) => {
             if(res.ok) { loadRequests(); loadStores(); } else { alert('Could not update the request.'); }
         }
 
+        let storesData = [], planList = [];
+        function fmtNum(n) { return n === null || n === undefined ? 'unlimited' : Number(n).toLocaleString('en-IN'); }
+        function fmtDate(d) { return d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : ''; }
         async function loadStores() {
             const res = await fetch(API_URL + '/stores?token=' + adminToken);
-            if(res.status === 403) { localStorage.removeItem('super_token'); location.reload(); return; }
+            if (res.status === 403) { localStorage.removeItem('super_token'); location.reload(); return; }
             const data = await res.json();
-            const tbody = document.getElementById('storeTable');
-            tbody.innerHTML = data.stores.map(s => \`
-                <tr>
-                    <td>
-                        <strong>\${s.store_name || s.store_id}</strong><br>
-                        <small class="text-muted">\${s.store_id}</small>
-                    </td>
-                    <td>\${s.store_email || '-'}</td>
-                    <td>
-                        <div class="input-group input-group-sm" style="width:150px">
-                            <input type="number" class="form-control" value="\${s.monthly_limit || 1000}" id="limit-\${s.store_id}">
-                            <button class="btn btn-outline-success" onclick="updateLimit('\${s.store_id}')">Set</button>
-                        </div>
-                    </td>
-                    <td>\${new Date(s.created_at).toLocaleDateString()}</td>
-                    <td>
-                        <button class="btn btn-sm btn-outline-danger" onclick="deleteStore('\${s.store_id}')">Delete</button>
-                    </td>
-                </tr>
-            \`).join('');
+            storesData = data.stores || []; planList = data.plans || [];
+            renderStores();
         }
-
-        async function updateLimit(id) {
-            const limit = document.getElementById('limit-'+id).value;
-            await fetch(API_URL + '/update-limit', { 
-                method:'POST', 
-                headers:{'Content-Type':'application/json'}, 
-                body:JSON.stringify({token:adminToken, store_id:id, limit}) 
-            });
-            alert('Limit Updated!');
+        function renderStores() {
+            const q = (document.getElementById('storeSearch').value || '').toLowerCase().trim();
+            const rows = storesData.filter(s => !q || (s.store_id + ' ' + (s.store_name || '') + ' ' + (s.store_email || '')).toLowerCase().indexOf(q) !== -1);
+            const counts = {};
+            storesData.forEach(s => { const k = s.trial && s.trial.active ? 'trial' : s.plan.key; counts[k] = (counts[k] || 0) + 1; });
+            const chips = [['trial', 'On trial']].concat(planList.map(p => [p.key, p.name]));
+            document.getElementById('storeSummary').innerHTML = chips.map(c => '<span class="badge rounded-pill text-bg-light border me-1">' + escapeHtml(c[1]) + ' · ' + (counts[c[0]] || 0) + '</span>').join('') + '<span class="text-muted small ms-2">' + storesData.length + ' stores</span>';
+            document.getElementById('storeTable').innerHTML = rows.length ? rows.map(s => {
+                const id = escapeHtml(s.store_id), t = s.trial || {}, u = s.usage || {}, b = s.billing;
+                const pct = u.limit ? Math.min(100, Math.round((u.used / u.limit) * 100)) : 0;
+                const trialCell = t.pending ? '<span class="text-muted">not started yet</span>'
+                    : t.active ? '<span class="badge text-bg-success">' + t.days_left + ' day' + (t.days_left === 1 ? '' : 's') + ' left</span><br><small class="text-muted">ends ' + fmtDate(t.ends_at) + '</small>'
+                    : '<span class="text-muted">ended ' + fmtDate(t.ends_at) + '</span>';
+                const trialBtns = t.active
+                    ? '<button class="btn btn-outline-secondary" data-act="trial" data-trial="extend" data-store="' + id + '">+7 days</button><button class="btn btn-outline-warning" data-act="trial" data-trial="end" data-store="' + id + '">End now</button>'
+                    : '<button class="btn btn-outline-secondary" data-act="trial" data-trial="restart" data-store="' + id + '">Restart 7 days</button>';
+                const billCell = b ? '<span class="badge ' + (b.status === 'ACTIVE' ? 'text-bg-primary' : 'text-bg-secondary') + '">Shopify · ' + escapeHtml(b.interval || 'monthly') + (b.test ? ' · test' : '') + '</span>' + (b.period_end ? '<br><small class="text-muted">next charge ' + fmtDate(b.period_end) + '</small>' : '')
+                    : (s.plan.price ? '<span class="badge text-bg-warning">manual / invoice</span>' : '<span class="text-muted">none</span>');
+                const opts = planList.map(p => '<option value="' + p.key + '"' + (p.key === s.plan.key ? ' selected' : '') + '>' + escapeHtml(p.name) + (p.price ? ' · $' + p.price : '') + '</option>').join('');
+                return '<tr>' +
+                    '<td><strong>' + escapeHtml(s.store_name || s.store_id) + '</strong><br><small class="text-muted">' + id + (s.store_email ? ' · ' + escapeHtml(s.store_email) : '') + '</small><br><small class="text-muted">joined ' + fmtDate(s.created_at) + '</small></td>' +
+                    '<td><div class="input-group input-group-sm" style="width:200px"><select class="form-select" id="plan-' + id + '">' + opts + '</select><button class="btn btn-outline-success" data-act="set-plan" data-store="' + id + '">Set</button></div>' + (s.plan.selected ? '' : '<small class="text-warning">not picked yet (derived)</small>') + '</td>' +
+                    '<td><input type="number" class="form-control form-control-sm" style="width:130px" id="limit-' + id + '" value="' + (s.plan.custom_limit && u.limit ? u.limit : '') + '" placeholder="' + fmtNum(s.plan.limit) + '"><small class="text-muted">blank = plan default</small></td>' +
+                    '<td><strong>' + fmtNum(u.used) + '</strong> / ' + fmtNum(u.limit) + '<div class="progress mt-1" style="height:5px;width:120px"><div class="progress-bar ' + (pct >= 100 ? 'bg-danger' : pct >= 80 ? 'bg-warning' : '') + '" style="width:' + pct + '%"></div></div></td>' +
+                    '<td>' + trialCell + '<div class="btn-group btn-group-sm mt-1 d-flex">' + trialBtns + '</div></td>' +
+                    '<td>' + billCell + '</td>' +
+                    '<td class="text-nowrap"><button class="btn btn-sm btn-outline-danger" data-act="delete" data-store="' + id + '">Delete</button></td>' +
+                    '</tr>';
+            }).join('') : '<tr><td colspan="7" class="text-muted">No stores match.</td></tr>';
+        }
+        document.getElementById('storeSearch').addEventListener('input', renderStores);
+        document.getElementById('storeTable').addEventListener('click', function (e) {
+            const btn = e.target.closest('[data-act]'); if (!btn) return;
+            const id = btn.getAttribute('data-store');
+            if (btn.getAttribute('data-act') === 'set-plan') setPlan(id);
+            else if (btn.getAttribute('data-act') === 'trial') setTrial(id, btn.getAttribute('data-trial'));
+            else if (btn.getAttribute('data-act') === 'delete') deleteStore(id);
+        });
+        async function superPost(path, body) {
+            body.token = adminToken;
+            const res = await fetch(API_URL + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || !data.success) { alert(data.error || 'Could not update'); return false; }
+            return true;
+        }
+        async function setPlan(id) {
+            const plan_key = document.getElementById('plan-' + id).value;
+            const monthly_limit = document.getElementById('limit-' + id).value;
+            const s = storesData.find(x => x.store_id === id);
+            if (s && s.billing && s.billing.status === 'ACTIVE' && plan_key !== s.plan.key && !confirm('This store pays through Shopify (' + s.plan.name + '). Changing the plan here does not change the Shopify charge, and the next billing webhook can set it back. Continue?')) return;
+            if (await superPost('/set-plan', { store_id: id, plan_key, monthly_limit })) loadStores();
+        }
+        async function setTrial(id, action) {
+            if (action === 'end' && !confirm('End the free trial for ' + id + ' now? The store drops to its plan (Free unless one was set).')) return;
+            if (action === 'restart' && !confirm('Give ' + id + ' a fresh 7-day trial starting now?')) return;
+            if (await superPost('/trial', { store_id: id, action, days: 7 })) loadStores();
         }
 
         async function deleteStore(id) {
@@ -1436,10 +1469,77 @@ app.post('/api/super/login', (req, res) => {
 
 app.get('/api/super/stores', auth.requireSuper, async (req, res) => {
     const db = getPool();
-    try { await db.query('ALTER TABLE stores ADD COLUMN IF NOT EXISTS monthly_limit INTEGER DEFAULT 1000'); } catch (e) { }
-    // Never return password hashes.
-    const result = await db.query(`SELECT id, store_id, store_name, created_at, logo_url, store_email, monthly_limit, welcome_enabled, abandoned_enabled, direct_prompt_enabled FROM stores ORDER BY created_at DESC`);
-    res.json({ stores: result.rows });
+    try {
+        await entitlements.ensureColumns(db);
+        // Never return password hashes.
+        const { rows } = await db.query(`SELECT id, store_id, store_name, created_at, store_email, monthly_limit, plan_key, trial_started_at, trial_ends_at, trial_extended_at, plan_prompts,
+                                                billing_subscription_id, billing_status, billing_interval, billing_period_end, billing_test
+                                         FROM stores ORDER BY created_at DESC`);
+        const stores = [];
+        for (const row of rows) {
+            // Read-only view: plans.entitlements() on the raw row, so listing never starts a trial.
+            const plan = plans.planForStore(row), trial = plans.trialState(row);
+            const limit = plans.effectiveLimit(row, plan, trial);
+            let u = null;
+            try { u = await usage.getUsage(db, row.store_id, limit); } catch (e) { u = null; }
+            const ent = plans.entitlements(row, u);
+            stores.push({
+                id: row.id, store_id: row.store_id, store_name: row.store_name, store_email: row.store_email, created_at: row.created_at,
+                monthly_limit: row.monthly_limit, plan_key: row.plan_key, plan: ent.plan,
+                trial: Object.assign({}, ent.trial, { pending: !row.trial_started_at }),
+                usage: ent.usage, billing: ent.billing,
+                unlocked: { segments: ent.segments_unlocked, lead_popup: ent.lead_popup_unlocked, contacts: ent.contacts_unlocked, branding: ent.can_remove_branding, api: ent.api_unlocked },
+            });
+        }
+        res.json({ success: true, stores, plans: plans.PLANS.map((p) => ({ key: p.key, name: p.name, price: p.price, limit: p.limit })) });
+    } catch (e) {
+        console.error('Super stores error:', e.message);
+        res.status(500).json({ success: false, stores: [], error: 'Could not load stores' });
+    }
+});
+
+// Set a store's plan by hand (invoice customers, goodwill upgrades). An allowance
+// bigger than the plan's monthly impressions is kept as a custom allowance.
+app.post('/api/super/set-plan', auth.requireSuper, async (req, res) => {
+    const storeId = String((req.body && req.body.store_id) || '');
+    const plan = plans.byKey(String((req.body && req.body.plan_key) || ''));
+    if (!storeId || !plan) return res.status(400).json({ success: false, error: 'Pick a store and a plan.' });
+    const raw = req.body && req.body.monthly_limit;
+    const custom = raw === null || raw === undefined || raw === '' ? null : parseInt(raw, 10);
+    if (custom !== null && (!Number.isFinite(custom) || custom < 0)) return res.status(400).json({ success: false, error: 'The allowance must be a number.' });
+    try {
+        const db = getPool();
+        const found = await db.query('SELECT 1 FROM stores WHERE store_id = $1', [storeId]);
+        if (!found.rowCount) return res.status(404).json({ success: false, error: 'Store not found' });
+        await entitlements.setPlan(db, storeId, plan.key);
+        if (custom !== null && plan.limit !== null && custom > plan.limit) await db.query('UPDATE stores SET monthly_limit = $2 WHERE store_id = $1', [storeId, custom]);
+        res.json({ success: true, plan: plan.key, monthly_limit: custom !== null && plan.limit !== null && custom > plan.limit ? custom : plan.limit });
+    } catch (e) {
+        console.error('Set plan error:', e.message);
+        res.status(500).json({ success: false, error: 'Could not update the plan' });
+    }
+});
+
+// Move a store's free trial: extend by N days, end it now, or restart it (N days from now).
+app.post('/api/super/trial', auth.requireSuper, async (req, res) => {
+    const storeId = String((req.body && req.body.store_id) || '');
+    const action = String((req.body && req.body.action) || '');
+    const days = String(Math.min(90, Math.max(1, parseInt(req.body && req.body.days, 10) || plans.TRIAL_DAYS)));
+    if (!storeId || ['extend', 'end', 'restart'].indexOf(action) === -1) return res.status(400).json({ success: false, error: 'Bad request' });
+    try {
+        const db = getPool();
+        await entitlements.ensureColumns(db);
+        let r;
+        if (action === 'end') r = await db.query(`UPDATE stores SET trial_started_at = COALESCE(trial_started_at, NOW()), trial_ends_at = NOW() WHERE store_id = $1`, [storeId]);
+        else if (action === 'extend') r = await db.query(`UPDATE stores SET trial_started_at = COALESCE(trial_started_at, NOW()), trial_ends_at = GREATEST(COALESCE(trial_ends_at, NOW()), NOW()) + ($2 || ' days')::interval, trial_extended_at = NOW() WHERE store_id = $1`, [storeId, days]);
+        else r = await db.query(`UPDATE stores SET trial_started_at = NOW(), trial_ends_at = NOW() + ($2 || ' days')::interval, trial_extended_at = NULL,
+                                       plan_prompts = COALESCE(plan_prompts, '{}'::jsonb) - 'trial_ended_seen_at' - 'limit_seen_period' WHERE store_id = $1`, [storeId, days]);
+        if (!r.rowCount) return res.status(404).json({ success: false, error: 'Store not found' });
+        res.json({ success: true });
+    } catch (e) {
+        console.error('Trial update error:', e.message);
+        res.status(500).json({ success: false, error: 'Could not update the trial' });
+    }
 });
 
 app.post('/api/super/update-limit', auth.requireSuper, async (req, res) => {
