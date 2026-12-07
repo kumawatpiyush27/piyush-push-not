@@ -321,6 +321,29 @@ app.post('/apps/push/withdraw', async (req, res) => {
     }
 });
 
+// Same withdraw page for the Shopify app's proxy route (/apps/push/withdraw on the
+// storefront): the app verifies Shopify's proxy signature with its own secret and
+// relays here with the app token, so this backend needs no copy of that secret.
+app.get('/my-store/withdraw', (req, res) => {
+    if (!req.fromApp) return res.status(403).send('forbidden');
+    res.set('Content-Type', 'application/liquid').send(withdrawPage.formHtml());
+});
+app.post('/my-store/withdraw', async (req, res) => {
+    if (!req.fromApp) return res.status(403).send('forbidden');
+    const f = withdrawPage.parseForm(req.body);
+    res.set('Content-Type', 'application/liquid');
+    if (f.error) return res.status(400).send(withdrawPage.formHtml({ error: f.error }));
+    try {
+        const db = getPool();
+        const r = await profiles.withdraw(db, req.storeId, { phone: f.phone, email: f.email, channels: f.channels, source: 'withdraw_page', text: 'Stop marketing messages' });
+        if (r.found) webhooks.emit(db, req.storeId, 'consent.changed', { customer: { profile_id: r.profile_id }, status: 'withdrawn', channels: r.withdrawn, source: 'withdraw_page' }).catch(() => {});
+        res.send(withdrawPage.doneHtml(f.channels));
+    } catch (e) {
+        console.error('Withdraw page error:', e.message);
+        res.status(500).send(withdrawPage.formHtml({ error: 'Something went wrong. Please try again in a minute.' }));
+    }
+});
+
 app.get('/apps/push/config', async (req, res) => {
     try {
         const { shop } = req.query;
