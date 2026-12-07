@@ -20,6 +20,10 @@ const entitlements = require('./entitlements');
 const tips = require('./tips');
 const popups = require('./popups');
 const profiles = require('./profiles');
+const rewards = require('./rewards');
+const webhooks = require('./webhooks');
+const intent = require('./intent');
+const withdrawPage = require('./withdraw');
 
 const app = express();
 
@@ -198,7 +202,16 @@ app.post('/webhooks/shopify/order', verifyShopifyWebhook, async (req, res) => {
                 let endpointHint = null;
                 if (token) { const r = await db.query('SELECT endpoint FROM push_carts WHERE cart_token = $1 ORDER BY updated_at DESC LIMIT 1', [token]); endpointHint = r.rows[0] ? r.rows[0].endpoint : null; }
                 if (!endpointHint && token) { const r2 = await db.query('SELECT endpoint FROM subscriptions WHERE store_id = $1 AND cart_token = $2 LIMIT 1', [storeIdForOrder, token]); endpointHint = r2.rows[0] ? r2.rows[0].endpoint : null; }
-                await profiles.fromOrder(db, storeIdForOrder, req.body, endpointHint);
+                const op = await profiles.fromOrder(db, storeIdForOrder, req.body, endpointHint);
+                if (op && op.id) {
+                    const { rows: pr } = await db.query('SELECT * FROM push_profiles WHERE id = $1', [op.id]);
+                    const o = req.body || {};
+                    if (pr[0]) await webhooks.emit(db, storeIdForOrder, 'order.placed', { customer: intent.customerOf(pr[0]), order: {
+                        id: String(o.id), name: o.name || null, total: parseFloat(o.total_price || 0) || 0, currency: o.currency || null,
+                        item_count: Array.isArray(o.line_items) ? o.line_items.reduce((n, li) => n + (Number(li.quantity) || 0), 0) : null,
+                        discount_codes: Array.isArray(o.discount_codes) ? o.discount_codes.map((d) => d.code).filter(Boolean) : [],
+                        created_at: o.created_at || null } });
+                }
             }
         } catch (pe) { console.error('Profile from order failed:', pe.message); }
 
@@ -280,6 +293,34 @@ app.post('/apps/push/link-cart', async (req, res) => {
 });
 
 // GET /apps/push/config (For Extension)
+// Shopper "stop messages" page on the store's own domain (Shopify app proxy).
+// Rendered inside the store theme (application/liquid). Withdraw only.
+function proxyStore(req, res) {
+    if (!withdrawPage.verifyProxy(req.query, process.env.SHOPIFY_API_SECRET)) { res.status(401).send('Unauthorized'); return null; }
+    const storeId = withdrawPage.storeOf(req.query);
+    if (!storeId) { res.status(400).send('Missing shop'); return null; }
+    return storeId;
+}
+app.get('/apps/push/withdraw', (req, res) => {
+    if (!proxyStore(req, res)) return;
+    res.set('Content-Type', 'application/liquid').send(withdrawPage.formHtml());
+});
+app.post('/apps/push/withdraw', async (req, res) => {
+    const storeId = proxyStore(req, res); if (!storeId) return;
+    const f = withdrawPage.parseForm(req.body);
+    res.set('Content-Type', 'application/liquid');
+    if (f.error) return res.status(400).send(withdrawPage.formHtml({ error: f.error }));
+    try {
+        const db = getPool();
+        const r = await profiles.withdraw(db, storeId, { phone: f.phone, email: f.email, channels: f.channels, source: 'withdraw_page', text: 'Stop marketing messages' });
+        if (r.found) webhooks.emit(db, storeId, 'consent.changed', { customer: { profile_id: r.profile_id }, status: 'withdrawn', channels: r.withdrawn, source: 'withdraw_page' }).catch(() => {});
+        res.send(withdrawPage.doneHtml(f.channels));
+    } catch (e) {
+        console.error('Withdraw page error:', e.message);
+        res.status(500).send(withdrawPage.formHtml({ error: 'Something went wrong. Please try again in a minute.' }));
+    }
+});
+
 app.get('/apps/push/config', async (req, res) => {
     try {
         const { shop } = req.query;
@@ -692,7 +733,13 @@ app.get('/my-store/popup', async (req, res) => {
     try {
         const r = await popups.get(getPool(), req.storeId);
         const ent = await entitlements.get(getPool(), req.storeId);
-        res.json({ success: true, push: r.push, lead: r.lead, saved: r.saved, store_logo: r.store_logo, presets: popups.publicPresets(), defaults: { push: popups.PUSH_DEFAULTS, lead: popups.LEAD_DEFAULTS }, plan: ent.plan.key, can_remove_branding: ent.can_remove_branding, lead_popup_unlocked: ent.lead_popup_unlocked });
+        res.json({
+            success: true, brand: r.brand, push: r.push, lead: r.lead, icon: r.icon, saved: r.saved, version: r.version, store_logo: r.store_logo,
+            presets: popups.publicPresets(), defaults: { brand: popups.BRAND_DEFAULTS, push: popups.PUSH_DEFAULTS, lead: popups.LEAD_DEFAULTS, icon: popups.ICON_DEFAULTS },
+            consent_templates: Object.keys(popups.CONSENT_TEMPLATES).map((k) => ({ key: k, text: popups.CONSENT_TEMPLATES[k].text, channels: popups.CONSENT_TEMPLATES[k].channels })),
+            storefront: popups.storefrontConfig(r),
+            plan: ent.plan.key, can_remove_branding: ent.can_remove_branding, lead_popup_unlocked: ent.lead_popup_unlocked,
+        });
     } catch (e) { console.error('Popup get error:', e.message); res.status(500).json({ success: false, error: 'Could not load the popup design' }); }
 });
 // Body: { push: {...} } and/or { lead: {...} }, or { apply_preset: { kind, key } } to switch a design in one click.
@@ -709,7 +756,7 @@ app.post('/my-store/popup', async (req, res) => {
             if (b.lead && typeof b.lead === 'object') b.lead.show_brand = true;
         }
         const settings = await popups.save(getPool(), req.storeId, b);
-        res.json({ success: true, push: settings.push, lead: settings.lead });
+        res.json({ success: true, brand: settings.brand, push: settings.push, lead: settings.lead, icon: settings.icon, storefront: popups.storefrontConfig(settings) });
     } catch (e) { console.error('Popup save error:', e.message); res.status(e.status || 500).json({ success: false, error: e.status ? e.message : 'Could not save the popup design' }); }
 });
 
@@ -759,9 +806,118 @@ app.post('/my-store/lead', async (req, res) => {
         const b = req.body || {};
         const ent = await entitlements.get(getPool(), req.storeId);
         if (!ent.lead_popup_unlocked) return res.status(403).json({ success: false, error: 'Lead capture is not included in this plan.' });
-        const r = await profiles.fromLead(getPool(), req.storeId, { phone: b.phone, email: b.email, name: b.name, consent: b.consent, consentText: b.consent_text, endpoint: b.endpoint, customerId: b.customer_id, country: b.country, page: b.page });
-        res.json({ success: true, contact_id: r.id });
+        const db = getPool();
+        // Consent wording and channels come from the saved popup, not from the browser.
+        const settings = await popups.get(db, req.storeId);
+        const lead = settings.lead;
+        const noticeVersion = [lead.preset, lead.consent_template, crypto.createHash('sha256').update(String(lead.consent_text || '')).digest('hex').slice(0, 12)].join(':');
+        const r = await profiles.fromLead(db, req.storeId, {
+            phone: b.phone, email: b.email, name: b.name, consent: b.consent === true || b.consent === 'true',
+            consentText: lead.consent_text, consentChannels: lead.consent_channels, noticeVersion, preset: lead.preset, game: lead.game,
+            endpoint: b.endpoint, customerId: b.customer_id, country: b.country || lead.country, page: b.page,
+            ip: b.client_ip, userAgent: b.user_agent, eventTs: b.event_ts,
+        });
+        let reward = null;
+        try { reward = await rewards.issue(db, req.storeId, lead, { profileId: r.id }); }
+        catch (e) { console.error('Reward issue error:', e.message); }
+        // Webhook: phone/email go out only for channels the shopper agreed to.
+        const customer = { profile_id: r.id, consent: { whatsapp: r.granted.includes('whatsapp'), sms: r.granted.includes('sms'), email: r.granted.includes('email') }, verified: false };
+        if (r.phone && (customer.consent.whatsapp || customer.consent.sms)) customer.phone = r.phone;
+        if (r.email && customer.consent.email) customer.email = r.email;
+        const data = { customer, source: { popup: lead.preset, game: lead.game, page: typeof b.page === 'string' ? b.page.slice(0, 300) : null },
+            reward: reward ? { code: reward.code, label: reward.label, type: reward.type, value: reward.value, expires_at: reward.expires_at } : null };
+        webhooks.emit(db, req.storeId, 'lead.captured', data).catch((e) => console.error('Webhook emit error:', e.message));
+        if (reward && !reward.reused) webhooks.emit(db, req.storeId, 'reward.claimed', data).catch((e) => console.error('Webhook emit error:', e.message));
+        res.json({
+            success: true, contact_id: r.id, consented: r.granted,
+            reward: reward ? { code: reward.code, label: reward.label, type: reward.type, value: reward.value, prize_index: reward.prize_index, expires_at: reward.expires_at, reused: reward.reused } : null,
+        });
     } catch (e) { res.status(e.status || 500).json({ success: false, error: e.status ? e.message : 'Could not save' }); }
+});
+
+// For the Shopify app: unique coupon codes it still has to create in Shopify, and the result.
+app.get('/my-store/rewards/pending', async (req, res) => {
+    try { res.json({ success: true, rewards: await rewards.pending(getPool(), req.storeId, req.query.limit) }); }
+    catch (e) { console.error('Rewards pending error:', e.message); res.status(500).json({ success: false, error: 'Could not load pending rewards' }); }
+});
+app.post('/my-store/rewards/synced', async (req, res) => {
+    try { res.json({ success: true, updated: await rewards.markSynced(getPool(), req.storeId, req.body && req.body.results) }); }
+    catch (e) { console.error('Rewards synced error:', e.message); res.status(500).json({ success: false, error: 'Could not save' }); }
+});
+
+// Outgoing webhooks (see webhooks.js).
+const whErr = (res, e, msg) => res.status(e.status || 500).json({ success: false, error: e.status ? e.message : msg });
+app.get('/my-store/webhooks', async (req, res) => {
+    try { res.json({ success: true, destinations: await webhooks.list(getPool(), req.storeId), events: webhooks.EVENTS }); }
+    catch (e) { whErr(res, e, 'Could not load webhooks'); }
+});
+app.post('/my-store/webhooks', async (req, res) => {
+    try { res.json({ success: true, destination: await webhooks.create(getPool(), req.storeId, req.body) }); }
+    catch (e) { whErr(res, e, 'Could not add the webhook'); }
+});
+app.patch('/my-store/webhooks/:id', async (req, res) => {
+    try { res.json({ success: true, destination: await webhooks.update(getPool(), req.storeId, parseInt(req.params.id, 10), req.body) }); }
+    catch (e) { whErr(res, e, 'Could not save the webhook'); }
+});
+app.post('/my-store/webhooks/:id/rotate', async (req, res) => {
+    try { res.json({ success: true, destination: await webhooks.rotateSecret(getPool(), req.storeId, parseInt(req.params.id, 10)) }); }
+    catch (e) { whErr(res, e, 'Could not rotate the secret'); }
+});
+app.delete('/my-store/webhooks/:id', async (req, res) => {
+    try { res.json({ success: true, deleted: await webhooks.remove(getPool(), req.storeId, parseInt(req.params.id, 10)) }); }
+    catch (e) { whErr(res, e, 'Could not delete the webhook'); }
+});
+app.post('/my-store/webhooks/:id/test', async (req, res) => {
+    try {
+        const id = parseInt(req.params.id, 10);
+        const r = await webhooks.emit(getPool(), req.storeId, 'webhook.test', { message: 'Test event from Retner', customer: { profile_id: 0, consent: { whatsapp: true, sms: false, email: false } } }, { onlyDestinationId: id });
+        const sent = await webhooks.deliverDue(getPool(), { limit: 5, onlyStore: req.storeId });
+        res.json({ success: true, event_id: r.id, delivery: sent });
+    } catch (e) { whErr(res, e, 'Could not send the test'); }
+});
+app.get('/my-store/webhooks/:id/deliveries', async (req, res) => {
+    try { res.json({ success: true, deliveries: await webhooks.deliveries(getPool(), req.storeId, parseInt(req.params.id, 10), req.query.limit) }); }
+    catch (e) { whErr(res, e, 'Could not load deliveries'); }
+});
+app.post('/my-store/webhooks/deliveries/:id/replay', async (req, res) => {
+    try { res.json({ success: true, queued: await webhooks.replay(getPool(), req.storeId, parseInt(req.params.id, 10)) }); }
+    catch (e) { whErr(res, e, 'Could not replay'); }
+});
+
+// Inbound consent from the messaging platform: WhatsApp "Yes" (double opt-in) or
+// STOP / unsubscribe. Signed with the destination's secret, same scheme as outgoing:
+//   X-Retner-Shop: <store id>   X-Retner-Destination: <destination id>
+//   X-Retner-Signature: t=<unix>,v1=<HMAC-SHA256(secret, t + "." + raw body)>
+// Body: { phone | email, channels: ["whatsapp"], status: "granted" | "withdrawn", source, text }
+app.post('/webhooks/inbound/consent', async (req, res) => {
+    try {
+        const storeId = String(req.get('X-Retner-Shop') || '').split('.')[0];
+        const destId = parseInt(req.get('X-Retner-Destination'), 10);
+        if (!storeId || !destId || !req.rawBody || !req.get('X-Retner-Signature')) return res.status(401).json({ success: false, error: 'unauthorized' });
+        const db = getPool();
+        await webhooks.ensureTables(db);
+        const { rows } = await db.query('SELECT secret FROM webhook_destinations WHERE id = $1 AND store_id = $2', [destId, storeId]);
+        if (!rows[0] || !webhooks.verify(rows[0].secret, req.rawBody.toString('utf8'), req.get('X-Retner-Signature'))) return res.status(401).json({ success: false, error: 'unauthorized' });
+        const b = req.body || {};
+        const channels = (Array.isArray(b.channels) ? b.channels : [b.channel]).filter((c) => ['whatsapp', 'sms', 'email'].indexOf(c) !== -1);
+        if (!channels.length || (!b.phone && !b.email)) return res.status(400).json({ success: false, error: 'phone or email and channels are required' });
+        const source = String(b.source || 'messaging_platform').slice(0, 30);
+        if (b.status === 'withdrawn') {
+            const r = await profiles.withdraw(db, storeId, { phone: b.phone, email: b.email, channels, source, text: b.text });
+            if (r.found) webhooks.emit(db, storeId, 'consent.changed', { customer: { profile_id: r.profile_id }, status: 'withdrawn', channels: r.withdrawn, source }).catch(() => {});
+            return res.json({ success: true, found: r.found, withdrawn: r.withdrawn });
+        }
+        if (b.status === 'granted') {
+            // Double opt-in: the number's owner confirmed on WhatsApp, so the number is now verified.
+            const consent = { whatsapp: channels.includes('whatsapp'), sms: channels.includes('sms'), email: channels.includes('email'), push: false };
+            const r = await profiles.resolve(db, storeId, { phone: b.phone, email: b.email, consent, consentText: b.text, source });
+            await profiles.recordConsent(db, storeId, { profileId: r.id, phone: r.phone, email: r.email, channels, status: 'granted', source, text: b.text });
+            await db.query(`UPDATE push_profiles SET attributes = attributes || jsonb_build_object('verified_at', NOW()::text, 'verified_via', $2::text), updated_at = NOW() WHERE id = $1`, [r.id, source]);
+            webhooks.emit(db, storeId, 'lead.verified', { customer: { profile_id: r.id, phone: r.phone || undefined, consent, verified: true }, source }).catch(() => {});
+            return res.json({ success: true, profile_id: r.id, verified: true });
+        }
+        res.status(400).json({ success: false, error: 'status must be granted or withdrawn' });
+    } catch (e) { console.error('Inbound consent error:', e.message); res.status(500).json({ success: false, error: 'Could not save' }); }
 });
 app.post('/my-store/identify', async (req, res) => {
     try { const r = await profiles.identify(getPool(), req.storeId, { endpoint: req.body && req.body.endpoint, customerId: req.body && req.body.customer_id }); res.json({ success: true, contact_id: r ? r.id : null }); }
@@ -1116,6 +1272,7 @@ app.post('/api/trigger-welcome', async (req, res) => {
         // Only real, stored subscribers of this store can receive its welcome push.
         const subRes = await db.query('SELECT endpoint, keys, store_domain FROM subscriptions WHERE endpoint = $1 AND store_id = $2', [subscription.endpoint, storeId]);
         if (!subRes.rows.length) return res.status(404).json({ success: false, error: 'Unknown subscription' });
+        intent.subscribed(db, storeId, subscription.endpoint).catch((e) => console.error('push.subscribed emit error:', e.message));
 
         const store = await automations.loadStore(db, storeId);
         if (!store || !store.welcome_enabled) return res.json({ success: true, skipped: true });
@@ -1146,6 +1303,11 @@ async function cronHandler(req, res) {
     if (!auth.isCronRequest(req)) return res.status(401).json({ success: false, error: 'unauthorized' });
     try {
         const summary = await automations.runAutomations({ db: getPool(), webPush });
+        // Outgoing webhooks: a failure here must not hide the automations result.
+        try { summary.intent = await intent.run(getPool()); }
+        catch (e) { console.error('Intent webhook error:', e.message); summary.intent = { error: e.message }; }
+        try { summary.webhooks = await webhooks.deliverDue(getPool(), { limit: 200 }); }
+        catch (e) { console.error('Webhook delivery error:', e.message); summary.webhooks = { error: e.message }; }
         res.json({ success: true, summary });
     } catch (e) {
         console.error('Cron Error', e);
@@ -1645,35 +1807,42 @@ app.get('/privacy', (req, res) => {
         </head>
         <body>
             <h1>Privacy Policy</h1>
-            <p class="update-date">Last updated: November 19, 2026</p>
+            <p class="update-date">Last updated: December 7, 2026</p>
 
             <p>Retner Smart Push ("we", "us", or "our") provides a web push notification service for Shopify merchants. This Privacy Policy describes how we collect, use, and handle your personal information when you use our app.</p>
 
+            <p>For shoppers, the merchant whose store you visit decides why and how your data is used (the data controller, or "Data Fiduciary" under India's DPDP Act). We process it on the merchant's behalf and only on their instructions.</p>
+
             <h2>1. Information We Collect</h2>
-            <p><strong>From Merchants:</strong> We collect your shop domain and basic store information provided by Shopify to identify your account.</p>
-            <p><strong>From End Users (Store Visitors):</strong> We do NOT collect personal emails or phone numbers. We collect:</p>
+            <p><strong>From Merchants:</strong> your shop domain and the store information Shopify provides to identify your account.</p>
+            <p><strong>From shoppers who allow notifications:</strong></p>
             <ul>
-                <li>Anonymous Push Subscription Tokens</li>
-                <li>Device type (Desktop/Mobile)</li>
-                <li>Browser language settings</li>
-                <li>Shopping activity on the merchant's store linked only to the anonymous push subscription: products viewed, cart contents and last visit time</li>
-                <li>If the merchant turns on order detection: completed-order events from Shopify's checkout pixel (order ID, order total and purchased products), linked only to the anonymous push subscription. No names, emails, phone numbers or addresses are collected.</li>
+                <li>The browser's push subscription token, device type and browser language</li>
+                <li>Shopping activity on that store, linked to the subscription: products viewed, cart contents and last visit time</li>
+                <li>If the merchant turns on order detection: completed-order events (order ID, total and products)</li>
             </ul>
+            <p><strong>From shoppers who fill in the store's sign-up popup:</strong> the phone number or email you enter, and the channels you agreed to (for example WhatsApp or SMS). The consent box is never pre-ticked. We keep a record of each consent and withdrawal: when it happened, the exact words you were shown, the page, and a one-way hash of your IP address and browser.</p>
+            <p><strong>From the merchant's Shopify orders:</strong> when you place an order, the name, email and phone on it are linked to your profile on that store so the merchant sees one record per shopper. Being a customer does not by itself sign you up for marketing.</p>
 
-            <h2>2. How We Use Your Information</h2>
-            <p>We use the collected information solely to:</p>
+            <h2>2. How We Use It</h2>
             <ul>
-                <li>Send web push notifications explicitly requested by the user.</li>
-                <li>Provide analytics to the merchant (e.g., number of subscribers).</li>
-                <li>Send the merchant's automated reminders that the subscriber opted into notifications for (e.g., items left in the cart, a product they viewed, new arrivals after a long absence). Shopping activity is used only for these reminders on that same store and is never sold or shared.</li>
-                <li>Authenticate the merchant via Shopify's secure API.</li>
+                <li>Send the push notifications and reminders you opted into on that store (cart, viewed products, new arrivals).</li>
+                <li>Give you the reward the popup offered (for example a discount code).</li>
+                <li>Send your contact details and shopping activity to the messaging tools the merchant connects (such as their WhatsApp, SMS or email platform), only for the channels you agreed to, so they can message you. A merchant can also choose to send events without any phone number or email.</li>
+                <li>Show the merchant analytics and their list of contacts.</li>
             </ul>
+            <p>Data from one store is used only for that store. It is never combined across stores, sold or rented.</p>
 
-            <h2>3. Data Sharing</h2>
-            <p>We do not sell, trade, or otherwise transfer your personally identifiable information to outside parties.</p>
+            <h2>3. Sharing</h2>
+            <p>We share data only with the merchant, with the tools the merchant connects as described above, and with service providers that host and run the app for us (hosting, database, push delivery services of your browser). We do not sell personal data.</p>
 
-            <h2>4. Your Rights</h2>
-            <p>Merchants and end-users have the right to access, correct, or delete their data. End-users can unsubscribe from notifications at any time via their browser settings.</p>
+            <h2>4. Your Choices and Rights</h2>
+            <ul>
+                <li><strong>Stop marketing messages:</strong> reply STOP on WhatsApp or SMS, use the unsubscribe link in an email, or visit <code>/apps/push/withdraw</code> on the store's website. Withdrawing is as easy as agreeing.</li>
+                <li><strong>Stop push notifications:</strong> block notifications for the store in your browser's site settings.</li>
+                <li><strong>Access, correction or deletion:</strong> contact the store, or us at the address below. When Shopify sends us a customer data deletion request, we delete that shopper's profile; the consent log keeps only a one-way hash of the phone or email as proof that consent was given or withdrawn.</li>
+            </ul>
+            <p>If you are unhappy with how your data is handled, you can complain to the merchant, to us, or to the data protection authority in your country.</p>
 
             <h2>5. Contact Us</h2>
             <p>If you have questions about this Privacy Policy, please contact us at: <strong>Koregrowtech@gmail.com</strong></p>

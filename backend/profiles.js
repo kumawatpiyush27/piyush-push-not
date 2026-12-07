@@ -48,6 +48,29 @@ function ensureTables(db) {
             await db.query('ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS profile_id INTEGER');
             await db.query('CREATE INDEX IF NOT EXISTS subscriptions_profile_idx ON subscriptions (profile_id)');
             await db.query('ALTER TABLE push_orders ADD COLUMN IF NOT EXISTS profile_id INTEGER, ADD COLUMN IF NOT EXISTS email TEXT, ADD COLUMN IF NOT EXISTS phone TEXT, ADD COLUMN IF NOT EXISTS customer_id TEXT');
+            // Consent proof: one append-only row per grant or withdrawal, per channel.
+            // Rows are never updated except to drop profile_id on a redact request;
+            // subject_hash (HMAC of the phone/email) keeps the proof usable after that.
+            await db.query(`CREATE TABLE IF NOT EXISTS consent_events (
+                id BIGSERIAL PRIMARY KEY,
+                store_id TEXT NOT NULL,
+                profile_id INTEGER,
+                subject_hash TEXT,
+                channel TEXT NOT NULL,
+                purpose TEXT NOT NULL DEFAULT 'marketing',
+                status TEXT NOT NULL,
+                source TEXT NOT NULL,
+                text_shown TEXT,
+                notice_version TEXT,
+                popup_preset TEXT,
+                game TEXT,
+                page TEXT,
+                ip_hash TEXT,
+                ua_hash TEXT,
+                event_ts TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                received_ts TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+            await db.query('CREATE INDEX IF NOT EXISTS consent_events_profile_idx ON consent_events (store_id, profile_id, event_ts DESC)');
+            await db.query('CREATE INDEX IF NOT EXISTS consent_events_subject_idx ON consent_events (store_id, subject_hash)');
         })().catch((e) => { ready = null; throw e; });
     }
     return ready;
@@ -176,14 +199,62 @@ async function resolve(db, storeId, ident) {
     return { id, phone, email, customerId };
 }
 
-// Popup lead (storefront → app proxy → here).
+// ---------------------------------------------------------------- consent proof
+const crypto = require('crypto');
+// Keyed hash so the proof can be matched to a person after their profile is
+// erased, without storing the phone/email itself. Key: CONSENT_HASH_KEY (falls
+// back to the session secret so it is never empty in production).
+function subjectHash(storeId, phone, email) {
+    const v = phone || email;
+    if (!v) return null;
+    const key = process.env.CONSENT_HASH_KEY || process.env.SESSION_SECRET || process.env.JWT_SECRET || 'retner-consent';
+    return crypto.createHmac('sha256', key).update(String(storeId) + '|' + String(v)).digest('hex');
+}
+const shortHash = (v) => (v ? crypto.createHash('sha256').update(String(v)).digest('hex').slice(0, 32) : null);
+
+// One row per channel. `status`: 'granted' | 'withdrawn'.
+async function recordConsent(db, storeId, { profileId, phone, email, channels, status, source, text, noticeVersion, preset, game, page, ip, userAgent, eventTs }) {
+    await ensureTables(db);
+    const list = (Array.isArray(channels) ? channels : []).filter((c) => ['whatsapp', 'sms', 'email', 'push'].indexOf(c) !== -1);
+    const hash = subjectHash(storeId, phone, email);
+    // Client clocks are not trusted further than 5 minutes either way.
+    const now = Date.now();
+    let ts = eventTs ? new Date(eventTs).getTime() : now;
+    if (!Number.isFinite(ts) || Math.abs(ts - now) > 5 * 60 * 1000) ts = now;
+    for (const channel of list) {
+        await db.query(
+            `INSERT INTO consent_events (store_id, profile_id, subject_hash, channel, purpose, status, source, text_shown, notice_version, popup_preset, game, page, ip_hash, ua_hash, event_ts)
+             VALUES ($1, $2, $3, $4, 'marketing', $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+            [storeId, profileId || null, hash, channel, status === 'withdrawn' ? 'withdrawn' : 'granted', clampStr(source, 30) || 'popup', clampStr(text, 300),
+             clampStr(noticeVersion, 80), clampStr(preset, 40), clampStr(game, 20), clampStr(page, 300), shortHash(ip), shortHash(userAgent), new Date(ts)]);
+    }
+    return list.length;
+}
+
+async function consentHistory(db, storeId, profileId, limit = 100) {
+    await ensureTables(db);
+    const { rows } = await db.query(
+        `SELECT id, channel, purpose, status, source, text_shown, notice_version, popup_preset, game, page, event_ts, received_ts
+         FROM consent_events WHERE store_id = $1 AND profile_id = $2 ORDER BY event_ts DESC, id DESC LIMIT $3`, [storeId, profileId, Math.min(500, limit)]);
+    return rows;
+}
+
+// Popup lead (storefront → Shopify app → here). `consentChannels` comes from the
+// merchant's saved popup settings on the server, never from the shopper's browser:
+// the shopper only tells us whether the (unticked by default) box was ticked.
 async function fromLead(db, storeId, input) {
     const phone = normPhone(input.phone, input.country), email = normEmail(input.email);
     if (!phone && !email) throw Object.assign(new Error('Enter a valid phone number or email.'), { status: 400 });
-    const consent = { sms: !!input.consent, whatsapp: !!input.consent, email: !!input.consent && !!email, push: false };
+    const named = Array.isArray(input.consentChannels) ? input.consentChannels : ['whatsapp', 'sms'];
+    const granted = !input.consent ? [] : named.filter((c) => (c === 'email' ? !!email : !!phone));
+    const consent = { sms: granted.includes('sms'), whatsapp: granted.includes('whatsapp'), email: granted.includes('email'), push: false };
     const r = await resolve(db, storeId, { endpoint: input.endpoint, customerId: input.customerId, phone, email, firstName: input.name, consent, consentText: input.consentText, source: 'popup', country: input.country });
-    await event(db, storeId, r.id, 'lead', { phone: !!phone, email: !!email, consent: !!input.consent, page: clampStr(input.page, 200) });
-    return r;
+    if (granted.length) {
+        await recordConsent(db, storeId, { profileId: r.id, phone, email, channels: granted, status: 'granted', source: 'popup', text: input.consentText,
+            noticeVersion: input.noticeVersion, preset: input.preset, game: input.game, page: input.page, ip: input.ip, userAgent: input.userAgent, eventTs: input.eventTs });
+    }
+    await event(db, storeId, r.id, 'lead', { phone: !!phone, email: !!email, consent: granted, game: clampStr(input.game, 20) || 'form', page: clampStr(input.page, 200) });
+    return Object.assign({}, r, { granted });
 }
 
 // Logged-in shopper seen on a device.
@@ -258,7 +329,8 @@ async function get(db, storeId, id) {
     const devices = await db.query(`SELECT id, endpoint, status, created_at, last_seen_at, customer_id FROM subscriptions WHERE profile_id = $1 ORDER BY created_at`, [pid]);
     const events = await db.query('SELECT kind, data, at FROM push_profile_events WHERE profile_id = $1 ORDER BY at DESC LIMIT 50', [pid]);
     const orders = await db.query('SELECT order_id, total_price, currency, created_at FROM push_orders WHERE profile_id = $1 ORDER BY created_at DESC LIMIT 20', [pid]);
-    return { contact: rows[0], devices: devices.rows.map((d) => ({ id: d.id, status: d.status || 'active', created_at: d.created_at, last_seen_at: d.last_seen_at, browser: browserOf(d.endpoint) })), events: events.rows, orders: orders.rows };
+    const consents = await consentHistory(db, storeId, pid, 100);
+    return { contact: rows[0], devices: devices.rows.map((d) => ({ id: d.id, status: d.status || 'active', created_at: d.created_at, last_seen_at: d.last_seen_at, browser: browserOf(d.endpoint) })), events: events.rows, orders: orders.rows, consents };
 }
 
 function browserOf(endpoint) {
@@ -282,6 +354,9 @@ async function redact(db, storeId, { customerId, email, phone }) {
     const ids = [];
     for (const [f, v] of [['customer_id', clampStr(customerId, 40)], ['email', normEmail(email)], ['phone', normPhone(phone)]]) { const id = v ? await findBy(db, storeId, f, v) : null; if (id) ids.push(id); }
     for (const id of [...new Set(ids)]) {
+        // Consent proof stays (who agreed to what, when), keyed only by subject_hash.
+        await db.query('UPDATE consent_events SET profile_id = NULL WHERE profile_id = $1', [id]);
+        await db.query('UPDATE lead_rewards SET profile_id = NULL WHERE profile_id = $1', [id]).catch(() => {});
         await db.query('UPDATE subscriptions SET profile_id = NULL WHERE profile_id = $1', [id]);
         await db.query('DELETE FROM push_profile_events WHERE profile_id = $1', [id]);
         await db.query('DELETE FROM push_profiles WHERE id = $1', [id]);
@@ -289,4 +364,26 @@ async function redact(db, storeId, { customerId, email, phone }) {
     return ids.length;
 }
 
-module.exports = { ensureTables, normPhone, normEmail, resolve, fromLead, identify, fromOrder, backfill, list, get, csv, redact };
+// Withdrawal from any source (withdraw page, WhatsApp STOP via the inbound
+// webhook, support). Finds the person by profile id, phone or email.
+async function withdraw(db, storeId, { profileId, phone, email, channels, source, text }) {
+    await ensureTables(db);
+    const p = normPhone(phone), e = normEmail(email);
+    let id = profileId ? await canonical(db, parseInt(profileId, 10) || 0) : null;
+    if (!id && p) id = await findBy(db, storeId, 'phone', p);
+    if (!id && e) id = await findBy(db, storeId, 'email', e);
+    if (!id) return { found: false, withdrawn: [] };
+    const list = (Array.isArray(channels) && channels.length ? channels : ['whatsapp', 'sms', 'email']).filter((c) => ['whatsapp', 'sms', 'email'].indexOf(c) !== -1);
+    const { rows } = await db.query('SELECT phone, email FROM push_profiles WHERE id = $1 AND store_id = $2', [id, storeId]);
+    if (!rows[0]) return { found: false, withdrawn: [] };
+    const un = {}; list.forEach((c) => { un[c] = { at: new Date().toISOString(), source: clampStr(source, 30) || 'withdraw' }; });
+    await db.query(
+        `UPDATE push_profiles SET whatsapp_consent = whatsapp_consent AND NOT $2, sms_consent = sms_consent AND NOT $3, email_consent = email_consent AND NOT $4,
+            unsubscribed = unsubscribed || $5::jsonb, updated_at = NOW() WHERE id = $1`,
+        [id, list.includes('whatsapp'), list.includes('sms'), list.includes('email'), JSON.stringify(un)]);
+    await recordConsent(db, storeId, { profileId: id, phone: rows[0].phone, email: rows[0].email, channels: list, status: 'withdrawn', source: source || 'withdraw', text });
+    await event(db, storeId, id, 'consent_withdrawn', { channels: list, source: clampStr(source, 30) || 'withdraw' });
+    return { found: true, profile_id: id, withdrawn: list };
+}
+
+module.exports = { ensureTables, normPhone, normEmail, resolve, fromLead, identify, fromOrder, backfill, list, get, csv, redact, recordConsent, consentHistory, withdraw, subjectHash };
