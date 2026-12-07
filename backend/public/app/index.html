@@ -10,7 +10,7 @@
   <link rel="preload" href="/app/assets/fonts/Newsreader-Variable.woff2" as="font" type="font/woff2" crossorigin>
   <!-- Font Awesome: small glyphs inside the media picker (media.js) only -->
   <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
-  <link rel="stylesheet" href="/app/app.css?v=24">
+  <link rel="stylesheet" href="/app/app.css?v=25">
   <script>window.__RETNER_STORE__ = "__RETNER_STORE_JSON__";</script>
   <script src="/app/ui.js?v=2" defer></script>
   <script src="/js/automations.js?v=5" defer></script>
@@ -18,7 +18,7 @@
   <script src="/js/analytics.js?v=3" defer></script>
   <script src="/js/campaign-preview.js?v=3" defer></script>
   <script src="/js/campaigns.js?v=3" defer></script>
-  <script src="/app/app.js?v=25" defer></script>
+  <script src="/app/app.js?v=26" defer></script>
 </head>
 <body>
   <!-- LOGIN -->
@@ -59,6 +59,7 @@
         <button type="button" data-view="campaigns"><span data-i="mega"></span>Campaigns</button>
         <button type="button" data-view="automations"><span data-i="zap"></span>Automations<span class="b hidden" id="autoOffBadge"></span></button>
         <button type="button" data-view="popups"><span data-i="win"></span>Popups</button>
+        <button type="button" data-view="integrations"><span data-i="layers"></span>Integrations</button>
         <div class="grp"><i style="background:var(--k)"></i>Audience</div>
         <button type="button" data-view="subscribers"><span data-i="users"></span>Subscribers</button>
         <button type="button" data-view="segments"><span data-i="layers"></span>Segments</button>
@@ -318,6 +319,19 @@
             </div>
             <div class="pv" id="ppPreviewCol"></div>
           </section>
+        </section>
+
+        <!-- INTEGRATIONS & WEBHOOKS -->
+        <section class="view" id="view-integrations">
+          <div class="hello">
+            <div><h1>Integrations &amp; webhooks</h1><p>Send new leads, consent changes and shopping intent to your WhatsApp, SMS or email platform, so it can start journeys the moment they happen.</p></div>
+            <div class="r"><button class="btn k" type="button" id="whAddBtn">Add destination</button></div>
+          </div>
+          <div class="note hidden" id="whSecret" style="margin-bottom:18px"></div>
+          <section class="card clip hidden" id="whForm"></section>
+          <section class="card clip mt" id="whList"><div style="padding:24px" class="muted">Loading…</div></section>
+          <section class="card clip mt hidden" id="whLog"></section>
+          <section class="card mt" id="whInbound"></section>
         </section>
 
         <!-- ANALYTICS / AUTOMATIONS (rendered by their modules) -->

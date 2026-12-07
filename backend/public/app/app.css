@@ -835,3 +835,13 @@ input[type=range]{accent-color:var(--kd);width:100%}
   .coral .big{font-size:48px}
   .hello .r>.seg button{padding:0 11px}
 }
+/* Lead popup v3: prize table, integrations page */
+.pp-prizes td{padding:6px 6px;vertical-align:middle}.pp-prizes th{padding:6px}.pp-prizes .input{height:34px;padding:0 8px;font-size:13px;min-width:0;width:100%}
+.pp-prizes td:nth-child(1){width:30%}.pp-prizes td:nth-child(3),.pp-prizes td:nth-child(4){width:16%}
+.wh-events{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.wh-ev{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--line);border-radius:12px;cursor:pointer}
+.wh-ev input{margin-top:3px}.wh-ev span{display:flex;flex-direction:column;gap:2px}.wh-ev small{color:var(--ink2);font-size:12px;line-height:1.4}.wh-ev code{font-size:11px;color:var(--ink3,#8a8f98)}
+.wh-code{display:block;padding:10px 12px;border-radius:10px;background:var(--sunk);font-size:12.5px;line-height:1.6;word-break:break-all}
+#whSecret code{font-size:13px;padding:4px 8px;border-radius:8px;background:#fff}
+@media (max-width:720px){.wh-events{grid-template-columns:1fr}}
+.wh-acts{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;max-width:300px;margin-left:auto}

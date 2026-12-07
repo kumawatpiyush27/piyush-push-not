@@ -89,11 +89,11 @@
   }
 
   // ------------------------------------------------------------ router + shell
-  var VIEWS = ['home', 'campaigns', 'creator', 'subscribers', 'segments', 'contacts', 'popups', 'analytics', 'automations', 'plan', 'settings'];
-  var ALIAS = { dashboard: 'home', overview: 'home', campaign: 'creator', history: 'campaigns', 'automation-editor': 'automations', audiences: 'segments', upgrade: 'plan', billing: 'plan', usage: 'plan' };
-  var TITLE = { home: 'Overview', campaigns: 'Campaigns', creator: 'New campaign', automations: 'Automations', popups: 'Popups', subscribers: 'Subscribers', segments: 'Segments', contacts: 'Contacts', analytics: 'Analytics', plan: 'Plan & billing', settings: 'Settings' };
-  var GROUP = { campaigns: 'Engage', creator: 'Campaigns', automations: 'Engage', popups: 'Engage', subscribers: 'Audience', segments: 'Audience', contacts: 'Audience', analytics: 'Insights', plan: 'Account', settings: 'Account' };
-  var BNAV_GROUP = { subscribers: 'audience', segments: 'audience', contacts: 'audience', automations: 'more', popups: 'more', analytics: 'more', plan: 'more', settings: 'more' };
+  var VIEWS = ['home', 'campaigns', 'creator', 'subscribers', 'segments', 'contacts', 'popups', 'integrations', 'analytics', 'automations', 'plan', 'settings'];
+  var ALIAS = { dashboard: 'home', overview: 'home', campaign: 'creator', history: 'campaigns', 'automation-editor': 'automations', audiences: 'segments', upgrade: 'plan', billing: 'plan', usage: 'plan', webhooks: 'integrations' };
+  var TITLE = { home: 'Overview', campaigns: 'Campaigns', creator: 'New campaign', automations: 'Automations', popups: 'Popups', integrations: 'Integrations', subscribers: 'Subscribers', segments: 'Segments', contacts: 'Contacts', analytics: 'Analytics', plan: 'Plan & billing', settings: 'Settings' };
+  var GROUP = { campaigns: 'Engage', creator: 'Campaigns', automations: 'Engage', popups: 'Engage', integrations: 'Engage', subscribers: 'Audience', segments: 'Audience', contacts: 'Audience', analytics: 'Insights', plan: 'Account', settings: 'Account' };
+  var BNAV_GROUP = { subscribers: 'audience', segments: 'audience', contacts: 'audience', automations: 'more', popups: 'more', integrations: 'more', analytics: 'more', plan: 'more', settings: 'more' };
   var current = null;
   var loaders = {};
   function showView(name, opts) {
@@ -1113,6 +1113,33 @@
       var a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'contacts-' + window.store.id + '.csv'; document.body.appendChild(a); a.click(); a.remove();
     });
   });
+  // Consent proof: every grant and withdrawal, with the exact words the shopper saw.
+  var CH_NAME = { whatsapp: 'WhatsApp', sms: 'SMS', email: 'Email', push: 'Push' };
+  var SRC_NAME = { popup: 'Lead popup', withdraw: 'Withdraw page', whatsapp_double_opt_in: 'WhatsApp “Yes”', messaging_platform: 'Messaging platform', import: 'Import' };
+  function consentHistoryHtml(rows, contactId) {
+    var body = rows.length ? rows.map(function (x) {
+      return '<tr><td>' + esc(dateShort(x.event_ts)) + ' <span class="muted">' + esc(new Date(x.event_ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })) + '</span></td>' +
+        '<td>' + esc(CH_NAME[x.channel] || x.channel) + '</td>' +
+        '<td>' + (x.status === 'granted' ? U.chip('Granted', 'ok sm') : U.chip('Withdrawn', 'warn sm')) + '</td>' +
+        '<td>' + esc(SRC_NAME[x.source] || x.source) + (x.game && x.game !== 'form' ? ' · ' + esc(x.game) : '') + '</td>' +
+        '<td class="muted" style="max-width:320px">' + (x.text_shown ? '“' + esc(x.text_shown) + '”' : '—') + (x.notice_version ? '<br><small>Version ' + esc(x.notice_version) + '</small>' : '') + '</td></tr>';
+    }).join('') : '<tr><td colspan="5" class="muted">No consent recorded yet. A consent appears here when the shopper ticks the box in a popup or confirms on WhatsApp.</td></tr>';
+    return '<div class="hd" style="border-top:1px solid var(--line)"><div><h3>Consent history</h3><p>Proof of what this person agreed to: when, on which channel, and the exact words shown.</p></div>' +
+      (rows.length ? '<div class="r"><button class="btn sm o" type="button" data-consent-csv="' + contactId + '">Download proof (CSV)</button></div>' : '') + '</div>' +
+      '<table class="tbl"><thead><tr><th>When</th><th>Channel</th><th>Status</th><th>Where</th><th>Words shown</th></tr></thead><tbody>' + body + '</tbody></table>';
+  }
+  $('contactDetail').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-consent-csv]'); if (!b) return;
+    var id = b.getAttribute('data-consent-csv');
+    api('/my-store/contacts/' + id).then(function (r) {
+      var rows = (r.ok && r.data.consents) || [];
+      var q = function (v) { var s = v == null ? '' : String(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+      var csv = ['event_time,channel,status,source,text_shown,notice_version,popup,game,page,recorded_at'].concat(rows.map(function (x) {
+        return [x.event_ts, x.channel, x.status, x.source, x.text_shown, x.notice_version, x.popup_preset, x.game, x.page, x.received_ts].map(q).join(',');
+      })).join('\n');
+      var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'consent-proof-contact-' + id + '.csv'; document.body.appendChild(a); a.click(); a.remove();
+    });
+  });
   $('contactsBody').addEventListener('click', function (e) {
     var tr = e.target.closest('[data-contact]'); if (!tr) return;
     api('/my-store/contacts/' + tr.getAttribute('data-contact')).then(function (r) {
@@ -1124,7 +1151,7 @@
         '<div><h4>Identity</h4><ul class="cd-list"><li><span>Phone</span><b>' + esc(c.phone || '—') + '</b></li><li><span>Email</span><b>' + esc(c.email || '—') + '</b></li><li><span>Consent</span>' + consentBadges(c) + '</li><li><span>Source</span><b>' + esc(c.source || 'push') + '</b></li><li><span>Orders</span><b>' + num(c.orders_count) + ' · ' + money(c.total_spent, c.currency || 'INR') + '</b></li></ul></div>' +
         '<div><h4>Devices (' + r.data.devices.length + ')</h4><ul class="cd-list">' + (r.data.devices.map(function (d) { return '<li><span>S-' + d.id + ' · ' + esc(d.browser) + '</span><b>' + esc(d.status) + ' · ' + esc(ago(d.last_seen_at || d.created_at)) + '</b></li>'; }).join('') || '<li class="muted">No push devices</li>') + '</ul></div>' +
         '<div><h4>Timeline</h4><ul class="cd-list">' + (r.data.events.map(function (ev) { return '<li><span>' + esc(ev.kind) + '</span><b>' + esc(ago(ev.at)) + '</b></li>'; }).join('') || '<li class="muted">No events yet</li>') + '</ul></div>' +
-        '</div>';
+        '</div>' + consentHistoryHtml(r.data.consents || [], c.id);
       box.scrollIntoView({ behavior: 'smooth', block: 'start' });
       $('contactClose').addEventListener('click', function () { box.classList.add('hidden'); });
     });
@@ -1178,12 +1205,56 @@
     '.ppv-scope .ppv-mono{display:inline-flex;align-items:center;justify-content:center;background:var(--ppv-accent);color:var(--ppv-on-accent);font-weight:700;font-size:13px;letter-spacing:-.02em;box-shadow:none}.ppv-scope .ppv-center .ppv-mono,.ppv-scope .ppv-sheet .ppv-mono{width:52px;height:52px;border-radius:14px;font-size:18px}';
   // Footer: "Powered by" + the retner wordmark (bag mark + "etner").
   var PPV_BRAND = '<div class="ppv-brand"><span>Powered by</span><a class="ppv-rt" aria-label="Retner"><svg class="ppv-rm" viewBox="6 18 85 76" aria-hidden="true"><path d="M18 22c1.4 6.4 3.6 8.6 10 10-6.4 1.4-8.6 3.6-10 10-1.4-6.4-3.6-8.6-10-10 6.4-1.4 8.6-3.6 10-10z" fill="#0E7C45"/><path d="M36 41v-9a11 11 0 0 1 22 0v8" stroke="#25B865" stroke-width="6" fill="none" stroke-linecap="round"/><path d="M31 40h30c-6 5-9 12-9 20v32H29a7 7 0 0 1-7-7.5L25 46a6 6 0 0 1 6-6z" fill="#25B865"/><path d="M61 92V66c0-13 8-21 21-21h7v13h-5c-6 0-10 3-10 11v23z" fill="currentColor"/></svg><b>etner</b></a></div>';
+  // Glass shell (lead popup v3): blurred page, glass panel with the brand logo and the
+  // offer, then a white card with the field, the (never pre-ticked) consent box, the
+  // button and the "T&C | Privacy · Secured by Retner" footer. Same look as the storefront.
+  RP_CSS += '.ppv-scope .ppg-shade{position:absolute;inset:0;background:rgba(40,32,28,.38);z-index:4}' +
+    '.ppv-scope .ppg{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:330px;max-width:calc(100% - 24px);border-radius:28px;background:rgba(140,128,120,.6);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);border:1px solid rgba(255,255,255,.35);box-shadow:0 24px 60px rgba(0,0,0,.35);z-index:5;font-family:Inter,"Geist",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;overflow:hidden;display:flex;flex-direction:column}' +
+    '.ppv-scope .ppg-x{position:absolute;top:10px;right:10px;width:26px;height:26px;border-radius:13px;background:rgba(255,255,255,.35);color:#3b3236;font-size:12px;display:flex;align-items:center;justify-content:center}' +
+    '.ppv-scope .ppg-top{padding:28px 18px 14px;text-align:center;color:#fff;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center}' +
+    '.ppv-scope .ppg-logo{height:34px;max-width:150px;object-fit:contain;display:block}.ppv-scope .ppg-mono{width:42px;height:42px;border-radius:12px;background:var(--ppv-accent);color:var(--ppv-on-accent);display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:15px}' +
+    '.ppv-scope .ppg-title{margin:14px 0 0;font-size:23px;font-weight:800;letter-spacing:-.01em;line-height:1.15}.ppv-scope .ppg-msg{margin:5px 0 0;font-size:13px;opacity:.92}' +
+    '.ppv-scope .ppg-card{margin:0 8px 8px;background:#fff;color:#1e2430;border-radius:20px;padding:16px 14px 9px;display:flex;flex-direction:column;gap:9px}' +
+    '.ppv-scope .ppg-ct{text-align:center;font-size:16px;font-weight:700}.ppv-scope .ppg-cm{text-align:center;font-size:12px;color:#5e5458;margin-top:-5px}' +
+    '.ppv-scope .ppg-field{display:flex;align-items:center;height:40px;border:1px solid #dcd6d9;border-radius:11px;font-size:12.5px;color:#a8a1a5}.ppv-scope .ppg-field b{font-weight:400;color:#1f1a1c;padding:0 10px;border-right:1px solid #dcd6d9;margin-right:10px}' +
+    '.ppv-scope .ppg-consent{display:flex;align-items:center;justify-content:center;gap:6px;font-size:11px;color:#3b3236;text-align:left}.ppv-scope .ppg-consent i{flex-shrink:0;width:12px;height:12px;border:1.5px solid #8a8186;border-radius:3px}' +
+    '.ppv-scope .ppg-btn{height:40px;border-radius:11px;background:var(--ppv-accent);color:var(--ppv-on-accent);font-size:13px;font-weight:600;display:flex;align-items:center;justify-content:center}' +
+    '.ppv-scope .ppg-foot{display:flex;justify-content:space-between;align-items:center;font-size:9.5px;color:#8a8186;padding-top:2px}.ppv-scope .ppg-foot .ppv-brand{margin:0;color:#1f1a1c}' +
+    '.ppv-scope .ppg-wheel{display:block;margin:10px auto 0;width:140px;height:140px}.ppv-scope .ppg-scratch{margin:12px auto 0;width:190px;height:86px;border-radius:14px;background:#cfc8cb;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:12.5px}' +
+    '.ppv-scope.ppv-phone .ppg{left:8px;right:8px;top:8px;bottom:8px;transform:none;width:auto;max-width:none}';
+  var PPV_SECURED = PPV_BRAND.replace('<span>Powered by</span>', '<span>Secured by</span>');
+  // A small wheel drawn from the prize labels, alternating the brand colour and white.
+  function wheelSvg(labels, accent) {
+    var n = Math.max(2, labels.length), out = '', c = 100, r = 96;
+    for (var i = 0; i < n; i++) {
+      var a0 = (i / n) * 2 * Math.PI - Math.PI / 2, a1 = ((i + 1) / n) * 2 * Math.PI - Math.PI / 2, am = (a0 + a1) / 2;
+      var dark = i % 2 === 0, fill = dark ? accent : '#ffffff', ink = dark ? onAccent(accent) : '#1f1a1c';
+      out += '<path d="M' + c + ' ' + c + ' L' + (c + r * Math.cos(a0)).toFixed(1) + ' ' + (c + r * Math.sin(a0)).toFixed(1) + ' A' + r + ' ' + r + ' 0 0 1 ' + (c + r * Math.cos(a1)).toFixed(1) + ' ' + (c + r * Math.sin(a1)).toFixed(1) + ' Z" fill="' + fill + '"/>';
+      var tx = c + 60 * Math.cos(am), ty = c + 60 * Math.sin(am), deg = am * 180 / Math.PI + 90;
+      out += '<text x="' + tx.toFixed(1) + '" y="' + ty.toFixed(1) + '" transform="rotate(' + deg.toFixed(1) + ' ' + tx.toFixed(1) + ' ' + ty.toFixed(1) + ')" text-anchor="middle" dominant-baseline="middle" font-size="11" font-weight="800" fill="' + ink + '">' + esc(labels[i] || '') + '</text>';
+    }
+    return '<svg class="ppg-wheel" viewBox="0 0 200 200" aria-hidden="true">' + out + '<circle cx="100" cy="100" r="96" fill="none" stroke="#fff" stroke-width="4"/><circle cx="100" cy="100" r="16" fill="#fff"/><circle cx="100" cy="100" r="7" fill="' + accent + '"/><path d="M100 14 L92 0 L108 0 Z" fill="#fff"/></svg>';
+  }
+  function glassMarkup(d, logo) {
+    var style = '--ppv-accent:' + d.accent + ';--ppv-on-accent:' + onAccent(d.accent);
+    var cc = { IN: '+91', US: '+1', GB: '+44', AE: '+971', SG: '+65', AU: '+61' }[d.country || 'IN'] || '+91';
+    var game = d.game === 'spin' ? wheelSvg((d.prizes || []).map(function (p) { return p.label; }), d.accent) : (d.game === 'scratch' ? '<div class="ppg-scratch">Tap to scratch</div>' : '');
+    var field = d.collect === 'email' ? '<div class="ppg-field"><b>@</b>you@email.com</div>' : '<div class="ppg-field"><b>' + esc(cc) + '</b>Phone number</div>';
+    return '<div class="ppg-shade"></div><div class="ppg" style="' + style + '"><span class="ppg-x">✕</span>' +
+      '<div class="ppg-top">' + (logo ? '<img class="ppg-logo" src="' + esc(logo) + '" alt="">' : '<span class="ppg-mono">' + esc(initials(storeLabel())) + '</span>') +
+      '<p class="ppg-title">' + esc(d.title) + '</p>' + (d.message ? '<p class="ppg-msg">' + esc(d.message) + '</p>' : '') + game + '</div>' +
+      '<div class="ppg-card">' + (d.card_title ? '<div class="ppg-ct">' + esc(d.card_title) + '</div>' : '') + (d.card_message ? '<div class="ppg-cm">' + esc(d.card_message) + '</div>' : '') +
+      field + (d.consent_text ? '<div class="ppg-consent"><i></i><span>' + esc(d.consent_text) + '</span></div>' : '') +
+      '<div class="ppg-btn">' + esc(d.button_text) + '</div>' +
+      '<div class="ppg-foot"><span>T&amp;C | Privacy</span>' + (d.show_brand ? PPV_SECURED : '<span></span>') + '</div></div></div>';
+  }
   var ppData = null, ppKind = 'push', ppDirty = false, ppMobile = false;
   function pp() { return ppData ? ppData[ppKind] : null; }
   function onAccent(hex) { var m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex || ''); if (!m) return '#fff'; var r = parseInt(m[1], 16) / 255, g = parseInt(m[2], 16) / 255, b = parseInt(m[3], 16) / 255; return (0.2126 * r + 0.7152 * g + 0.0722 * b) > 0.6 ? '#111827' : '#ffffff'; }
   // One renderer for both popups: `kind` decides the body (Allow/Later vs field + button).
   function popupMarkup(d, kind, storeLogo) {
-    var logo = d.logo_url || storeLogo || '';
+    var logo = d.logo_url || (ppData && ppData.brand && ppData.brand.logo_url) || storeLogo || '';
+    if (kind === 'lead' && d.layout === 'glass') return glassMarkup(d, logo);
     var style = '--ppv-accent:' + d.accent + ';--ppv-bg:' + d.bg + ';--ppv-text:' + d.text + ';--ppv-radius:' + d.radius + 'px;--ppv-on-accent:' + onAccent(d.accent);
     var header = kind === 'lead' ? 'none' : (d.header || 'band');
     var body;
@@ -1208,7 +1279,8 @@
   }
   function storeDomain() { return (window.store && window.store.domain) || (window.store.id + '.myshopify.com'); }
   function previewHtml(d, kind, storeLogo, mobile) {
-    var h = mobile ? 520 : (kind === 'lead' && d.layout === 'sheet' ? 470 : 440);
+    var glass = kind === 'lead' && d.layout === 'glass';
+    var h = mobile ? (glass ? 600 : 520) : (glass ? (d.game === 'spin' ? 560 : 500) : (kind === 'lead' && d.layout === 'sheet' ? 470 : 440));
     var stage = '<div class="ppv-stage" style="height:' + h + 'px"><div class="ppv-skel"><i></i><div><b></b><b></b><b></b><b></b><b></b><b></b></div></div>' + popupMarkup(d, kind, storeLogo) + '</div>';
     if (mobile) return '<div class="pv-phone-stage"><div class="ppv-scope ppv-phone">' + stage + '</div></div>';
     return '<div class="storev"><div class="bar3"><i></i><i></i><i></i><span>' + esc(storeDomain()) + '</span></div><div class="nv"><b>' + esc(initials(storeLabel())) + '</b><span>Shop</span><span>New</span><span>Offers</span></div>' +
@@ -1338,15 +1410,76 @@
     return '<div class="field"><label>' + label + (extra.opt ? ' <span>Optional</span>' : '') + '</label><input class="input" data-pp="' + key + '" maxlength="' + (extra.max || 60) + '" value="' + esc(v) + '" placeholder="' + esc(extra.ph || '') + '"></div>';
   }
   function brandField() {
-    if (ppData.can_remove_branding) return fld('Show “Powered by Retner.ai”', 'show_brand', 'check');
-    return '<label class="chk"><span>Show “Powered by Retner.ai” ' + U.chip('Starter+', 'data sm') + '</span><span class="switch"><input type="checkbox" checked disabled><span></span></span></label><p class="hint" style="margin:-4px 0 12px">Removing the Retner line is part of Starter ($15) and Growth. <button class="link" data-view="plan" style="font-size:12px">See plans</button></p>';
+    if (ppData.can_remove_branding) return fld('Show “Secured by Retner”', 'show_brand', 'check');
+    return '<label class="chk"><span>Show “Secured by Retner” ' + U.chip('Starter+', 'data sm') + '</span><span class="switch"><input type="checkbox" checked disabled><span></span></span></label><p class="hint" style="margin:-4px 0 12px">Removing the Retner line is part of Starter ($15) and Growth. <button class="link" data-view="plan" style="font-size:12px">See plans</button></p>';
   }
   function colorsField(d) {
     return '<div class="field"><label>Colours</label><div class="pp-colors"><div><input type="color" data-pp="accent" value="' + esc(d.accent) + '" aria-label="Brand colour"><div class="help">Brand</div></div><div><input type="color" data-pp="bg" value="' + esc(d.bg) + '" aria-label="Background colour"><div class="help">Background</div></div><div><input type="color" data-pp="text" value="' + esc(d.text) + '" aria-label="Text colour"><div class="help">Text</div></div></div></div>';
   }
   function logoField(d) { return '<div class="field"><label>Logo in the popup</label><input type="hidden" id="ppLogo" value="' + esc(d.logo_url || '') + '"><div data-media-for="ppLogo" data-purpose="logo" data-max-side="512" data-hint="empty = your store logo"></div></div>'; }
-  var LAYOUT_NAME = { corner: 'Corner card', center: 'Centered', topbar: 'Top bar', sheet: 'Offer sheet' };
-  var TRIGGER_NAME = { after_push: 'after the subscribe step', timer: 'after page load', second_page: 'on the 2nd page' };
+  var LAYOUT_NAME = { corner: 'Corner card', center: 'Centered', topbar: 'Top bar', sheet: 'Offer sheet', glass: 'Glass' };
+  var TRIGGER_NAME = { after_push: 'after the subscribe step', timer: 'after page load', second_page: 'on the 2nd page', exit_intent: 'when leaving (desktop)', icon_only: 'only from the header icon' };
+  var GAME_NAME = { form: 'Sign-up form', spin: 'Spin the wheel', scratch: 'Scratch card' };
+  var REWARD_TYPES = [['percent', '% off'], ['fixed', '₹ off'], ['free_shipping', 'Free shipping'], ['gift', 'Free gift'], ['none', 'No reward']];
+  // Odds as a share of all slice weights, for the prize table.
+  function oddsText(prizes, i) {
+    var tot = (prizes || []).reduce(function (s, p) { return s + Math.max(0, Number(p.weight) || 0); }, 0);
+    return tot ? Math.round((Math.max(0, Number(prizes[i].weight) || 0) / tot) * 1000) / 10 + '%' : '0%';
+  }
+  function prizeTable(d) {
+    var rows = (d.prizes || []).map(function (p, i) {
+      return '<tr><td><input class="input" data-prize="' + i + '" data-pf="label" maxlength="14" value="' + esc(p.label) + '" aria-label="Slice label"></td>' +
+        '<td><select class="input" data-prize="' + i + '" data-pf="type" aria-label="Reward type">' + REWARD_TYPES.filter(function (t) { return t[0] !== 'none'; }).map(function (t) { return '<option value="' + t[0] + '"' + (p.type === t[0] ? ' selected' : '') + '>' + t[1] + '</option>'; }).join('') + '</select></td>' +
+        '<td><input class="input" type="number" min="0" data-prize="' + i + '" data-pf="value" value="' + esc(p.value) + '"' + (p.type === 'free_shipping' || p.type === 'gift' ? ' disabled' : '') + ' aria-label="Value"></td>' +
+        '<td><input class="input" type="number" min="0" data-prize="' + i + '" data-pf="weight" value="' + esc(p.weight) + '" aria-label="Weight"></td>' +
+        '<td class="muted" data-odds="' + i + '">' + oddsText(d.prizes, i) + '</td>' +
+        '<td>' + ((d.prizes || []).length > 2 ? '<button type="button" class="btn sm o" data-prize-del="' + i + '" aria-label="Remove slice">✕</button>' : '') + '</td></tr>';
+    }).join('');
+    return '<div class="field"><label>Wheel slices <span>2 to 8 · odds are relative weights</span></label>' +
+      '<table class="tbl pp-prizes"><thead><tr><th>Label</th><th>Gives</th><th>Value</th><th>Weight</th><th>Odds</th><th></th></tr></thead><tbody>' + rows + '</tbody></table>' +
+      ((d.prizes || []).length < 8 ? '<button type="button" class="btn sm o" id="prizeAdd" style="margin-top:8px">Add a slice</button>' : '') +
+      '<p class="hint">The winning slice is always picked on our server from these weights, so nobody can change it from the browser. One spin per number while the prize is valid.</p></div>';
+  }
+  function rewardFields(d) {
+    var out = fld('Game', 'game', 'select', { options: [['form', 'Sign-up form (no game)'], ['spin', 'Spin the wheel'], ['scratch', 'Scratch card']] });
+    if (d.game === 'spin') out += prizeTable(d);
+    else {
+      out += '<div class="grid g2" style="gap:12px">' + fld('Reward', 'reward_type', 'select', { options: REWARD_TYPES }) +
+        (d.reward_type === 'percent' || d.reward_type === 'fixed' ? fld(d.reward_type === 'percent' ? 'Discount (%)' : 'Discount (₹)', 'reward_value', 'text', { max: 6 }) : '<div></div>') + '</div>';
+    }
+    out += fld('Codes', 'reward_mode', 'select', { options: [['unique', 'A unique single-use code for each shopper (recommended)'], ['static', 'One code for everyone']] });
+    if (d.reward_mode === 'static') out += fld('Code shown after', 'reward_code', 'text', { max: 40, ph: 'WELCOME5' });
+    else out += '<div class="grid g2" style="gap:12px">' + fld('Code prefix', 'reward_prefix', 'text', { max: 10, ph: 'GLOW', opt: true }) + fld('Codes per month', 'reward_monthly_budget', 'text', { max: 6 }) + '</div>' +
+      fld('Backup code when the month’s codes run out', 'reward_code', 'text', { max: 40, ph: 'WELCOME5', opt: true });
+    out += '<div class="grid g2" style="gap:12px">' + fld('Valid for (days)', 'reward_expiry_days', 'range', { min: 1, max: 90 }) + fld('Minimum order (₹)', 'reward_min_order', 'text', { max: 7, ph: '0' }) + '</div>';
+    return out;
+  }
+  function consentFields(d) {
+    var tpls = (ppData.consent_templates || []).map(function (t) { return [t.key, t.text]; });
+    if (d.consent_template === 'custom') tpls.push(['custom', 'Your own wording (needs review)']);
+    var out = fld('Consent line next to the tick box', 'consent_template', 'select', { options: tpls, help: 'Shoppers agree only to the channels this line names. The box always starts unticked; that is required by law and cannot be changed.' });
+    if (d.consent_template === 'custom') out += '<div class="note warn" style="margin:0 0 12px">' + U.i('info', 16) + '<span>Your current wording (“' + esc(d.consent_text) + '”) does not name the channels. Pick one of the lines above so every number you collect can be messaged lawfully.</span></div>';
+    out += fld('Number or email required to get the reward', 'required', 'check');
+    var dom = (window.store && window.store.domain) || 'your-store.com';
+    out += '<p class="hint">Shoppers can stop messages any time at <b>' + esc(dom) + '/apps/push/withdraw</b>. Link it from your privacy policy and email footers.</p>';
+    return out;
+  }
+  function brandKitFields() {
+    var b = ppData.brand || {};
+    var sel = function (label, key, opts) { return '<div class="field"><label>' + label + '</label><select class="input" data-br="' + key + '">' + opts.map(function (o) { return '<option value="' + o[0] + '"' + (b[key] === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div>'; };
+    return '<p class="hint" style="margin-top:0">Shared by the subscribe popup, the lead popup and the header icon.</p>' +
+      sel('Font', 'font', [['inter', 'Inter (default)'], ['store', 'Use my store’s font']]) +
+      sel('Background behind glass designs', 'bg_style', [['glass', 'Blur my store page'], ['solid', 'Solid brand colour'], ['image', 'An image (set the URL below)']]) +
+      (b.bg_style === 'image' ? '<div class="field"><label>Background image URL</label><input class="input" data-br="bg_image_url" maxlength="490" value="' + esc(b.bg_image_url || '') + '" placeholder="https://…"></div>' : '');
+  }
+  function iconFields() {
+    var ic = ppData.icon || {};
+    return '<label class="chk"><span>Show the quick-login icon in my store header</span><span class="switch"><input type="checkbox" data-ic="enabled"' + (ic.enabled ? ' checked' : '') + '><span></span></span></label>' +
+      '<div class="field"><label>Where</label><select class="input" data-ic="placement">' + [['replace', 'Replace my theme’s account icon'], ['beside', 'Next to the cart icon'], ['floating', 'Floating button, top right']].map(function (o) { return '<option value="' + o[0] + '"' + (ic.placement === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div>' +
+      '<div class="grid g2" style="gap:12px"><div class="field"><label>Icon colour</label><input type="color" data-ic="color" value="' + esc(ic.color || '#111111') + '"></div>' +
+      '<div class="field"><label>Tooltip <span>Optional</span></label><input class="input" data-ic="tooltip" maxlength="40" value="' + esc(ic.tooltip || '') + '" placeholder="Your offer is waiting"></div></div>' +
+      '<p class="hint">Shoppers who close the popup can always reopen it from this icon. After they leave a number it shows their initials.</p>';
+  }
   var PAGES_NAME = { all: 'all pages', product: 'product pages', cart: 'cart page', product_cart: 'product + cart pages' };
   function acc(key, title, summary, body) {
     return '<details data-acc="' + key + '"><summary><b>' + title + '</b><small>' + esc(summary) + '</small>' + U.i('chev', 15) + '</summary><div class="body">' + body + '</div></details>';
@@ -1371,23 +1504,27 @@
         '</div>';
     } else {
       html = (leadLocked() ? '<div class="lock-inline" style="margin:18px 18px 0"><span class="ic">' + U.i('lock', 18) + '</span><div><b>Part of Growth ($59/month)</b><p>Design and preview it here. It goes live on your storefront, and every phone number or email lands in Contacts, once you are on Growth.</p><button class="btn ink sm" type="button" data-unlock="lead_popup">See plans</button></div></div>' : '') +
+        (d.consent_needs_review ? '<div class="note warn" style="margin:18px 18px 0">' + U.i('info', 16) + '<span><b>Check your consent line.</b> Pick a wording that names WhatsApp, SMS or email (Consent section below) so you can message these numbers.</span></div>' : '') +
         '<div class="hd"><h3>Content</h3><p>The lead is saved in Contacts even when notifications are blocked.</p></div><div style="padding:0 24px 10px">' +
         fld('Title', 'title', 'text') + fld('Message', 'message', 'textarea') +
+        (d.layout === 'glass' ? '<div class="grid g2" style="gap:12px">' + fld('Card title', 'card_title', 'text', { max: 50, ph: 'Sign Up / Login', opt: true }) + fld('Card line', 'card_message', 'text', { max: 100, opt: true }) + '</div>' : '') +
         '<div class="grid g2" style="gap:12px">' + fld('Button', 'button_text', 'text', { max: 30 }) + fld('Skip link', 'skip_text', 'text', { max: 20 }) + '</div>' +
-        fld('Ask for', 'collect', 'select', { options: [['phone', 'Phone number'], ['email', 'Email'], ['either', 'Phone or email']] }) +
-        fld('Reward code shown after', 'reward_code', 'text', { max: 40, ph: 'WELCOME5', opt: true }) + '</div>' +
+        fld('Ask for', 'collect', 'select', { options: [['phone', 'Phone number'], ['email', 'Email'], ['either', 'Phone or email']] }) + '</div>' +
         '<div class="acc">' +
+        acc('reward', 'Game & reward', (GAME_NAME[d.game] || 'Sign-up form') + ' · ' + (d.reward_mode === 'unique' ? 'unique codes' : 'one code') + ' · valid ' + d.reward_expiry_days + ' ' + plural(d.reward_expiry_days, 'day'), rewardFields(d)) +
         acc('look', 'Look', (LAYOUT_NAME[d.layout] || d.layout) + ' · ' + d.radius + ' px corners',
-          fld('Layout', 'layout', 'select', { options: [['sheet', 'Offer sheet (full-screen on phones)'], ['center', 'Centered'], ['corner', 'Corner card'], ['topbar', 'Top bar']] }) +
+          fld('Layout', 'layout', 'select', { options: [['glass', 'Glass (blurred page, logo, card) · new'], ['sheet', 'Offer sheet (full-screen on phones)'], ['center', 'Centered'], ['corner', 'Corner card'], ['topbar', 'Top bar']] }) +
           (d.layout === 'corner' ? fld('Corner', 'position', 'select', { options: [['right', 'Bottom right'], ['left', 'Bottom left']] }) : '') + colorsField(d) +
           fld('Corner roundness (px)', 'radius', 'range', { min: 0, max: 32 }) +
           (d.layout === 'sheet' ? fld('Top ribbon', 'ribbon_text', 'text', { max: 40, ph: 'Get up to 60% off', opt: true }) : '') + logoField(d) + brandField()) +
+        acc('brand', 'Brand kit', ((ppData.brand && ppData.brand.font === 'store') ? 'Store font' : 'Inter') + ' · ' + ((ppData.brand && ppData.brand.bg_style) || 'glass') + ' background', brandKitFields()) +
         acc('timing', 'Timing', d.delay + ' s ' + (TRIGGER_NAME[d.trigger] || '') + ' · ' + (PAGES_NAME[d.pages] || 'all pages'),
-          fld('Trigger', 'trigger', 'select', { options: [['after_push', 'After the subscribe step'], ['timer', 'On its own timer (after page load)'], ['second_page', 'On the 2nd page of the visit']], help: 'After the subscribe step = when the visitor answered, closed or skipped the subscribe popup (also works with the browser prompt).' }) +
+          fld('Trigger', 'trigger', 'select', { options: [['after_push', 'After the subscribe step'], ['timer', 'On its own timer (after page load)'], ['second_page', 'On the 2nd page of the visit'], ['exit_intent', 'When leaving the page (desktop only)'], ['icon_only', 'Only when the header icon is tapped']], help: 'After the subscribe step = when the visitor answered, closed or skipped the subscribe popup (also works with the browser prompt). On phones, “when leaving” falls back to the timer.' }) +
           fld('Delay (seconds)', 'delay', 'range', { min: 0, max: 120 }) + fld('Pages', 'pages', 'select', { options: [['all', 'All pages'], ['product', 'Product pages'], ['cart', 'Cart page'], ['product_cart', 'Product + cart pages']] }) +
           fld('Maximum times per visitor', 'max_shows', 'range', { min: 1, max: 20 })) +
-        acc('consent', 'Consent', (d.required ? 'Required' : 'Optional') + ' · ' + (d.country || 'IN'),
-          fld('Required before continuing', 'required', 'check') + fld('Consent text (with a tick)', 'consent_text', 'text', { max: 120 }) +
+        acc('icon', 'Header icon', (ppData.icon && ppData.icon.enabled) ? 'On · ' + ppData.icon.placement : 'Off', iconFields()) +
+        acc('consent', 'Consent', (d.consent_template === 'custom' ? 'Needs review' : (d.consent_channels || []).map(function (c) { return CH_NAME[c] || c; }).join(' + ')) + ' · ' + (d.country || 'IN'),
+          consentFields(d) +
           fld('Default country', 'country', 'select', { options: [['IN', 'India (+91)'], ['US', 'United States (+1)'], ['GB', 'United Kingdom (+44)'], ['AE', 'UAE (+971)'], ['SG', 'Singapore (+65)'], ['AU', 'Australia (+61)']] })) +
         acc('later', 'After “' + esc(d.skip_text || 'No thanks') + '” and submit', 'Hide for ' + d.later_days + ' ' + plural(d.later_days, 'day'),
           fld('“No thanks” hides it for (days)', 'later_days', 'range', { min: 0, max: 30 }) +
@@ -1408,7 +1545,7 @@
       '<p class="hint" style="margin-top:10px">' + (ppKind === 'lead' ? 'Shown after the subscribe step. On phones it opens as a sheet from the bottom; the number is saved before anything else happens.' : 'On phones every layout opens as a sheet from the bottom. Allow opens the browser’s own permission prompt.') + '</p>';
   }
   function refreshPreview() { var el = $('ppPreview'); if (el) el.innerHTML = previewHtml(pp(), ppKind, ppData.store_logo, ppMobile); }
-  var RERENDER = { layout: 1, collect: 1, enabled: 1, trigger: 1 };
+  var RERENDER = { layout: 1, collect: 1, enabled: 1, trigger: 1, game: 1, reward_mode: 1, reward_type: 1, consent_template: 1 };
   // Summary text in an accordion header that should follow the field live.
   function refreshSummaries() {
     var d = pp();
@@ -1416,14 +1553,35 @@
     var later = $('popupEditor').querySelector('[data-acc="later"] summary small'); if (later) later.textContent = 'Hide for ' + d.later_days + ' ' + plural(d.later_days, 'day');
   }
   $('popupEditor').addEventListener('input', function (e) {
+    // Brand kit and header icon live beside the two popups, not inside them.
+    var br = e.target.closest('[data-br]'), ic = e.target.closest('[data-ic]'), pr = e.target.closest('[data-prize]');
+    if (br) { ppData.brand = ppData.brand || {}; ppData.brand[br.getAttribute('data-br')] = br.value; markDirty(); if (br.getAttribute('data-br') === 'bg_style') renderEditor(); else refreshPreview(); return; }
+    if (ic) { ppData.icon = ppData.icon || {}; ppData.icon[ic.getAttribute('data-ic')] = ic.type === 'checkbox' ? ic.checked : ic.value; markDirty(); return; }
+    if (pr) {
+      var i = Number(pr.getAttribute('data-prize')), f = pr.getAttribute('data-pf');
+      pp().prizes[i][f] = (f === 'value' || f === 'weight') ? Number(pr.value) : pr.value;
+      markDirty();
+      if (f === 'type') renderEditor();
+      else { (pp().prizes || []).forEach(function (p, j) { var o = $('popupEditor').querySelector('[data-odds="' + j + '"]'); if (o) o.textContent = oddsText(pp().prizes, j); }); refreshPreview(); }
+      return;
+    }
     var el = e.target.closest('[data-pp]'); if (!el) return;
     var key = el.getAttribute('data-pp');
     pp()[key] = el.type === 'checkbox' ? el.checked : (el.type === 'range' ? Number(el.value) : el.value);
+    if (key === 'consent_template') {
+      var t = (ppData.consent_templates || []).filter(function (x) { return x.key === el.value; })[0];
+      if (t) { pp().consent_text = t.text; pp().consent_channels = t.channels.slice(); pp().consent_needs_review = false; }
+    }
     var lab = $('popupEditor').querySelector('[data-pp-val="' + key + '"]'); if (lab) lab.textContent = el.value;
     markDirty(); renderFlow(); refreshSummaries();
     if (RERENDER[key]) renderEditor(); else refreshPreview();
   });
-  $('popupEditor').addEventListener('click', function (e) { if (e.target.closest('#popupSave2')) savePopup(); });
+  $('popupEditor').addEventListener('click', function (e) {
+    if (e.target.closest('#popupSave2')) return savePopup();
+    if (e.target.closest('#prizeAdd')) { pp().prizes.push({ label: 'NEW', type: 'percent', value: 5, weight: 10 }); markDirty(); renderEditor(); return; }
+    var del = e.target.closest('[data-prize-del]');
+    if (del) { pp().prizes.splice(Number(del.getAttribute('data-prize-del')), 1); markDirty(); renderEditor(); }
+  });
   $('ppPreviewCol').addEventListener('click', function (e) {
     var d = e.target.closest('[data-dev]'); if (!d) return;
     ppMobile = d.getAttribute('data-dev') === 'phone';
@@ -1434,9 +1592,13 @@
   function savePopup() {
     var b = $('popupSave'); b.disabled = true; b.textContent = 'Saving…';
     var body = {}; body[ppKind] = pp();
+    if (ppData.brand) body.brand = ppData.brand;
+    if (ppData.icon) body.icon = ppData.icon;
     api('/my-store/popup', { method: 'POST', body: body }).then(function (r) {
       if (!r.ok || !r.data.success) { setSaved(false); if (r.data.locked) return showUpgradeModal(r.data.locked); return toast(r.data.error || 'Could not save.', 'err'); }
       ppData.push = r.data.push; ppData.lead = r.data.lead; ppDirty = false; ppData.saved = true; $('popupNotice').classList.add('hidden');
+      if (r.data.brand) ppData.brand = r.data.brand;
+      if (r.data.icon) ppData.icon = r.data.icon;
       renderFlow(); renderGallery(); renderEditor(); setSaved(true);
       toast('Saved. Shoppers see the change within 5 minutes.', 'ok');
     });
@@ -1456,10 +1618,154 @@
     api('/my-store/popup', { method: 'POST', body: body }).then(function (r) {
       if (!r.ok || !r.data.success) { b.disabled = false; b.style.opacity = ''; if (r.data.locked) return showUpgradeModal(r.data.locked); return toast(r.data.error || 'Could not apply.', 'err'); }
       ppData.push = r.data.push; ppData.lead = r.data.lead; ppDirty = false; ppData.saved = true; $('popupNotice').classList.add('hidden');
+      if (r.data.brand) ppData.brand = r.data.brand;
+      if (r.data.icon) ppData.icon = r.data.icon;
       renderFlow(); renderGallery(); renderEditor(); setSaved(true);
       if (locked) { toast('Design saved. It goes live when you move to Growth.', 'ok'); return showUpgradeModal('lead_popup'); }
       toast('Design applied' + (ppKind === 'lead' ? ' and the lead popup is on' : '') + '. Live within 5 minutes.', 'ok');
     });
+  });
+
+  // ------------------------------------------------------------ integrations & webhooks
+  // Destinations get signed POSTs for the events they pick (see backend/webhooks.js).
+  var WH_EVENTS = {
+    'lead.captured': ['New lead', 'A shopper left a number or email in a popup. Send the coupon and ask “Yes, send me offers?”.'],
+    'reward.claimed': ['Reward claimed', 'A new coupon or prize was given. Good for “your code expires soon” reminders.'],
+    'lead.verified': ['Number verified', 'The shopper confirmed on WhatsApp. Start your marketing journeys from here.'],
+    'consent.changed': ['Consent withdrawn', 'The shopper stopped a channel. Stop messaging them there.'],
+    'browse.abandoned': ['Viewed, did not add to cart', 'Coming soon: sent when the browse-abandonment automation fires.'],
+    'cart.abandoned': ['Cart abandoned', 'A cart was left without checkout.'],
+    'checkout.abandoned': ['Checkout abandoned', 'Checkout started, no order.'],
+    'order.placed': ['Order placed', 'Stop abandonment journeys and send a thank-you.'],
+    'push.subscribed': ['Push subscribed', 'A shopper allowed notifications.'],
+  };
+  var whData = null, whEditing = null;
+  loaders.integrations = function () { loadWebhooks(); renderInbound(); };
+  function loadWebhooks() {
+    api('/my-store/webhooks').then(function (r) {
+      if (!r.ok || !r.data.success) { $('whList').innerHTML = '<div style="padding:24px" class="muted">' + esc(r.data.error || 'Could not load webhooks.') + '</div>'; return; }
+      whData = r.data; renderWhList();
+    });
+  }
+  function whStatus(d) {
+    if (d.status === 'active') return d.consecutive_failures ? U.chip('Failing (' + d.consecutive_failures + ')', 'warn sm') : U.chip('Active', 'ok sm');
+    if (d.status === 'paused') return U.chip('Paused', 'mute sm');
+    return U.chip('Disabled after failures', 'bad sm');
+  }
+  function renderWhList() {
+    var list = whData.destinations || [];
+    var rows = list.map(function (d) {
+      return '<tr><td><b>' + esc(d.name) + '</b><br><small class="muted">' + esc(d.url) + '</small></td>' +
+        '<td>' + d.events.map(function (e) { return U.chip(esc((WH_EVENTS[e] || [e])[0]), 'data sm'); }).join(' ') + '</td>' +
+        '<td>' + whStatus(d) + (d.send_pii ? '' : '<br><small class="muted">No phone or email</small>') + '</td>' +
+        '<td>' + (d.last_success_at ? esc(ago(d.last_success_at)) : '<span class="muted">Never</span>') + '</td>' +
+        '<td class="r"><div class="wh-acts"><button class="btn sm o" data-wh-test="' + d.id + '">Send test</button> <button class="btn sm o" data-wh-log="' + d.id + '">Log</button> ' +
+        '<button class="btn sm o" data-wh-edit="' + d.id + '">Edit</button> <button class="btn sm o" data-wh-toggle="' + d.id + '">' + (d.status === 'active' ? 'Pause' : 'Resume') + '</button> ' +
+        '<button class="btn sm o" data-wh-rotate="' + d.id + '">New secret</button> <button class="btn sm danger" data-wh-del="' + d.id + '">Delete</button></div></td></tr>';
+    }).join('');
+    $('whList').innerHTML = '<div class="hd"><div><h3>Destinations</h3><p>Up to 10. Each gets the events you tick, signed with its own secret.</p></div></div>' +
+      (list.length ? '<table class="tbl"><thead><tr><th>Destination</th><th>Events</th><th>Status</th><th>Last delivered</th><th></th></tr></thead><tbody>' + rows + '</tbody></table>'
+        : '<div style="padding:8px 24px 24px">' + U.empty('plane', 'No destinations yet', 'Add your WhatsApp or SMS platform’s webhook URL to start journeys when a shopper leaves a number.', '<button class="btn k sm" type="button" data-wh-new="1">Add destination</button>') + '</div>');
+  }
+  function openWhForm(d) {
+    whEditing = d || null;
+    var ev = d ? d.events : ['lead.captured', 'lead.verified', 'consent.changed'];
+    var box = $('whForm'); box.classList.remove('hidden');
+    box.innerHTML = '<div class="hd"><div><h3>' + (d ? 'Edit destination' : 'Add a destination') + '</h3><p>We POST JSON to this URL and retry for 24 hours if it fails.</p></div><div class="r"><button class="btn sm o" type="button" id="whCancel">Cancel</button></div></div>' +
+      '<div style="padding:0 24px 20px">' +
+      '<div class="grid g2" style="gap:12px"><div class="field"><label>Name</label><input class="input" id="whName" maxlength="60" value="' + esc(d ? d.name : 'Retner WhatsApp') + '"></div>' +
+      '<div class="field"><label>Type</label><select class="input" id="whPreset"><option value="retner"' + (!d || d.preset === 'retner' ? ' selected' : '') + '>Retner WhatsApp / SMS / email</option><option value="custom"' + (d && d.preset === 'custom' ? ' selected' : '') + '>Another platform (custom URL)</option></select></div></div>' +
+      '<div class="field"><label>Webhook URL</label><input class="input" id="whUrl" maxlength="490" placeholder="https://…" value="' + esc(d ? d.url : '') + '"><div class="help">Public https only.</div></div>' +
+      '<div class="field"><label>Events</label><div class="wh-events">' + Object.keys(WH_EVENTS).map(function (k) {
+        return '<label class="wh-ev"><input type="checkbox" data-wh-ev="' + k + '"' + (ev.indexOf(k) !== -1 ? ' checked' : '') + '><span><b>' + esc(WH_EVENTS[k][0]) + '</b><small>' + esc(WH_EVENTS[k][1]) + '</small><code>' + k + '</code></span></label>';
+      }).join('') + '</div></div>' +
+      '<label class="chk"><span>Include phone and email <small class="muted">(only for channels the shopper agreed to)</small></span><span class="switch"><input type="checkbox" id="whPii"' + (!d || d.send_pii ? ' checked' : '') + '><span></span></span></label>' +
+      '<div style="margin-top:14px"><button class="btn k" type="button" id="whSave">' + (d ? 'Save' : 'Add destination') + '</button></div></div>';
+    box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  function showSecret(d, why) {
+    var n = $('whSecret'); n.classList.remove('hidden');
+    n.innerHTML = U.i('lock', 16) + '<div><b>' + esc(why) + ' Copy the signing secret now; it is shown only once.</b><div style="margin-top:6px"><code id="whSecretVal">' + esc(d.secret) + '</code> <button class="btn sm o" type="button" id="whCopy">Copy</button> <button class="btn sm o" type="button" id="whSecretHide">Done</button></div>' +
+      '<small class="muted">Your platform uses it to check the X-Retner-Signature header on every request.</small></div>';
+  }
+  function saveWh() {
+    var events = []; $('whForm').querySelectorAll('[data-wh-ev]').forEach(function (c) { if (c.checked) events.push(c.getAttribute('data-wh-ev')); });
+    var body = { name: $('whName').value, url: $('whUrl').value, preset: $('whPreset').value, events: events, send_pii: $('whPii').checked };
+    var b = $('whSave'); b.disabled = true;
+    var req = whEditing ? api('/my-store/webhooks/' + whEditing.id, { method: 'PATCH', body: body }) : api('/my-store/webhooks', { method: 'POST', body: body });
+    req.then(function (r) {
+      b.disabled = false;
+      if (!r.ok || !r.data.success) return toast(r.data.error || 'Could not save.', 'err');
+      $('whForm').classList.add('hidden');
+      if (!whEditing) showSecret(r.data.destination, 'Destination added.');
+      toast(whEditing ? 'Saved.' : 'Destination added. Send a test to check it.', 'ok');
+      whEditing = null; loadWebhooks();
+    });
+  }
+  function whById(id) { return ((whData && whData.destinations) || []).filter(function (d) { return d.id === id; })[0]; }
+  function openWhLog(id) {
+    var d = whById(id), box = $('whLog'); box.classList.remove('hidden');
+    box.innerHTML = '<div style="padding:24px">' + U.skelRows(3) + '</div>';
+    api('/my-store/webhooks/' + id + '/deliveries?limit=50').then(function (r) {
+      var rows = (r.ok && r.data.deliveries) || [];
+      var tone = { delivered: 'ok', pending: 'data', dead: 'bad', cancelled: 'mute' };
+      box.innerHTML = '<div class="hd"><div><h3>Delivery log · ' + esc(d ? d.name : '') + '</h3><p>Last 50 events. Failed deliveries retry after 1 min, 5 min, 30 min, 2 h, 6 h and 24 h.</p></div><div class="r"><button class="btn sm o" type="button" id="whLogClose">Close</button></div></div>' +
+        '<table class="tbl"><thead><tr><th>When</th><th>Event</th><th>Status</th><th>Response</th><th>Tries</th><th></th></tr></thead><tbody>' +
+        (rows.map(function (x) {
+          return '<tr><td>' + esc(ago(x.created_at)) + '</td><td><code>' + esc(x.type) + '</code></td><td>' + U.chip(esc(x.status), (tone[x.status] || 'data') + ' sm') + '</td>' +
+            '<td>' + (x.last_http_status ? 'HTTP ' + x.last_http_status : '') + (x.last_error && !x.last_http_status ? esc(x.last_error) : '') + (x.last_duration_ms ? ' <span class="muted">· ' + x.last_duration_ms + ' ms</span>' : '') + '</td>' +
+            '<td>' + x.attempts + '</td><td class="r">' + (x.status === 'dead' || x.status === 'delivered' ? '<button class="btn sm o" data-wh-replay="' + x.id + '">Send again</button>' : '') + '</td></tr>';
+        }).join('') || '<tr><td colspan="6" class="muted">Nothing sent yet.</td></tr>') + '</tbody></table>';
+    });
+  }
+  function renderInbound() {
+    var url = window.location.origin + '/webhooks/inbound/consent';
+    $('whInbound').innerHTML = '<div class="hd"><div><h3>Consent back from your platform</h3><p>When a shopper taps “Yes” on WhatsApp, or sends STOP, tell us so both systems agree.</p></div></div>' +
+      '<div style="padding:0 24px 22px"><div class="field"><label>Endpoint</label><code class="wh-code">POST ' + esc(url) + '</code></div>' +
+      '<div class="field"><label>Headers</label><code class="wh-code">X-Retner-Shop: ' + esc(window.store.id) + '<br>X-Retner-Destination: &lt;destination id&gt;<br>X-Retner-Signature: t=&lt;unix time&gt;,v1=&lt;HMAC-SHA256(secret, t + "." + body)&gt;</code></div>' +
+      '<div class="field"><label>Body</label><code class="wh-code">{ "phone": "+919876543210", "channels": ["whatsapp"], "status": "granted" | "withdrawn", "source": "whatsapp_double_opt_in", "text": "Haan, bhejo" }</code></div>' +
+      '<p class="hint">“granted” marks the number verified and sends <code>lead.verified</code> to your destinations. “withdrawn” stops that channel and sends <code>consent.changed</code>.</p></div>';
+  }
+  $('whAddBtn').addEventListener('click', function () { openWhForm(null); });
+  $('view-integrations').addEventListener('click', function (e) {
+    var t = e.target;
+    if (t.closest('[data-wh-new]')) return openWhForm(null);
+    if (t.closest('#whCancel')) { $('whForm').classList.add('hidden'); whEditing = null; return; }
+    if (t.closest('#whSave')) return saveWh();
+    if (t.closest('#whSecretHide')) { $('whSecret').classList.add('hidden'); $('whSecret').innerHTML = ''; return; }
+    if (t.closest('#whCopy')) { try { navigator.clipboard.writeText($('whSecretVal').textContent); toast('Copied.', 'ok'); } catch (err) { /* ignore */ } return; }
+    if (t.closest('#whLogClose')) { $('whLog').classList.add('hidden'); return; }
+    var b;
+    if ((b = t.closest('[data-wh-edit]'))) return openWhForm(whById(Number(b.getAttribute('data-wh-edit'))));
+    if ((b = t.closest('[data-wh-log]'))) return openWhLog(Number(b.getAttribute('data-wh-log')));
+    if ((b = t.closest('[data-wh-test]'))) {
+      b.disabled = true; b.textContent = 'Sending…';
+      api('/my-store/webhooks/' + b.getAttribute('data-wh-test') + '/test', { method: 'POST' }).then(function (r) {
+        b.disabled = false; b.textContent = 'Send test';
+        var ok = r.ok && r.data.success && r.data.delivery && r.data.delivery.sent > 0;
+        toast(ok ? 'Test delivered.' : 'Test not delivered yet. Open the log to see the response.', ok ? 'ok' : 'err');
+        loadWebhooks();
+      });
+      return;
+    }
+    if ((b = t.closest('[data-wh-toggle]'))) {
+      var d = whById(Number(b.getAttribute('data-wh-toggle')));
+      api('/my-store/webhooks/' + d.id, { method: 'PATCH', body: { status: d.status === 'active' ? 'paused' : 'active' } }).then(function (r) { if (!r.ok || !r.data.success) return toast(r.data.error || 'Could not save.', 'err'); loadWebhooks(); });
+      return;
+    }
+    if ((b = t.closest('[data-wh-rotate]'))) {
+      if (!window.confirm('Make a new signing secret? Requests signed with the old one will fail until your platform uses the new one.')) return;
+      api('/my-store/webhooks/' + b.getAttribute('data-wh-rotate') + '/rotate', { method: 'POST' }).then(function (r) { if (!r.ok || !r.data.success) return toast(r.data.error || 'Could not rotate.', 'err'); showSecret(r.data.destination, 'New secret created.'); loadWebhooks(); });
+      return;
+    }
+    if ((b = t.closest('[data-wh-del]'))) {
+      if (!window.confirm('Delete this destination? Pending deliveries to it are cancelled.')) return;
+      api('/my-store/webhooks/' + b.getAttribute('data-wh-del'), { method: 'DELETE' }).then(function (r) { if (!r.ok || !r.data.success) return toast(r.data.error || 'Could not delete.', 'err'); $('whLog').classList.add('hidden'); loadWebhooks(); });
+      return;
+    }
+    if ((b = t.closest('[data-wh-replay]'))) {
+      api('/my-store/webhooks/deliveries/' + b.getAttribute('data-wh-replay') + '/replay', { method: 'POST' }).then(function (r) { toast(r.ok && r.data.queued ? 'Queued. It goes out within 5 minutes.' : 'Could not queue it.', r.ok && r.data.queued ? 'ok' : 'err'); });
+    }
   });
 
   // ------------------------------------------------------------ ideas feed (bell popover)
@@ -1503,7 +1809,7 @@
 
   // ------------------------------------------------------------ command palette (⌘K)
   var cmdItems = [], cmdSel = 0;
-  var PAGE_ICON = { home: ['phone', 'tg'], campaigns: ['megaphone', 'tm'], creator: ['megaphone', 'tm'], automations: ['alarm', 'tg'], popups: ['ticket', 'tm'], subscribers: ['phone', 'tg'], segments: ['bottle', 'tg'], contacts: ['bag', 'tp'], analytics: ['chart', 'tg'], plan: ['medal', 'tg'], settings: ['coins', 'ti'] };
+  var PAGE_ICON = { home: ['phone', 'tg'], campaigns: ['megaphone', 'tm'], creator: ['megaphone', 'tm'], automations: ['alarm', 'tg'], popups: ['ticket', 'tm'], integrations: ['plane', 'tg'], subscribers: ['phone', 'tg'], segments: ['bottle', 'tg'], contacts: ['bag', 'tp'], analytics: ['chart', 'tg'], plan: ['medal', 'tg'], settings: ['coins', 'ti'] };
   function cmdSource() {
     var out = [];
     VIEWS.forEach(function (v) { out.push({ grp: 'Go to', label: TITLE[v], hint: GROUP[v] || '', icon: PAGE_ICON[v], run: function () { showView(v); } }); });
