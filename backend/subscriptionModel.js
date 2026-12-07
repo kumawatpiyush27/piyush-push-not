@@ -6,6 +6,7 @@ let isInitialized = false;
 
 const getPool = () => {
     if (!pool) {
+        if (process.env.DB_BACKEND === 'mongo') { pool = require('./mongo').createPool(); return pool; }
         pool = new Pool({
             connectionString: process.env.DATABASE_URL,
             ssl: {

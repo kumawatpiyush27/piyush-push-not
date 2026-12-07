@@ -44,6 +44,12 @@ app.get('/favicon.ico', (req, res) => res.redirect(301, '/logo.png'));
 let pool;
 const getPool = () => {
     if (!pool) {
+        // DB_BACKEND=mongo switches every query to MongoDB (see mongo/index.js);
+        // anything else keeps the Postgres pool exactly as before.
+        if (process.env.DB_BACKEND === 'mongo') {
+            pool = require('./mongo').createPool();
+            return pool;
+        }
         if (!process.env.DATABASE_URL) {
             console.error("❌ DATABASE_URL is missing!");
             throw new Error("DATABASE_URL is missing");

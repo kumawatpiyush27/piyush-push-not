@@ -6,7 +6,9 @@
   "scripts": {
     "test": "node --test test/*.test.js",
     "start": "node server.js",
-    "gen_vapid_keys": "web-push generate-vapid-keys"
+    "gen_vapid_keys": "web-push generate-vapid-keys",
+    "test:mongo": "node --test --test-concurrency=1 test/mongo-*.test.js",
+    "mongo:coverage": "node scripts/mongo-coverage.js"
   },
   "keywords": [],
   "author": "",
