@@ -15,6 +15,9 @@ for (const [k, v] of [['SESSION_SECRET', 'smoke-session-secret-0123456789'], ['S
   if (!process.env[k] || process.env[k].length < 12) process.env[k] = v;
 }
 if (/mongodb\.net/.test(process.env.MONGODB_URI) && !process.argv.includes('--atlas')) { console.error('refusing an Atlas URI without --atlas'); process.exit(2); }
+// Against Atlas the contacts routes of the real store are skipped: they run a
+// 500-subscriber profile backfill (~2000 round trips), covered by the local run.
+const skipHeavy = process.argv.includes('--atlas');
 
 const crypto = require('crypto');
 const app = require('../server');
@@ -60,7 +63,7 @@ const hmac = (body) => crypto.createHmac('sha256', process.env.SHOPIFY_API_SECRE
 
   for (const path of ['/my-store/stats', '/my-store/campaigns', '/my-store/subscribers', '/my-store/segments', '/my-store/usage', '/my-store/plan', '/my-store/popup', '/my-store/entitlements',
     '/my-store/analytics?days=30&tz=Asia/Kolkata', '/my-store/carts?status=open', '/my-store/events?type=all', '/my-store/automations', '/my-store/webhooks', '/my-store/media', '/my-store/details',
-    '/my-store/tips?surface=home&n=3', '/my-store/rewards/pending', '/my-store/contacts?limit=5', '/my-store/contacts.csv']) {
+    '/my-store/tips?surface=home&n=3', '/my-store/rewards/pending', '/my-store/contacts?limit=5', '/my-store/contacts.csv'].filter((p) => !(skipHeavy && p.includes('/contacts')))) {
     r = await call('GET', path, { token });
     const body = r.json || {};
     ok(`GET ${path}`, r.status === 200 && (path.endsWith('.csv') ? r.text.startsWith('contact_id') : body.success !== false && !body.error), `${r.status} ${r.text.slice(0, 160)}`);
@@ -69,10 +72,12 @@ const hmac = (body) => crypto.createHmac('sha256', process.env.SHOPIFY_API_SECRE
   ok('stats numbers', r.json && r.json.subscribers > 0 && typeof r.json.campaigns === 'number' && r.json.usage && typeof r.json.usage.used === 'number', JSON.stringify(r.json).slice(0, 200));
   r = await call('GET', '/my-store/subscribers', { token });
   ok('subscribers list + breakdown', r.json && r.json.subscribers.length > 0 && r.json.breakdown.all_time === r.json.total && r.json.subscribers[0].browser, JSON.stringify(r.json && r.json.breakdown));
-  r = await call('GET', '/my-store/contacts?limit=5', { token });
-  const firstContact = r.json && r.json.contacts && r.json.contacts[0];
-  ok('contacts page', !!firstContact && r.json.counts && typeof r.json.counts.total === 'number');
-  if (firstContact) { r = await call('GET', `/my-store/contacts/${firstContact.id}`, { token }); ok('contact detail', r.status === 200 && r.json.contact && Array.isArray(r.json.devices) && Array.isArray(r.json.consents), r.text.slice(0, 160)); }
+  if (!skipHeavy) {
+    r = await call('GET', '/my-store/contacts?limit=5', { token });
+    const firstContact = r.json && r.json.contacts && r.json.contacts[0];
+    ok('contacts page', !!firstContact && r.json.counts && typeof r.json.counts.total === 'number');
+    if (firstContact) { r = await call('GET', `/my-store/contacts/${firstContact.id}`, { token }); ok('contact detail', r.status === 200 && r.json.contact && Array.isArray(r.json.devices) && Array.isArray(r.json.consents), r.text.slice(0, 160)); }
+  }
 
   // Writes on a synthetic store.
   await db.collection('stores').deleteMany({ store_id: T });
@@ -147,9 +152,15 @@ const hmac = (body) => crypto.createHmac('sha256', process.env.SHOPIFY_API_SECRE
   const camp = await db.collection('campaigns').findOne({ _id: campId });
   const clickUrl = automations.campaignClickUrl(campId, 'https://example.com/landing');
   r = await call('GET', clickUrl.replace(/^https?:\/\/[^/]+/, ''));
-  await new Promise((res) => setTimeout(res, 500)); // the route counts the click after redirecting
-  const after = await db.collection('campaigns').findOne({ _id: campId });
-  ok('campaign click → redirect + counted', r.status === 302 && after.clicks === (camp.clicks || 0) + 1 && (await db.collection('push_campaign_clicks').countDocuments({ campaign_id: campId })) === 1, `${r.status} clicks=${after.clicks}`);
+  // The route counts the click after redirecting (fire-and-forget): poll up to 5 s.
+  let after, clickRows = 0;
+  for (let i = 0; i < 25; i++) {
+    await new Promise((res) => setTimeout(res, 200));
+    after = await db.collection('campaigns').findOne({ _id: campId });
+    clickRows = await db.collection('push_campaign_clicks').countDocuments({ campaign_id: campId });
+    if (after && after.clicks === (camp.clicks || 0) + 1 && clickRows === 1) break;
+  }
+  ok('campaign click → redirect + counted', r.status === 302 && after.clicks === (camp.clicks || 0) + 1 && clickRows === 1, `${r.status} clicks=${after.clicks} rows=${clickRows}`);
   const media = await db.collection('push_media').findOne({});
   if (media) { r = await call('GET', `/m/${media.id}.${media.mime.split('/')[1].replace('jpeg', 'jpg')}`); ok('media served', r.status === 200 && r.headers.get('content-type') === media.mime && r.text.length > 100, `${r.status}`); }
 

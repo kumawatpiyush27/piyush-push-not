@@ -131,10 +131,18 @@ async function buildDoc(ctx, table, values) {
 }
 
 // INSERT one row; returns the pg-looking row. Duplicate keys throw like pg does.
+// A duplicate on `_id`/`id` of a serial table means the id counter is behind
+// the data (fresh copy over the collection); not a conflict on a business key.
+const isStaleId = (e, table) => e && e.code === 11000 && !!(SCHEMA[table] && SCHEMA[table].columns.id && SCHEMA[table].columns.id.default && SCHEMA[table].columns.id.default.serial)
+  && !!(e.keyPattern && (e.keyPattern._id || e.keyPattern.id));
+
 async function insert(ctx, table, values) {
-  const doc = await buildDoc(ctx, table, values);
-  await ctx.db.collection(table).insertOne(doc);
-  return row(doc);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const doc = await buildDoc(ctx, table, values);
+    try { await ctx.db.collection(table).insertOne(doc); return row(doc); }
+    catch (e) { if (attempt === 0 && isStaleId(e, table) && ctx.reseed) { await ctx.reseed(table); continue; } throw e; }
+  }
+  throw new Error(`mongo: insert into ${table} failed`);
 }
 
 // INSERT … ON CONFLICT DO NOTHING on the unique key `filter`. Returns the row or null.
@@ -144,6 +152,7 @@ async function insertIgnore(ctx, table, values, filter) {
     const r = await ctx.db.collection(table).updateOne(filter || { _id: doc._id }, { $setOnInsert: doc }, { upsert: true });
     return r.upsertedCount ? row(doc) : null;
   } catch (e) {
+    if (isStaleId(e, table) && ctx.reseed && filter) { await ctx.reseed(table); return insertIgnore(ctx, table, values, filter); }
     if (e && e.code === 11000) return null;
     throw e;
   }

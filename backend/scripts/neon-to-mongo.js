@@ -73,10 +73,12 @@ function normalize(v) {
 }
 
 async function main() {
-  const pg = new Pool({ connectionString: need('DATABASE_URL'), ssl: { rejectUnauthorized: false }, max: 2 });
+  // Timeouts so a dead socket (laptop sleep, network change) fails the run
+  // instead of hanging forever; the copy is idempotent, just run it again.
+  const pg = new Pool({ connectionString: need('DATABASE_URL'), ssl: { rejectUnauthorized: false }, max: 2, statement_timeout: 300000, query_timeout: 300000, connectionTimeoutMillis: 20000, keepAlive: true });
   const uri = need('MONGODB_URI');
   const dbName = process.env.MONGODB_DB || dbNameFrom(uri) || 'retner_push';
-  const mongo = new MongoClient(uri);
+  const mongo = new MongoClient(uri, { serverSelectionTimeoutMS: 20000, socketTimeoutMS: 300000, connectTimeoutMS: 20000 });
   await mongo.connect();
   const db = mongo.db(dbName);
   console.log(`Mongo database: ${dbName}`);
@@ -131,6 +133,14 @@ async function main() {
         const spec = Object.fromEntries(ix.cols.map((c) => [c, 1]));
         try { await coll.createIndex(spec, { unique: !!ix.uniq, name: ix.name.slice(0, 120) }); }
         catch (e) { console.log(`  (index ${ix.name} skipped: ${e.message.split('\n')[0]})`); }
+      }
+
+      // Serial ids: the app allocates new ids from `_counters` (backend/mongo);
+      // move the counter past the highest id just copied so new rows never collide.
+      if (pk.length === 1 && pk[0] === 'id') {
+        const top = await coll.find({}, { projection: { id: 1 } }).sort({ id: -1 }).limit(1).toArray();
+        const max = top[0] && typeof top[0].id === 'number' ? top[0].id : 0;
+        await db.collection('_counters').updateOne({ _id: t }, { $max: { seq: max } }, { upsert: true });
       }
     }
 

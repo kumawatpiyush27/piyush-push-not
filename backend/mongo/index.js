@@ -36,30 +36,38 @@ async function getDb() {
 }
 
 // ------------------------------------------------------------ serial ids
-// `_counters`: { _id: <table>, seq }. Seeded from max(id) on first use and
-// re-seeded whenever an id would collide (e.g. after a fresh data copy).
+// `_counters`: { _id: <table>, seq }. Seeded from max(id) on first use. Each
+// process reserves a block of ids with one round trip and hands them out from
+// memory (ids can have gaps, like a Postgres sequence). A stale counter (data
+// re-copied over the collection) shows up as a duplicate `_id` on insert;
+// lib.insert then calls reseedCounter() and retries with a fresh id.
+const ID_BLOCK = 10;
+const blocks = new Map(); // table -> { next, end }
 async function maxId(db, table) {
   const top = await db.collection(table).find({}, { projection: { id: 1 } }).sort({ id: -1 }).limit(1).toArray();
   return top[0] && typeof top[0].id === 'number' ? top[0].id : 0;
 }
 async function nextId(db, table) {
+  const b = blocks.get(table);
+  if (b && b.next < b.end) return b.next++;
   const counters = db.collection('_counters');
   for (let attempt = 0; attempt < 3; attempt++) {
-    let doc = await counters.findOne({ _id: table });
-    if (!doc) {
-      const seed = await maxId(db, table);
-      try { await counters.insertOne({ _id: table, seq: seed }); } catch (e) { if (!e || e.code !== 11000) throw e; }
+    const doc = await counters.findOneAndUpdate({ _id: table }, { $inc: { seq: ID_BLOCK } }, { returnDocument: 'after' });
+    const seq = doc && doc.seq !== undefined ? doc.seq : (doc && doc.value ? doc.value.seq : undefined);
+    if (typeof seq === 'number') {
+      blocks.set(table, { next: seq - ID_BLOCK + 2, end: seq + 1 });
+      return seq - ID_BLOCK + 1;
     }
-    doc = await counters.findOneAndUpdate({ _id: table }, { $inc: { seq: 1 } }, { returnDocument: 'after' });
-    const id = doc && doc.seq !== undefined ? doc.seq : (doc && doc.value ? doc.value.seq : undefined);
-    if (typeof id !== 'number') throw new Error(`mongo: counter for ${table} unavailable`);
-    const taken = await db.collection(table).findOne({ id }, { projection: { _id: 1 } });
-    if (!taken) return id;
-    // Stale counter (data was re-copied): jump past the highest id in use.
-    const m = await maxId(db, table);
-    await counters.updateOne({ _id: table }, { $max: { seq: m } });
+    const seed = await maxId(db, table);
+    try { await counters.insertOne({ _id: table, seq: seed }); } catch (e) { if (!e || e.code !== 11000) throw e; }
   }
   throw new Error(`mongo: could not allocate an id for ${table}`);
+}
+// Drops the cached block and moves the shared counter past the highest id in use.
+async function reseedCounter(db, table) {
+  blocks.delete(table);
+  const m = await maxId(db, table);
+  await db.collection('_counters').updateOne({ _id: table }, { $max: { seq: m } }, { upsert: true });
 }
 
 // ------------------------------------------------------------ indexes
@@ -96,18 +104,18 @@ const INDEXES = {
 let indexesPromise = null;
 function ensureIndexes(db) {
   if (!indexesPromise) {
-    indexesPromise = (async () => {
-      for (const [coll, list] of Object.entries(INDEXES)) {
-        for (const [keys, opts] of list) {
-          try { await db.collection(coll).createIndex(keys, opts || {}); }
-          catch (e) {
-            // 85/86: an equivalent index already exists under another name (the copy script keeps Postgres names).
-            if (e && (e.code === 85 || e.code === 86)) continue;
-            console.error(`mongo: index ${coll} ${JSON.stringify(keys)}: ${e.message}`);
-          }
-        }
+    // One createIndexes command per collection, all collections in parallel:
+    // a cold start costs about one round trip instead of ~60.
+    indexesPromise = Promise.all(Object.entries(INDEXES).map(async ([coll, list]) => {
+      const specs = list.map(([keys, opts]) => ({ key: keys, ...(opts || {}) }));
+      try { await db.collection(coll).createIndexes(specs); return; }
+      catch (e) { if (!e || (e.code !== 85 && e.code !== 86)) console.error(`mongo: indexes ${coll}: ${e.message}`); }
+      // 85/86: an equivalent index exists under another name (the copy script keeps Postgres names); retry one by one.
+      for (const [keys, opts] of list) {
+        try { await db.collection(coll).createIndex(keys, opts || {}); }
+        catch (e) { if (!e || (e.code !== 85 && e.code !== 86)) console.error(`mongo: index ${coll} ${JSON.stringify(keys)}: ${e.message}`); }
       }
-    })().catch((e) => { indexesPromise = null; throw e; });
+    })).then(() => undefined).catch((e) => { indexesPromise = null; throw e; });
   }
   return indexesPromise;
 }
@@ -150,9 +158,10 @@ class MongoPool {
     }
     const db = await getDb();
     await ensureIndexes(db);
-    const ctx = { db, now: new Date(), nextId: (table) => nextId(db, table), params: p, sql, lib };
-    if (this.log) console.log('[mongo]', found.h.file, sql.slice(0, 100));
+    const ctx = { db, now: new Date(), nextId: (table) => nextId(db, table), reseed: (table) => reseedCounter(db, table), params: p, sql, lib };
+    const t0 = this.log ? Date.now() : 0;
     const out = await found.h.fn(p, ctx, found.m);
+    if (this.log) console.log('[mongo]', `${Date.now() - t0}ms`, found.h.file, sql.slice(0, 100));
     if (!out || !Array.isArray(out.rows)) throw new Error(`mongo: handler returned no rows for: ${sql.slice(0, 120)}`);
     return out;
   }
@@ -165,4 +174,4 @@ class MongoPool {
 function createPool() { return new MongoPool(); }
 const isMongo = () => process.env.DB_BACKEND === 'mongo';
 
-module.exports = { createPool, isMongo, getDb, getClient, nextId, ensureIndexes, findHandler, loadHandlers, MongoPool, INDEXES };
+module.exports = { createPool, isMongo, getDb, getClient, nextId, reseedCounter, ensureIndexes, findHandler, loadHandlers, MongoPool, INDEXES };
