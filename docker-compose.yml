@@ -1,0 +1,27 @@
+# Retner SmartPush on one machine (EC2): the Express backend + the 5-minute
+# automation timer. HTTPS is handled by the nginx already running on the host,
+# which proxies to 127.0.0.1:9000.
+#
+#   cp .env.example .env   # fill it in
+#   docker compose up -d --build
+#
+# The database stays external (MongoDB Atlas or Neon), set in .env.
+
+services:
+  app:
+    build: .
+    image: retner-push-backend
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      PORT: "9000"
+    # Only reachable from the machine itself; the outside world goes through nginx.
+    ports:
+      - "127.0.0.1:9000:9000"
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"

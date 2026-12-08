@@ -1,0 +1,20 @@
+# Allow-list: the image needs only the root package files and backend/.
+*
+!package.json
+!package-lock.json
+!backend
+
+# Never bake secrets or local junk into the image.
+backend/.env*
+!backend/.env.example
+backend/*.txt
+backend/*.bak
+backend/.vercel
+backend/node_modules
+
+# Not used at runtime.
+backend/test
+backend/package.json
+backend/package-lock.json
+backend/server-temp.js
+backend/mongo/README.md
