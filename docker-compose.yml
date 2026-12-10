@@ -14,10 +14,10 @@ services:
     env_file: .env
     environment:
       NODE_ENV: production
-      PORT: "9000"
+      PORT: "9001"
     # Only reachable from the machine itself; the outside world goes through nginx.
     ports:
-      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
     stop_grace_period: 30s
     logging:
       driver: json-file
