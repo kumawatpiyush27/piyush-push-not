@@ -1,0 +1,142 @@
+# Backend CI/CD: test -> build image -> push to AWS ECR -> deploy to EC2.
+#
+#   Pull request            : test + build the image (nothing pushed)
+#   Push to a deploy branch : test + build + push to ECR + deploy to EC2
+#   Run workflow (manual)   : redeploys a deploy branch; elsewhere only tests + builds
+#
+# Setup (AWS role, ECR, EC2, secrets and variables): see deploy/CI-CD.md.
+name: CI/CD
+
+on:
+  push:
+    branches: [main, feat/ci-cd-test]   # TEMP: remove feat/ci-cd-test once tested
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-cd-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  ECR_REPOSITORY: retner-push-backend
+  SERVICE: backend          # service name in the server's docker-compose.yml
+  TAG_VAR: BACKEND_TAG      # variable in the server's .env that holds the image tag
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      # The mongo-* suites read a restored copy of the production data, so they
+      # only run on a developer machine, not here.
+      - name: Unit tests
+        working-directory: backend
+        run: |
+          shopt -s extglob
+          node --test test/!(mongo-*).test.js
+
+  image:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write   # GitHub OIDC -> AWS role, no stored AWS keys
+    outputs:
+      deploy: ${{ steps.mode.outputs.deploy }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: mode
+        name: Decide whether to push and deploy
+        # Only these branches ever reach the server, also when run by hand.
+        run: |
+          case "${{ github.event_name }}:${{ github.ref }}" in
+            push:refs/heads/main|workflow_dispatch:refs/heads/main) deploy=true ;;
+            push:refs/heads/feat/ci-cd-test|workflow_dispatch:refs/heads/feat/ci-cd-test) deploy=true ;;   # TEMP
+            *) deploy=false ;;
+          esac
+          echo "deploy=$deploy" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - if: steps.mode.outputs.deploy == 'true'
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - if: steps.mode.outputs.deploy == 'true'
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - id: tags
+        name: Image tags
+        run: |
+          if [ "${{ steps.mode.outputs.deploy }}" = "true" ]; then
+            IMAGE="${{ steps.ecr.outputs.registry }}/$ECR_REPOSITORY"
+            TAGS="$IMAGE:${{ github.sha }}"
+            [ "${{ github.ref }}" = "refs/heads/main" ] && TAGS="$TAGS,$IMAGE:latest"
+          else
+            TAGS="local/$ECR_REPOSITORY:ci"
+          fi
+          echo "tags=$TAGS" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: ${{ steps.mode.outputs.deploy == 'true' }}
+          tags: ${{ steps.tags.outputs.tags }}
+          provenance: false
+          cache-from: type=gha,scope=${{ env.ECR_REPOSITORY }}
+          cache-to: type=gha,mode=max,scope=${{ env.ECR_REPOSITORY }}
+
+  deploy:
+    needs: image
+    if: needs.image.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    environment: production     # add required reviewers here in GitHub to gate deploys
+    concurrency:
+      group: deploy-${{ github.repository }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: SSH key
+        env:
+          SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.EC2_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      - name: Deploy to EC2
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ vars.EC2_USER }}
+          DEPLOY_DIR: ${{ vars.DEPLOY_DIR }}
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          SSH="ssh -i $HOME/.ssh/deploy_key -o StrictHostKeyChecking=yes $EC2_USER@$EC2_HOST"
+          # Short-lived (12 h) ECR pull login for the server; the password goes over stdin only.
+          aws ecr get-login-password | $SSH "docker login --username AWS --password-stdin $REGISTRY"
+          $SSH "bash -s -- '$DEPLOY_DIR' '$SERVICE' '$TAG_VAR' '${{ github.sha }}' '$REGISTRY'" < .github/scripts/remote-deploy.sh
