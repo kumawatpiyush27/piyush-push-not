@@ -11,7 +11,7 @@ env:
   AWS_REGION: ap-south-1
   ECR_REGISTRY: 194722446250.dkr.ecr.ap-south-1.amazonaws.com
   ECR_REPOSITORY: push/backend
-  APP_DIR: /home/ubuntu/apps/push-notification/piyush-push-not
+  APP_DIR: /home/ubuntu/apps/testmark/piyush-push-not
 
 jobs:
   build:
