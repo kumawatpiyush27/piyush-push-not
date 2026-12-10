@@ -1,0 +1,87 @@
+name: Build and Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency: deploy-push-backend
+
+env:
+  AWS_REGION: ap-south-1
+  ECR_REGISTRY: 194722446250.dkr.ecr.ap-south-1.amazonaws.com
+  ECR_REPOSITORY: push/backend
+  APP_DIR: /home/ubuntu/apps/push-notification/piyush-push-not
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: aws-actions/amazon-ecr-login@v2
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Copy compose file
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          username: ubuntu
+          key: ${{ secrets.SERVER_SSH_KEY }}
+          source: docker-compose.yml
+          target: ${{ env.APP_DIR }}
+
+      - name: Deploy
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          username: ubuntu
+          key: ${{ secrets.SERVER_SSH_KEY }}
+          script: |
+            set -e
+            cd ${{ env.APP_DIR }}
+            set_env() { grep -q "^$1=" .env && sed -i "s|^$1=.*|$1=$2|" .env || echo "$1=$2" >> .env; }
+            set_env ECR_REGISTRY ${{ env.ECR_REGISTRY }}
+            set_env IMAGE_TAG ${{ github.sha }}
+            aws ecr get-login-password --region ${{ env.AWS_REGION }} | sudo docker login --username AWS --password-stdin ${{ env.ECR_REGISTRY }}
+            sudo docker compose pull app
+            sudo docker compose up -d --no-build app
+            sudo docker image prune -af --filter "until=72h"
+            curl -fsS --retry 10 --retry-delay 3 --retry-all-errors http://127.0.0.1:9000/healthz
+
+  notify:
+    needs: [build, deploy]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send Slack message
+        env:
+          WEBHOOK: ${{ secrets.SLACK_WEBHOOK_URL }}
+          RESULT: ${{ needs.deploy.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+        run: |
+          SHORT_SHA=${GITHUB_SHA::7}
+          MSG=$(echo "$COMMIT_MSG" | head -n1 | sed 's/"/\\"/g')
+          if [ "$RESULT" = "success" ]; then
+            TEXT="✅ Deployed to Push Notification: $MSG ($SHORT_SHA) by $GITHUB_ACTOR"
+          else
+            TEXT="❌ Push Notification deployment failed: $MSG ($SHORT_SHA). Logs: $RUN_URL"
+          fi
+          curl -s -X POST -H 'Content-type: application/json' --data "{\"text\":\"$TEXT\"}" "$WEBHOOK"

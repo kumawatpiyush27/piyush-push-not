@@ -9,8 +9,7 @@
 
 services:
   app:
-    build: .
-    image: retner-push-backend
+    image: ${ECR_REGISTRY}/retner/push-backend:${IMAGE_TAG:-latest}
     restart: unless-stopped
     env_file: .env
     environment:
