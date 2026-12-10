@@ -2,7 +2,7 @@ name: Build and Deploy
 
 on:
   push:
-    branches: [main]
+    branches: [feat/ci-cd-test]
   workflow_dispatch:
 
 concurrency: deploy-push-backend
