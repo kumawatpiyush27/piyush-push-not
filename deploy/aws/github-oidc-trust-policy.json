@@ -1,0 +1,27 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Principal": {
+        "Federated": "arn:aws:iam::<ACCOUNT_ID>:oidc-provider/token.actions.githubusercontent.com"
+      },
+      "Action": "sts:AssumeRoleWithWebIdentity",
+      "Condition": {
+        "StringEquals": {
+          "token.actions.githubusercontent.com:aud": "sts.amazonaws.com"
+        },
+        "StringLike": {
+          "token.actions.githubusercontent.com:sub": [
+            "repo:kumawatpiyush27/piyush-push-not:ref:refs/heads/main",
+            "repo:kumawatpiyush27/piyush-push-not:ref:refs/heads/feat/ci-cd-test",
+            "repo:kumawatpiyush27/piyush-push-not:environment:production",
+            "repo:kumawatpiyush27/Retner-Smart-Push:ref:refs/heads/main",
+            "repo:kumawatpiyush27/Retner-Smart-Push:ref:refs/heads/feat/ci-cd-test",
+            "repo:kumawatpiyush27/Retner-Smart-Push:environment:production"
+          ]
+        }
+      }
+    }
+  ]
+}

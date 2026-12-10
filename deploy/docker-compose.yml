@@ -33,7 +33,7 @@ name: retner-push
 services:
   backend:
     build: ./piyush-push-not
-    image: ${ECR_REGISTRY:-local}/retner/push-backend:${BACKEND_TAG:-latest}
+    image: ${ECR_REGISTRY:-local}/retner-push-backend:${BACKEND_TAG:-latest}
     restart: unless-stopped
     env_file: ./piyush-push-not/.env
     environment:
@@ -54,7 +54,7 @@ services:
       context: ./Retner-Smart-Push
       args:
         DB_BACKEND: mongo
-    image: ${ECR_REGISTRY:-local}/retner/smart-push:${SHOPIFY_APP_TAG:-latest}
+    image: ${ECR_REGISTRY:-local}/retner-smart-push:${SHOPIFY_APP_TAG:-latest}
     restart: unless-stopped
     env_file: ./Retner-Smart-Push/.env
     environment:

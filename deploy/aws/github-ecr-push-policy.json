@@ -20,8 +20,8 @@
         "ecr:PutImage"
       ],
       "Resource": [
-        "arn:aws:ecr:ap-south-1:194722446250:repository/retner/push-backend",
-        "arn:aws:ecr:ap-south-1:194722446250:repository/retner/smart-push"
+        "arn:aws:ecr:<REGION>:<ACCOUNT_ID>:repository/retner-push-backend",
+        "arn:aws:ecr:<REGION>:<ACCOUNT_ID>:repository/retner-smart-push"
       ]
     }
   ]
