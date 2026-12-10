@@ -73,15 +73,23 @@ jobs:
       - name: Send Slack message
         env:
           WEBHOOK: ${{ secrets.SLACK_WEBHOOK_URL }}
-          RESULT: ${{ needs.deploy.result }}
+          APP_NAME: Push Notification backend   # Shopify app repo: Push Notification Shopify app
+          BUILD_RESULT: ${{ needs.build.result }}
+          DEPLOY_RESULT: ${{ needs.deploy.result }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           COMMIT_MSG: ${{ github.event.head_commit.message }}
         run: |
           SHORT_SHA=${GITHUB_SHA::7}
-          MSG=$(echo "$COMMIT_MSG" | head -n1 | sed 's/"/\\"/g')
-          if [ "$RESULT" = "success" ]; then
-            TEXT="✅ Deployed to Push Notification: $MSG ($SHORT_SHA) by $GITHUB_ACTOR"
+          MSG=$(printf '%s' "$COMMIT_MSG" | head -n1)
+          [ -z "$MSG" ] && MSG="manual run"
+
+          if [ "$DEPLOY_RESULT" = "success" ]; then
+            TEXT="✅ Deployed $APP_NAME: $MSG ($SHORT_SHA) by $GITHUB_ACTOR"
+          elif [ "$BUILD_RESULT" != "success" ]; then
+            TEXT="❌ $APP_NAME build $BUILD_RESULT: $MSG ($SHORT_SHA). Logs: $RUN_URL"
           else
-            TEXT="❌ Push Notification deployment failed: $MSG ($SHORT_SHA). Logs: $RUN_URL"
+            TEXT="❌ $APP_NAME deploy $DEPLOY_RESULT: $MSG ($SHORT_SHA). Logs: $RUN_URL"
           fi
-          curl -s -X POST -H 'Content-type: application/json' --data "{\"text\":\"$TEXT\"}" "$WEBHOOK"
+
+          jq -n --arg text "$TEXT" '{text: $text}' \
+            | curl -fsS -X POST -H 'Content-type: application/json' --data @- "$WEBHOOK"
