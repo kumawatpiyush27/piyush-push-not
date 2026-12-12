@@ -16,7 +16,7 @@ const PORT = Number(process.env.PORT) || 9000;
 const CRON_MINUTES = process.env.CRON_INTERVAL_MINUTES === undefined ? 5 : Number(process.env.CRON_INTERVAL_MINUTES);
 
 // /healthz answers without touching the database, so the container healthcheck
-// says "the process is up", not "Atlas/Neon is reachable".
+// says "the process is up", not "Atlas is reachable".
 const server = http.createServer((req, res) => {
     if (req.url === '/healthz') {
         res.writeHead(200, { 'Content-Type': 'text/plain' });

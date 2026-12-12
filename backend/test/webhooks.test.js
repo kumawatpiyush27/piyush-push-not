@@ -34,10 +34,11 @@ test('stripPii removes contact details only', () => {
     assert.equal(p.data.customer.phone, '+919800000000', 'original untouched');
 });
 
-function deliveryDb({ attempts = 0, sendPii = true, destStatus = 'active' } = {}) {
+function deliveryDb({ attempts = 0, sendPii = true, destStatus = 'active', type = 'lead.captured', contact = { id: 1, phone: '+919811111111', whatsapp_consent: true, unsubscribed: {} } } = {}) {
     const state = { delivery: null, destFailures: 0, destStatus };
-    const payload = { id: 'evt_1', type: 'lead.captured', data: { customer: { profile_id: 1, phone: '+919811111111' } } };
+    const payload = { id: 'evt_1', type, data: { customer: { profile_id: 1, phone: '+919811111111' } } };
     const db = new FakeDb()
+        .on(/^SELECT \* FROM push_profiles WHERE id/, () => (contact ? [contact] : []))
         .on(/^UPDATE webhook_deliveries SET next_attempt_at = \$1::timestamptz \+ INTERVAL '10 minutes'/, () => [{ id: 11, event_id: 'evt_1', destination_id: 3, store_id: 'glowbar', attempts }])
         .on(/^SELECT \* FROM webhook_destinations WHERE id/, () => [{ id: 3, url: 'https://hooks.example.com/r', secret: 'whsec_x', send_pii: sendPii, status: state.destStatus }])
         .on(/^SELECT payload FROM webhook_events/, () => [{ payload }])
@@ -107,4 +108,25 @@ test('emit writes one outbox event and a delivery per subscribed destination', a
     assert.equal(r.deliveries, 2);
     assert.deepEqual(writes, { events: 1, deliveries: 2 });
     await assert.rejects(() => webhooks.emit(db, 'glowbar', 'made.up', {}));
+});
+
+test('a contact who withdrew after the event was queued: phone removed, intent event not sent', async () => {
+    const withdrawn = { id: 1, phone: '+919811111111', whatsapp_consent: false, sms_consent: false, unsubscribed: { whatsapp: '2026-12-12' } };
+    let seen = null;
+    const fetch = async (url, init) => { seen = init; return { status: 200 }; };
+    const lead = deliveryDb({ contact: withdrawn });
+    await webhooks.deliverDue(lead.db, { fetch });
+    assert.doesNotMatch(seen.body, /\+919811111111/, 'the phone is taken out');
+    seen = null;
+    const cart = deliveryDb({ type: 'checkout.abandoned', contact: withdrawn });
+    await webhooks.deliverDue(cart.db, { fetch });
+    assert.equal(seen, null, 'no recovery message for a withdrawn contact');
+    assert.equal(cart.state.delivery.status, 'cancelled');
+});
+
+test('private and reserved addresses are refused, also behind IPv6 forms', () => {
+    for (const ip of ['10.0.0.1', '127.0.0.1', '169.254.169.254', '100.64.0.1', '0.0.0.0', '224.0.0.1', '::1', 'fd00::1', 'fe80::1', '::ffff:10.0.0.1']) assert.equal(webhooks.privateIp(ip), true, ip);
+    for (const ip of ['8.8.8.8', '2606:4700::1111']) assert.equal(webhooks.privateIp(ip), false, ip);
+    assert.equal(webhooks.validUrl('https://[::1]/x'), null);
+    assert.equal(webhooks.validUrl('https://[::ffff:a00:1]/x'), null);
 });

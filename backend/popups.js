@@ -166,6 +166,14 @@ function consentOf(i, b) {
         return { consent_template: template, consent_text: CONSENT_TEMPLATES[template].text, consent_channels: CONSENT_TEMPLATES[template].channels.slice(), consent_needs_review: false };
     }
     const text = str(i, 'consent_text', b, 120);
+    // The merchant ticks the channels their own wording covers.
+    const pick = (list) => [...new Set((Array.isArray(list) ? list : []).filter((c) => ['whatsapp', 'sms', 'email'].includes(c)))];
+    if (i.consent_channels_confirmed === true && pick(i.consent_channels).length) {
+        return { consent_template: 'custom', consent_text: text, consent_channels: pick(i.consent_channels), consent_needs_review: false };
+    }
+    if (b.consent_template === 'custom' && b.consent_needs_review === false && pick(b.consent_channels).length && text === b.consent_text) {
+        return { consent_template: 'custom', consent_text: text, consent_channels: pick(b.consent_channels), consent_needs_review: false };
+    }
     return { consent_template: 'custom', consent_text: text, consent_channels: ['whatsapp', 'sms'], consent_needs_review: true };
 }
 

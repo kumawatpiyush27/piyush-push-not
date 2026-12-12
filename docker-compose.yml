@@ -5,7 +5,7 @@
 #   cp .env.example .env   # fill it in
 #   docker compose up -d --build
 #
-# The database stays external (MongoDB Atlas or Neon), set in .env.
+# The database stays external (MongoDB Atlas), set in .env.
 
 services:
   app:

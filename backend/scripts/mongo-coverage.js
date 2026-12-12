@@ -12,7 +12,7 @@ const { findHandler } = require('../mongo');
 const { norm } = require('../mongo/lib');
 
 const ROOT = path.join(__dirname, '..');
-const DEFAULT_FILES = ['server.js', 'automations.js', 'profiles.js', 'webhooks.js', 'tips.js', 'rewards.js', 'analytics.js', 'intent.js', 'entitlements.js', 'subscriptionModel.js', 'media.js', 'popups.js', 'usage.js'];
+const DEFAULT_FILES = ['server.js', 'automations.js', 'profiles.js', 'webhooks.js', 'tips.js', 'rewards.js', 'analytics.js', 'intent.js', 'entitlements.js', 'subscriptionModel.js', 'media.js', 'popups.js', 'usage.js', 'visitors.js', 'checkouts.js'];
 
 // Sample expansions for template pieces that are built at run time.
 const BROWSER_SQL_SERVER = `CASE WHEN endpoint ILIKE '%fcm.googleapis%' OR endpoint ILIKE '%android.googleapis%' THEN 'Chrome' WHEN endpoint ILIKE '%mozilla%' THEN 'Firefox' WHEN endpoint ILIKE '%apple%' THEN 'Safari' WHEN endpoint ILIKE '%windows.com%' THEN 'Edge' ELSE 'Other' END`;
@@ -41,6 +41,7 @@ const SAMPLES = {
   'params.length': ['3'],
   'params.length - 1': ['2'],
   "eventQueries(types).join(' UNION ALL ')": ['__EVENTS__'],
+  t: require('../profiles').SHOP_REDACT_TABLES,
 };
 
 function extract(src) {

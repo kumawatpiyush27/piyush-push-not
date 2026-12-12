@@ -291,13 +291,15 @@
           </div>
           <div class="lock-inline hidden" id="contactsLock"><span class="ic"><span data-i="lock"></span></span><div><b>Phone numbers, emails and export are part of Growth ($29/month)</b><p>You can see that a contact has a phone or email; the values, CSV export and the WhatsApp filter unlock on Growth and above. Nothing is deleted meanwhile.</p><button class="btn ink sm" type="button" data-unlock="contacts">See plans</button></div></div>
           <div id="contactBand"></div>
+          <section class="card mt" id="identCard"></section>
           <div class="notice mt hidden" id="contactNotice" style="background:var(--g-mango)"></div>
+          <section class="card clip mt hidden" id="privacyReq" aria-live="polite"></section>
           <section class="card clip mt">
             <div class="hd">
-              <div class="seg" id="contactTabs"><button data-f="all" class="active">All</button><button data-f="contact">Phone or email</button><button data-f="phone">Phone</button><button data-f="email">Email</button><button data-f="whatsapp">WhatsApp opt-in</button><button data-f="buyers">Buyers</button></div>
-              <div class="r"><label class="inp" style="width:280px"><span data-i="search"></span><input id="contactSearch" placeholder="Name, phone, email or ID" aria-label="Search contacts"></label></div>
+              <div class="seg" id="contactTabs" role="group" aria-label="Filter contacts"><button type="button" data-f="all" class="active">All known</button><button type="button" data-f="contact">Phone or email</button><button type="button" data-f="phone">Phone</button><button type="button" data-f="email">Email</button><button type="button" data-f="whatsapp">WhatsApp opt-in</button><button type="button" data-f="buyers">Buyers</button><button type="button" data-f="anonymous">Anonymous</button></div>
+              <div class="r"><label class="inp c-search"><span data-i="search"></span><input id="contactSearch" type="search" placeholder="Name, phone, email or ID" aria-label="Search contacts"></label><small class="muted hidden" id="contactsAnonHint">Search and export cover known contacts only.</small></div>
             </div>
-            <table class="tbl"><thead><tr><th>Contact</th><th>Phone</th><th>Email</th><th>Consent</th><th class="r">Orders</th><th>Last seen</th></tr></thead><tbody id="contactsBody"></tbody></table>
+            <table class="tbl"><thead id="contactsHead"><tr><th>Contact</th><th>Phone</th><th>Email</th><th>Consent</th><th class="r">Orders</th><th>Last seen</th></tr></thead><tbody id="contactsBody"></tbody></table>
             <div class="pager"><span id="contactsNote"></span><div><button class="btn sm o" id="contactsPrev">Previous</button><button class="btn sm o" id="contactsNext">Next</button></div></div>
           </section>
           <section class="card clip mt hidden" id="contactDetail"></section>
@@ -327,6 +329,7 @@
             <div><h1>Integrations &amp; webhooks</h1><p>Send new leads, consent changes and shopping intent to your WhatsApp, SMS or email platform, so it can start journeys the moment they happen.</p></div>
             <div class="r"><button class="btn k" type="button" id="whAddBtn">Add destination</button></div>
           </div>
+          <section class="card clip" id="ckCard" style="margin-bottom:18px"></section>
           <div class="note hidden" id="whSecret" style="margin-bottom:18px"></div>
           <section class="card clip hidden" id="whForm"></section>
           <section class="card clip mt" id="whList"><div style="padding:24px" class="muted">Loading…</div></section>

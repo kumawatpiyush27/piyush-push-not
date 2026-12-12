@@ -8,7 +8,9 @@ function leadDb() {
     const s = { consentRows: [], consentUpdate: null, events: [] };
     const db = new FakeDb()
         .on(/^SELECT id FROM push_profiles WHERE store_id = \$1 AND (phone|email|customer_id) = \$2/, () => [])
-        .on(/^INSERT INTO push_profiles/, () => [{ id: 77 }])
+        .on(/^INSERT INTO push_profiles/, (p) => { s.created = { id: 77, store_id: p[0], customer_id: p[1], email: p[2], phone: p[3] }; return [{ id: 77 }]; })
+        .on(/^SELECT \* FROM push_profiles WHERE id = \$1 AND store_id = \$2/, () => (s.created ? [s.created] : []))
+        .on(/^SELECT channel, status, event_ts FROM consent_events/, () => [])
         .on(/^INSERT INTO push_profile_events/, (p) => { s.events.push({ kind: p[2], data: JSON.parse(p[3]) }); })
         .on(/^UPDATE push_profiles SET push_consent = push_consent OR/, (p) => { s.consentUpdate = { push: p[1], sms: p[2], whatsapp: p[3], email: p[4] }; })
         .on(/^INSERT INTO consent_events/, (p) => { s.consentRows.push({ channel: p[3], status: p[4], source: p[5], text: p[6], notice: p[7], ts: p[13] }); })

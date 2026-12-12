@@ -8,7 +8,7 @@
 // rows. Numbers come back as numbers (pg gives strings for COUNT/SUM/bigint;
 // every caller already wraps them in Number()/parseInt()).
 const { Binary, Long } = require('mongodb');
-const SCHEMA = require('./schema');
+const SCHEMA = Object.assign({}, require('./schema-extra'), require('./schema'));
 
 const schemaOf = (table) => {
   const s = SCHEMA[table];

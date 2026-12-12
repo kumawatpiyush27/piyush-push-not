@@ -69,16 +69,19 @@ module.exports = [
   }],
 
   // ------------------------------------------------------------ merge
-  [`UPDATE push_profiles SET customer_id = NULL, email = NULL, phone = NULL, merged_into = $2, updated_at = NOW() WHERE id = $1`, async ([loser, winner], ctx) => {
-    const r = await ctx.db.collection('push_profiles').updateOne({ _id: num(loser) },
-      { $set: { customer_id: null, email: null, phone: null, merged_into: num(winner), updated_at: new Date() } });
+  ['UPDATE push_profiles SET merged_into = $2, updated_at = NOW() WHERE id = $1', async ([loser, winner], ctx) => {
+    const r = await ctx.db.collection('push_profiles').updateOne({ _id: num(loser) }, { $set: { merged_into: num(winner), updated_at: new Date() } });
+    return L.affected(r.matchedCount);
+  }],
+  ['UPDATE push_profiles SET customer_id = NULL, email = NULL, phone = NULL WHERE id = $1 AND merged_into IS NOT NULL', async ([loser], ctx) => {
+    const r = await ctx.db.collection('push_profiles').updateOne({ _id: num(loser), merged_into: { $ne: null } }, { $set: { customer_id: null, email: null, phone: null } });
     return L.affected(r.matchedCount);
   }],
 
   [`UPDATE push_profiles SET customer_id = $2, email = $3, phone = $4, first_name = $5, last_name = $6,
             push_consent = push_consent OR $7, sms_consent = sms_consent OR $8, whatsapp_consent = whatsapp_consent OR $9, email_consent = email_consent OR $10,
-            consent_source = $11::jsonb, unsubscribed = $12::jsonb, orders_count = GREATEST(orders_count, $13), total_spent = GREATEST(total_spent, $14),
-            last_order_at = GREATEST(COALESCE(last_order_at, '1970-01-01'), COALESCE($15, '1970-01-01')), first_seen_at = LEAST(first_seen_at, $16), last_seen_at = GREATEST(last_seen_at, $17),
+            consent_source = $11::jsonb, unsubscribed = $12::jsonb, orders_count = orders_count + $13, total_spent = total_spent + $14,
+            last_order_at = NULLIF(GREATEST(COALESCE(last_order_at, '1970-01-01'), COALESCE($15::timestamptz, '1970-01-01')), '1970-01-01'::timestamptz), first_seen_at = LEAST(first_seen_at, $16::timestamptz), last_seen_at = GREATEST(last_seen_at, $17::timestamptz),
             tags = ARRAY(SELECT DISTINCT unnest(tags || $18::text[])), updated_at = NOW()
          WHERE id = $1`,
     async ([winner, customerId, email, phone, firstName, lastName, push, sms, whatsapp, emailC, cs, un, ordersCount, totalSpent, lastOrderAt, firstSeenAt, lastSeenAt, tags], ctx) => {
@@ -88,9 +91,10 @@ module.exports = [
           customer_id: L.lit(str(customerId)), email: L.lit(str(email)), phone: L.lit(str(phone)), first_name: L.lit(str(firstName)), last_name: L.lit(str(lastName)),
           push_consent: orFlag('push_consent', push), sms_consent: orFlag('sms_consent', sms), whatsapp_consent: orFlag('whatsapp_consent', whatsapp), email_consent: orFlag('email_consent', emailC),
           consent_source: L.lit(L.toJson(cs) || {}), unsubscribed: L.lit(L.toJson(un) || {}),
-          orders_count: { $max: [{ $ifNull: ['$orders_count', 0] }, L.lit(num(ordersCount) || 0)] },
-          total_spent: { $max: [{ $ifNull: ['$total_spent', 0] }, L.lit(num(totalSpent) || 0)] },
-          last_order_at: { $max: [{ $ifNull: ['$last_order_at', EPOCH] }, L.lit(lastOrderAt ? L.toDate(lastOrderAt) : EPOCH)] },
+          orders_count: { $add: [{ $ifNull: ['$orders_count', 0] }, L.lit(num(ordersCount) || 0)] },
+          total_spent: { $add: [{ $ifNull: ['$total_spent', 0] }, L.lit(num(totalSpent) || 0)] },
+          last_order_at: { $let: { vars: { t: { $max: [{ $ifNull: ['$last_order_at', EPOCH] }, L.lit(lastOrderAt ? L.toDate(lastOrderAt) : EPOCH)] } },
+            in: { $cond: [{ $eq: ['$$t', EPOCH] }, null, '$$t'] } } },
           first_seen_at: { $min: [{ $ifNull: ['$first_seen_at', L.lit(L.toDate(firstSeenAt))] }, L.lit(L.toDate(firstSeenAt))] },
           last_seen_at: { $max: [{ $ifNull: ['$last_seen_at', L.lit(L.toDate(lastSeenAt))] }, L.lit(L.toDate(lastSeenAt))] },
           tags: { $setUnion: [{ $ifNull: ['$tags', []] }, L.lit((Array.isArray(tags) ? tags : []).map(String))] },
@@ -153,6 +157,17 @@ module.exports = [
     }],
 
   // ------------------------------------------------------------ consent proof
+  ['SELECT channel, status, event_ts FROM consent_events WHERE store_id = $1 AND subject_hash = $2 AND profile_id IS NULL ORDER BY event_ts DESC LIMIT 20', async ([storeId, hash], ctx) => {
+    const docs = await ctx.db.collection('consent_events').find({ store_id: storeId, subject_hash: String(hash), profile_id: null }, { projection: { channel: 1, status: 1, event_ts: 1 } })
+      .sort({ event_ts: -1 }).limit(20).toArray();
+    return L.result(docs.map((d) => ({ channel: d.channel, status: d.status, event_ts: d.event_ts })));
+  }],
+  ['UPDATE push_profiles SET unsubscribed = unsubscribed || $2::jsonb WHERE id = $1', async ([id, un], ctx) => {
+    const add = {};
+    for (const [k, v] of Object.entries(L.toJson(un) || {})) if (k && k.charAt(0) !== '$' && k.indexOf('.') === -1) add[k] = v;
+    const r = await ctx.db.collection('push_profiles').updateOne({ _id: num(id) }, [{ $set: { unsubscribed: { $mergeObjects: [{ $ifNull: ['$unsubscribed', {}] }, L.lit(add)] } } }]);
+    return L.affected(r.matchedCount);
+  }],
   [`INSERT INTO consent_events (store_id, profile_id, subject_hash, channel, purpose, status, source, text_shown, notice_version, popup_preset, game, page, ip_hash, ua_hash, event_ts)
              VALUES ($1, $2, $3, $4, 'marketing', $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
     async ([storeId, profileId, hash, channel, status, source, text, noticeVersion, preset, game, page, ipHash, uaHash, eventTs], ctx) => {
@@ -171,15 +186,17 @@ module.exports = [
     }],
 
   // ------------------------------------------------------------ orders
-  [`UPDATE push_profiles SET orders_count = orders_count + 1, total_spent = total_spent + $2, currency = COALESCE($3, currency), last_order_at = NOW(), updated_at = NOW() WHERE id = $1`,
-    async ([id, total, currency], ctx) => {
+  [`UPDATE push_profiles SET orders_count = orders_count + 1, total_spent = total_spent + $2, currency = COALESCE($3, currency),
+            last_order_at = GREATEST(COALESCE(last_order_at, $4), $4), updated_at = NOW() WHERE id = $1`,
+    async ([id, total, currency, placed], ctx) => {
       const now = new Date();
+      const at = L.toDate(placed) || now;
       const r = await ctx.db.collection('push_profiles').updateOne({ _id: num(id) }, [{
         $set: {
           orders_count: { $add: [{ $ifNull: ['$orders_count', 0] }, 1] },
           total_spent: { $add: [{ $ifNull: ['$total_spent', 0] }, L.lit(num(total) || 0)] },
           currency: { $ifNull: [L.lit(currency === undefined || currency === null ? null : String(currency)), '$currency'] },
-          last_order_at: L.lit(now), updated_at: L.lit(now),
+          last_order_at: { $max: [{ $ifNull: ['$last_order_at', L.lit(at)] }, L.lit(at)] }, updated_at: L.lit(now),
         },
       }]);
       return L.affected(r.matchedCount);
@@ -285,9 +302,49 @@ module.exports = [
     const r = await ctx.db.collection('lead_rewards').updateMany({ profile_id: num(pid) }, { $set: { profile_id: null } });
     return L.affected(r.matchedCount);
   }],
-  ['UPDATE subscriptions SET profile_id = NULL WHERE profile_id = $1', async ([pid], ctx) => {
-    const r = await ctx.db.collection('subscriptions').updateMany({ profile_id: num(pid) }, { $set: { profile_id: null } });
+  ['UPDATE subscriptions SET profile_id = NULL, customer_id = NULL WHERE profile_id = $1', async ([pid], ctx) => {
+    const r = await ctx.db.collection('subscriptions').updateMany({ profile_id: num(pid) }, { $set: { profile_id: null, customer_id: null } });
     return L.affected(r.matchedCount);
+  }],
+  ["SELECT id FROM webhook_events WHERE store_id = $1 AND payload->'data'->'customer'->>'profile_id' = $2", async ([storeId, pid], ctx) => {
+    const docs = await ctx.db.collection('webhook_events').find({ store_id: storeId, 'payload.data.customer.profile_id': { $in: [num(pid), String(pid)] } }, { projection: { _id: 1, id: 1 } }).toArray();
+    return L.result(docs.map((d) => ({ id: d.id !== undefined ? d.id : d._id })));
+  }],
+  ['DELETE FROM webhook_deliveries WHERE store_id = $1 AND event_id = ANY($2)', async ([storeId, ids], ctx) => {
+    const r = await ctx.db.collection('webhook_deliveries').deleteMany({ store_id: storeId, event_id: { $in: (ids || []).map(String) } });
+    return L.affected(r.deletedCount);
+  }],
+  ['DELETE FROM webhook_events WHERE store_id = $1 AND id = ANY($2)', async ([storeId, ids], ctx) => {
+    const list = (ids || []).map(String);
+    const r = await ctx.db.collection('webhook_events').deleteMany({ store_id: storeId, $or: [{ _id: { $in: list } }, { id: { $in: list } }] });
+    return L.affected(r.deletedCount);
+  }],
+  ['DELETE FROM webhook_intent_log WHERE store_id = $1 AND profile_id = $2', async ([storeId, pid], ctx) => {
+    const r = await ctx.db.collection('webhook_intent_log').deleteMany({ store_id: storeId, profile_id: num(pid) });
+    return L.affected(r.deletedCount);
+  }],
+  [/^DELETE FROM (push_carts|push_product_views) WHERE store_id = \$1 AND endpoint IN \(SELECT endpoint FROM subscriptions WHERE profile_id = \$2\)$/, async ([storeId, pid], ctx, m) => {
+    const eps = await ctx.db.collection('subscriptions').distinct('endpoint', { profile_id: num(pid) });
+    if (!eps.length) return L.affected(0);
+    const r = await ctx.db.collection(m[1]).deleteMany({ store_id: storeId, endpoint: { $in: eps } });
+    return L.affected(r.deletedCount);
+  }],
+  ['UPDATE push_orders SET profile_id = NULL, email = NULL, phone = NULL, customer_id = NULL WHERE profile_id = $1', async ([pid], ctx) => {
+    const r = await ctx.db.collection('push_orders').updateMany({ profile_id: num(pid) }, { $set: { profile_id: null, email: null, phone: null, customer_id: null } });
+    return L.affected(r.matchedCount);
+  }],
+  [/^DELETE FROM abandoned_checkouts WHERE store_id = \$1 AND (profile_id|phone) = \$2$/, async ([storeId, value], ctx, m) => {
+    const v = m[1] === 'profile_id' ? L.toNum(value) : String(value);
+    const r = await ctx.db.collection('abandoned_checkouts').deleteMany({ store_id: storeId, [m[1]]: v });
+    return L.affected(r.deletedCount);
+  }],
+  ['DELETE FROM abandoned_checkouts WHERE store_id = $1 AND LOWER(email) = $2', async ([storeId, mail], ctx) => {
+    const r = await ctx.db.collection('abandoned_checkouts').deleteMany({ store_id: storeId, email: new RegExp('^' + L.esc(String(mail)) + '$', 'i') });
+    return L.affected(r.deletedCount);
+  }],
+  [/^DELETE FROM (push_profile_events|push_profiles|consent_events|lead_rewards|subscriptions|subscription|push_carts|push_product_views|push_product_events|push_orders|abandoned_checkouts|push_automation_log|push_campaign_clicks|webhook_events|webhook_deliveries|webhook_intent_log|push_events|push_visitors|push_identity_log|push_merge_log|checkout_connectors|external_checkouts|checkout_webhook_log) WHERE store_id = \$1$/, async ([storeId], ctx, m) => {
+    const r = await ctx.db.collection(m[1]).deleteMany({ store_id: storeId });
+    return L.affected(r.deletedCount);
   }],
   ['DELETE FROM push_profile_events WHERE profile_id = $1', async ([pid], ctx) => {
     const r = await ctx.db.collection('push_profile_events').deleteMany({ profile_id: num(pid) });

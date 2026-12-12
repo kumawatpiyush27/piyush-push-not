@@ -2,7 +2,7 @@
 
 # Variable 1
 Name: DATABASE_URL
-Value: postgresql://neondb_owner:npg_Q2FL0BrtGfqY@ep-square-pine-a4iy909q-pooler.us-east-1.aws.neon.tech/neondb?sslmode=require
+Value: postgresql://USER:PASSWORD@HOST/DB (old Neon, not used)
 
 # Variable 2
 Name: PUBLIC_KEY

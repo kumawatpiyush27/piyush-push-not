@@ -1066,7 +1066,68 @@
       return U.chip(x[0], x[1] ? 'cv sm' : 'mute sm');
     }).join('') + '</span>';
   }
+  // How shoppers got identified: popup, checkout, login, order.
+  var METHOD_NAME = { popup_lead: 'Lead popup', whatsapp_optin: 'WhatsApp opt-in', checkout_contact: 'Checkout', customer_login: 'Login', order: 'Order', push_link: 'Push link', returning_browser: 'Same browser came back' };
+  // Provider and source ids shown to merchants as names.
+  var PROVIDER_NAME = { gokwik: 'GoKwik', shopflo: 'Shopflo', flexype: 'FlexyPe', fastrr: 'Shiprocket', breeze: 'Breeze', shopify: 'Shopify', custom: 'Custom checkout',
+    popup: 'Popup', popup_lead: 'Lead popup', order: 'Order', push: 'Push', checkout: 'Checkout', import: 'Import', customer_login: 'Login', whatsapp_optin: 'WhatsApp opt-in' };
+  function srcName(s) { return s ? (PROVIDER_NAME[s] || METHOD_NAME[s] || String(s).replace(/_/g, ' ')) : ''; }
+  function minutesText(m) { return m == null ? '—' : m < 1 ? 'under 1 min' : m < 60 ? Math.round(m) + ' min' : Math.round(m / 60) + ' h'; }
+  function loadIdentCard() {
+    var el = $('identCard'); if (!el) return;
+    api('/my-store/identification?days=30').then(function (r) {
+      if (!r.ok || !r.data.success) { el.classList.add('hidden'); return; }
+      var d = r.data; el.classList.remove('hidden');
+      setTabCount('anonymous', d.anonymous);
+      var methods = Object.keys(d.by_method || {}).sort(function (a, b) { return d.by_method[b] - d.by_method[a]; });
+      el.innerHTML = '<div class="hd"><div><h3>Identified visitors · last 30 days</h3><p>Shoppers we could name out of everyone who visited. Their browsing before that moment is kept on their contact.</p></div></div>' +
+        '<ul class="cd-list" style="padding:0 24px 18px">' +
+        '<li><span>Visitors</span><b>' + num(d.visitors) + (d.capped ? '+' : '') + '</b></li>' +
+        '<li><span>Identified</span><b>' + num(d.identified) + ' <span class="muted" style="font-weight:400">(' + num(d.identified_pct) + '% of visitors)</span></b></li>' +
+        '<li><span>Still anonymous</span><b>' + num(d.anonymous) + '</b></li>' +
+        '<li><span>Typical time to identify</span><b>' + minutesText(d.median_minutes_to_identify) + '</b></li>' +
+        (methods.length ? '<li><span>How</span><b>' + methods.map(function (m) { return esc(METHOD_NAME[m] || m) + ' ' + num(d.by_method[m]); }).join(' · ') + '</b></li>' : '') +
+        '</ul>';
+    });
+  }
+  function sourceLine(src) {
+    src = src || {};
+    return src.utm_source ? esc(src.utm_source) + (src.utm_campaign ? ' · ' + esc(src.utm_campaign) : '') : src.referrer ? esc(String(src.referrer).replace(/^https?:\/\//, '').split('/')[0]) : 'Direct';
+  }
+  function loadAnonymous() {
+    $('contactsBody').innerHTML = '<tr><td colspan="3">' + U.skelRows(4) + '</td></tr>';
+    api('/my-store/visitors?limit=' + cState.limit + '&offset=' + cState.offset).then(function (r) {
+      if (!r.ok || !r.data.success) { $('contactsBody').innerHTML = '<tr><td colspan="3">' + U.empty('', 'Could not load visitors', 'Refresh to try again.') + '</td></tr>'; return; }
+      var rows = r.data.visitors || [];
+      $('contactsBody').innerHTML = rows.length ? rows.map(function (v) {
+        var label = 'Visitor ' + String(v.vid).slice(0, 8);
+        return '<tr class="click" tabindex="0" role="button" aria-label="Open ' + esc(label) + '" data-visitor="' + esc(v.vid) + '"><td><b>' + esc(label) + '</b><br><small class="muted">' + esc(v.device || 'unknown device') + ' · ' + num(v.sessions) + ' visit' + (Number(v.sessions) === 1 ? '' : 's') + '</small></td>' +
+          '<td class="full"><small class="muted">Came from </small>' + sourceLine(v.first_source) + '</td><td class="muted">' + esc(ago(v.last_seen_at)) + '</td></tr>';
+      }).join('') : '<tr><td colspan="3">' + U.empty('phone', 'No anonymous visitors yet', 'Visitors appear here as soon as the storefront script sends their first page view.') + '</td></tr>';
+      $('contactsNote').textContent = rows.length ? (cState.offset + 1) + '–' + (cState.offset + rows.length) + ' anonymous visitors' : '';
+      $('contactsPrev').disabled = cState.offset === 0; $('contactsNext').disabled = rows.length < cState.limit;
+    });
+  }
+  var HEAD_CONTACTS = '<tr><th>Contact</th><th>Phone</th><th>Email</th><th>Consent</th><th class="r">Orders</th><th>Last seen</th></tr>';
+  var HEAD_VISITORS = '<tr><th>Visitor</th><th>Came from</th><th>Last seen</th></tr>';
+  // Search and CSV export only cover known contacts: hide them on the Anonymous tab.
+  function syncContactTools() {
+    var anon = cState.filter === 'anonymous';
+    var s = $('contactSearch').closest('label'); if (s) s.classList.toggle('hidden', anon);
+    $('contactsCsv').classList.toggle('hidden', anon);
+    var h = $('contactsAnonHint'); if (h) h.classList.toggle('hidden', !anon);
+  }
+  function setTabCount(f, n) {
+    var b = document.querySelector('#contactTabs [data-f="' + f + '"]'); if (!b || n == null) return;
+    var sp = b.querySelector('.n'); if (!sp) { sp = document.createElement('span'); sp.className = 'n'; b.appendChild(sp); }
+    sp.textContent = num(n);
+  }
   function loadContacts() {
+    loadIdentCard();
+    loadPrivacyRequests();
+    syncContactTools();
+    $('contactsHead').innerHTML = cState.filter === 'anonymous' ? HEAD_VISITORS : HEAD_CONTACTS;
+    if (cState.filter === 'anonymous') return loadAnonymous();
     if (!cState.rows.length) {
       $('contactBand').innerHTML = U.bandSkeleton('b-p', 'bag', ['Contacts', 'With phone', 'With email', 'Buyers']);
       $('contactsBody').innerHTML = '<tr><td colspan="6">' + U.skelRows(4) + '</td></tr>';
@@ -1075,13 +1136,14 @@
     api('/my-store/contacts' + qs).then(function (r) {
       if (!r.ok || !r.data.success) { $('contactsBody').innerHTML = '<tr><td colspan="6">' + U.empty('', 'Could not load contacts', 'Refresh to try again.') + '</td></tr>'; return; }
       var k = r.data.counts || {};
+      if (!cState.q && cState.filter === 'all') setTabCount('all', k.total);
       cState.unlocked = r.data.contacts_unlocked !== false;
       var lockEl = $('contactsLock'); if (lockEl) lockEl.classList.toggle('hidden', cState.unlocked);
       $('contactBand').innerHTML = U.band('b-p', 'bag', [
         ['Contacts', num(k.total), 'people across all devices'],
         ['With phone', num(k.with_phone), num(k.whatsapp) + ' WhatsApp opt-ins'],
         ['With email', num(k.with_email), k.with_email ? 'can be reached by email' : '—'],
-        ['Buyers', num(k.buyers), num(k.leads_7d) + ' new leads in 7 days'],
+        ['Buyers', num(k.buyers), 'placed at least one order'],
       ]);
       var noLeads = !Number(k.with_phone) && !Number(k.with_email);
       var notice = $('contactNotice');
@@ -1090,11 +1152,11 @@
       cState.rows = r.data.contacts || [];
       $('contactsBody').innerHTML = cState.rows.length ? cState.rows.map(function (c) {
         var name = [c.first_name, c.last_name].filter(Boolean).join(' ') || (c.customer_id ? 'Customer ' + c.customer_id : 'Anonymous subscriber');
-        return '<tr class="click" data-contact="' + c.id + '">' +
-          '<td><div class="tt">' + U.tile('phone', 'tg', 36, 'sm') + '<div><b>' + esc(name) + '</b><small>#' + c.id + (c.subscriber_id ? ' · S-' + c.subscriber_id : '') + (c.source ? ' · ' + esc(c.source) : '') + '</small></div></div></td>' +
+        return '<tr class="click" tabindex="0" role="button" aria-label="Open ' + esc(name) + '" data-contact="' + c.id + '">' +
+          '<td><div class="tt">' + U.tile('phone', 'tg', 36, 'sm') + '<div><b>' + esc(name) + '</b><small>#' + c.id + (c.subscriber_id ? ' · S-' + c.subscriber_id : '') + (c.source ? ' · ' + esc(srcName(c.source)) : '') + '</small></div></div></td>' +
           '<td class="hm">' + (c.phone ? esc(c.phone) : '<span class="muted">—</span>') + '</td><td class="hm">' + (c.email ? esc(c.email) : '<span class="muted">—</span>') + '</td>' +
           '<td class="full">' + consentBadges(c) + '</td>' +
-          '<td class="r hm num">' + (c.orders_count ? num(c.orders_count) + ' · ' + money(c.total_spent, c.currency || 'INR') : '0') + '</td>' +
+          '<td class="r hm num">' + (c.orders_count ? num(c.orders_count) + ' <span class="muted">(' + money(c.total_spent, c.currency || 'INR') + ')</span>' : '0') + '</td>' +
           '<td class="muted">' + esc(ago(c.last_seen_at)) + '</td></tr>';
       }).join('') : '<tr><td colspan="6">' + U.empty('phone', 'No contacts match', 'Turn on the Lead popup in Popups to start capturing phone numbers and emails.') + '</td></tr>';
       $('contactsNote').textContent = (cState.rows.length ? cState.offset + 1 : 0) + '–' + (cState.offset + cState.rows.length) + ' of ' + num(k.total) + (r.data.backfill && r.data.backfill.remaining ? ' · linking older subscribers, refresh for more' : '');
@@ -1102,8 +1164,54 @@
     });
   }
   $('view-contacts').addEventListener('click', function (e) { if (e.target.closest('#leadPopupBtn')) { ppKind = 'lead'; showView('popups'); } });
-  $('contactTabs').addEventListener('click', function (e) { var b = e.target.closest('[data-f]'); if (!b) return; document.querySelectorAll('#contactTabs button').forEach(function (x) { x.classList.toggle('active', x === b); }); cState.filter = b.getAttribute('data-f'); cState.offset = 0; loadContacts(); });
+  $('contactTabs').addEventListener('click', function (e) { var b = e.target.closest('[data-f]'); if (!b) return; document.querySelectorAll('#contactTabs button').forEach(function (x) { x.classList.toggle('active', x === b); x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); }); try { b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (err) { /* old browsers */ } cState.filter = b.getAttribute('data-f'); cState.offset = 0; $('contactDetail').classList.add('hidden'); stopActivity(); loadContacts(); });
   var cSearchTimer; $('contactSearch').addEventListener('input', function () { clearTimeout(cSearchTimer); cSearchTimer = setTimeout(function () { cState.q = $('contactSearch').value.trim(); cState.offset = 0; loadContacts(); }, 300); });
+  // Shopper data requests (Shopify customers/data_request): the merchant downloads and sends the data.
+  function maskEmail(e) { e = String(e || ''); var at = e.indexOf('@'); return at > 0 ? e.slice(0, Math.min(2, at)) + '•••' + e.slice(at) : ''; }
+  function maskPhone(p) { p = String(p || '').replace(/\s+/g, ''); return p ? '•••• ' + p.slice(-4) : ''; }
+  function loadPrivacyRequests() {
+    var el = $('privacyReq'); if (!el) return;
+    api('/my-store/privacy/requests').then(function (r) {
+      if (!r.ok || !r.data || !r.data.success) { el.classList.add('hidden'); return; } // 404 or not built yet: stay quiet
+      var list = (r.data.requests || []).filter(function (x) { return !x.done_at && x.status !== 'done'; });
+      if (!list.length) { el.classList.add('hidden'); el.innerHTML = ''; return; }
+      el.classList.remove('hidden');
+      el.innerHTML = '<div class="hd"><div><h3>' + num(list.length) + ' shopper data ' + (list.length === 1 ? 'request' : 'requests') + ' waiting</h3>' +
+        '<p>A shopper asked Shopify for the data your store holds about them. Download it and send it to them, then mark it as sent.</p></div></div>' +
+        '<table class="tbl"><thead><tr><th>Received</th><th>Customer</th><th class="r">Actions</th></tr></thead><tbody>' +
+        list.map(function (x) {
+          var who = [maskEmail(x.email || (x.customer && x.customer.email)), maskPhone(x.phone || (x.customer && x.customer.phone))].filter(Boolean).join(' · ') || 'Customer ' + esc(x.customer_id || '');
+          return '<tr><td>' + esc(dateShort(x.received_at || x.created_at)) + '</td><td>' + esc(who) + '</td>' +
+            '<td class="r full"><button class="btn sm o" type="button" data-pr-export="' + esc(x.id) + '">Download data</button> <button class="btn sm k" type="button" data-pr-done="' + esc(x.id) + '">Mark as sent</button></td></tr>';
+        }).join('') + '</tbody></table>';
+    });
+  }
+  $('privacyReq').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-pr-export]');
+    if (b) {
+      var id = b.getAttribute('data-pr-export'); b.disabled = true;
+      window.fetch('/my-store/privacy/requests/' + encodeURIComponent(id) + '/export', { credentials: 'same-origin' }).then(function (r) {
+        if (!r.ok) throw new Error('bad'); return r.blob();
+      }).then(function (blob) {
+        var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([blob], { type: 'application/json' })); a.download = 'data-request-' + id + '.json'; document.body.appendChild(a); a.click(); a.remove();
+      }).catch(function () { toast('Could not download the data.', 'err'); }).then(function () { b.disabled = false; });
+      return;
+    }
+    b = e.target.closest('[data-pr-done]'); if (!b) return;
+    if (!window.confirm('Mark this request as sent? Do this after you have emailed the data to the shopper.')) return;
+    b.disabled = true;
+    api('/my-store/privacy/requests/' + encodeURIComponent(b.getAttribute('data-pr-done')) + '/done', { method: 'POST' }).then(function (r) {
+      if (!r.ok || !r.data.success) { b.disabled = false; return toast((r.data && r.data.error) || 'Could not save.', 'err'); }
+      toast('Marked as sent.', 'ok'); loadPrivacyRequests();
+    });
+  });
+  // Rows are buttons for keyboard users: Enter or Space opens them.
+  $('contactsBody').addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    var tr = e.target.closest && e.target.closest('tr[data-contact],tr[data-visitor]');
+    if (!tr || e.target !== tr) return;
+    e.preventDefault(); tr.click();
+  });
   $('contactsPrev').addEventListener('click', function () { cState.offset = Math.max(0, cState.offset - cState.limit); loadContacts(); });
   $('contactsNext').addEventListener('click', function () { cState.offset += cState.limit; loadContacts(); });
   $('contactsCsv').addEventListener('click', function (e) {
@@ -1140,20 +1248,113 @@
       var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'consent-proof-contact-' + id + '.csv'; document.body.appendChild(a); a.click(); a.remove();
     });
   });
+  var KIND_NAME = { checkout_abandoned: 'Left a checkout', created: 'Contact created', lead: 'Left details in a popup', order: 'Placed an order', merged: 'Merged with another contact', unmerged: 'Merge undone',
+    device_switch: 'Shares a browser with another contact', consent_withdrawn: 'Withdrew consent' };
+  function timelineLine(ev) {
+    var d = ev.data || ev.props || {}, extra = '';
+    if (typeof d === 'string') { try { d = JSON.parse(d); } catch (err) { d = {}; } }
+    if (ev.kind === 'checkout_abandoned') {
+      var amt = d.total != null ? d.total : d.cart_value;
+      extra = [d.provider ? srcName(d.provider) : '', amt != null ? money(amt, d.currency || 'INR') : ''].filter(Boolean).join(' · ');
+    }
+    return '<li><span>' + esc(KIND_NAME[ev.kind] || String(ev.kind || '').replace(/_/g, ' ')) + (extra ? ' · <b style="font-weight:500">' + esc(extra) + '</b>' : '') + '</span><b>' + esc(ago(ev.at)) + '</b></li>';
+  }
+  // Storefront activity: what the shopper looked at, before and after being identified.
+  var EVENT_NAME = { page_viewed: 'Viewed a page', product_viewed: 'Viewed product', collection_viewed: 'Viewed collection', searched: 'Searched', added_to_cart: 'Added to cart',
+    removed_from_cart: 'Removed from cart', cart_viewed: 'Opened cart', checkout_started: 'Started checkout', contact_entered: 'Entered contact at checkout', address_entered: 'Entered address',
+    payment_selected: 'Chose payment', order_placed: 'Placed order', popup_shown: 'Saw popup', popup_closed: 'Closed popup', popup_submitted: 'Submitted popup',
+    push_prompted: 'Asked for notifications', push_subscribed: 'Allowed notifications', push_clicked: 'Clicked a notification', customer_logged_in: 'Logged in', checkout_closed: 'Closed checkout' };
+  var CHECKOUT_STEPS = { checkout_started: 1, contact_entered: 1, address_entered: 1, payment_selected: 1, checkout_closed: 1, order_placed: 1 };
+  function eventName(t) {
+    if (EVENT_NAME[t]) return EVENT_NAME[t];
+    if (/^custom_/.test(t || '')) return 'Custom: ' + String(t).slice(7).replace(/_/g, ' ');
+    return String(t || 'Event').replace(/_/g, ' ');
+  }
+  function eventLine(ev) {
+    var p = ev.props || {}, what;
+    if (CHECKOUT_STEPS[ev.type] && (p.provider || p.cart_value != null)) {
+      what = [p.provider ? srcName(p.provider) : '', p.cart_value != null ? money(p.cart_value, p.currency || 'INR') : ''].filter(Boolean).join(' · ');
+    } else {
+      what = p.title || p.query || p.handle || (p.cart_value != null ? money(p.cart_value, p.currency || 'INR') : '') || (ev.page_url ? String(ev.page_url).replace(/^https?:\/\/[^/]+/, '') : '');
+    }
+    return '<li><span>' + esc(eventName(ev.type)) + (what ? ' · <b style="font-weight:500">' + esc(String(what).slice(0, 80)) + '</b>' : '') + '</span><b>' + esc(ago(ev.ts)) + '</b></li>';
+  }
+  function activityHtml(events, identity) {
+    var visitors = (identity && identity.visitors) || [];
+    var how = visitors.filter(function (v) { return v.identified_by; }).map(function (v) {
+      return '<li><span>' + esc(METHOD_NAME[v.identified_by] || v.identified_by) + ' · visitor ' + esc(String(v.vid).slice(0, 8)) + '</span><b>' + esc(dateShort(v.identified_at)) + ' · came from ' + sourceLine(v.first_source) + '</b></li>';
+    }).join('');
+    var merged = ((identity && identity.merges) || []).map(function (m) {
+      var who = m.other.name || m.other.phone || m.other.email || ('Contact #' + m.loser);
+      var right = m.undone_at ? '<b>Undone ' + esc(dateShort(m.undone_at)) + '</b>'
+        : '<b>' + esc(dateShort(m.at)) + ' <button class="btn sm o" type="button" data-unmerge="' + m.id + '" data-who="' + esc(who) + '">Undo</button></b>';
+      return '<li><span>Merged with ' + esc(who) + (m.other.phone && m.other.name ? ' · ' + esc(m.other.phone) : '') + '</span>' + right + '</li>';
+    }).join('');
+    return '<div class="hd" style="border-top:1px solid var(--line)"><div><h3>Store activity <span class="chip ok sm" id="activityLive">live</span></h3><p>Every page, product and cart event from this shopper\'s browsers, newest first. Kept for 90 days.</p></div></div>' +
+      '<div class="cd-grid"><div style="grid-column:span 2"><ul class="cd-list" id="activityList">' + (events.map(eventLine).join('') || '<li class="muted">No storefront activity yet.</li>') + '</ul></div>' +
+      '<div><h4>How we know them</h4><ul class="cd-list">' + (how || '<li class="muted">Not linked to a browser yet.</li>') + '</ul>' +
+      (merged ? '<h4 style="margin-top:14px">Merged contacts</h4><ul class="cd-list">' + merged + '</ul>' : '') + '</div></div>';
+  }
+  // Undo a wrong merge: both contacts come back with their own phone, email, orders and history.
+  $('contactDetail').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-unmerge]'); if (!b) return;
+    var cid = b.closest('#contactDetail').getAttribute('data-contact-id');
+    if (!window.confirm('Split ' + b.getAttribute('data-who') + ' back into a separate contact? Their phone, email, orders, devices and activity go back to them, and the two are never merged automatically again.')) return;
+    b.disabled = true;
+    api('/my-store/contacts/' + cid + '/unmerge', { method: 'POST', body: { merge_id: Number(b.getAttribute('data-unmerge')) } }).then(function (r) {
+      if (!r.ok || !r.data.success) { b.disabled = false; return toast(r.data.error || 'Could not undo the merge.', 'err'); }
+      toast('Done. They are two separate contacts again.', 'ok');
+      var row = document.querySelector('#contactsBody [data-contact="' + cid + '"]');
+      if (row) row.click();
+      if (typeof loadContacts === 'function') loadContacts();
+    });
+  });
+  var activityTimer = null;
+  function stopActivity() { if (activityTimer) { clearInterval(activityTimer); activityTimer = null; } }
+  function startActivity(contactId) {
+    stopActivity();
+    var refresh = function () {
+      if ($('contactDetail').classList.contains('hidden') || !document.getElementById('activityList')) return stopActivity();
+      api('/my-store/contacts/' + contactId + '/activity?limit=50').then(function (r) {
+        var list = document.getElementById('activityList');
+        if (list && r.ok && r.data.success) list.innerHTML = r.data.events.map(eventLine).join('') || '<li class="muted">No storefront activity yet.</li>';
+      });
+    };
+    activityTimer = setInterval(refresh, 5000);
+  }
+  $('contactsBody').addEventListener('click', function (e) {
+    var tv = e.target.closest('[data-visitor]'); if (!tv) return;
+    var vid = tv.getAttribute('data-visitor');
+    stopActivity();
+    api('/my-store/visitors/' + encodeURIComponent(vid) + '/events?limit=100').then(function (r) {
+      if (!r.ok || !r.data.success) return toast('Could not load the visitor.', 'err');
+      var box = $('contactDetail'); box.classList.remove('hidden');
+      box.innerHTML = '<div class="hd"><div><h3>Visitor ' + esc(vid.slice(0, 8)) + '</h3><p>Not identified yet. When they leave a phone or email in a popup, or at checkout, this history moves to their contact.</p></div><div class="r"><button class="btn sm o" id="contactClose">Close</button></div></div>' +
+        '<ul class="cd-list" style="padding:0 24px 18px">' + (r.data.events.map(eventLine).join('') || '<li class="muted">No events.</li>') + '</ul>';
+      box.setAttribute('tabindex', '-1'); box.scrollIntoView({ behavior: 'smooth', block: 'start' }); box.focus({ preventScroll: true });
+      $('contactClose').addEventListener('click', function () { box.classList.add('hidden'); tv.focus(); });
+    });
+  });
   $('contactsBody').addEventListener('click', function (e) {
     var tr = e.target.closest('[data-contact]'); if (!tr) return;
     api('/my-store/contacts/' + tr.getAttribute('data-contact')).then(function (r) {
       if (!r.ok || !r.data.success) return toast('Could not load the contact.', 'err');
       var c = r.data.contact, name = [c.first_name, c.last_name].filter(Boolean).join(' ') || 'Contact #' + c.id;
-      var box = $('contactDetail'); box.classList.remove('hidden');
+      var box = $('contactDetail'); box.classList.remove('hidden'); box.setAttribute('data-contact-id', c.id);
       box.innerHTML = '<div class="hd"><div><h3>' + esc(name) + '</h3><p>Contact #' + c.id + (c.customer_id ? ' · Shopify customer ' + esc(c.customer_id) : '') + ' · since ' + esc(dateShort(c.first_seen_at)) + '</p></div><div class="r"><button class="btn sm o" id="contactClose">Close</button></div></div>' +
         '<div class="cd-grid">' +
-        '<div><h4>Identity</h4><ul class="cd-list"><li><span>Phone</span><b>' + esc(c.phone || '—') + '</b></li><li><span>Email</span><b>' + esc(c.email || '—') + '</b></li><li><span>Consent</span>' + consentBadges(c) + '</li><li><span>Source</span><b>' + esc(c.source || 'push') + '</b></li><li><span>Orders</span><b>' + num(c.orders_count) + ' · ' + money(c.total_spent, c.currency || 'INR') + '</b></li></ul></div>' +
+        '<div><h4>Identity</h4><ul class="cd-list"><li><span>Phone</span><b>' + esc(c.phone || '—') + '</b></li><li><span>Email</span><b>' + esc(c.email || '—') + '</b></li><li><span>Consent</span>' + consentBadges(c) + '</li><li><span>Source</span><b>' + esc(srcName(c.source || 'push')) + '</b></li><li><span>Orders</span><b>' + num(c.orders_count) + ' · ' + money(c.total_spent, c.currency || 'INR') + '</b></li></ul></div>' +
         '<div><h4>Devices (' + r.data.devices.length + ')</h4><ul class="cd-list">' + (r.data.devices.map(function (d) { return '<li><span>S-' + d.id + ' · ' + esc(d.browser) + '</span><b>' + esc(d.status) + ' · ' + esc(ago(d.last_seen_at || d.created_at)) + '</b></li>'; }).join('') || '<li class="muted">No push devices</li>') + '</ul></div>' +
-        '<div><h4>Timeline</h4><ul class="cd-list">' + (r.data.events.map(function (ev) { return '<li><span>' + esc(ev.kind) + '</span><b>' + esc(ago(ev.at)) + '</b></li>'; }).join('') || '<li class="muted">No events yet</li>') + '</ul></div>' +
-        '</div>' + consentHistoryHtml(r.data.consents || [], c.id);
-      box.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      $('contactClose').addEventListener('click', function () { box.classList.add('hidden'); });
+        '<div><h4>Timeline</h4><ul class="cd-list">' + (r.data.events.map(timelineLine).join('') || '<li class="muted">No events yet</li>') + '</ul></div>' +
+        '</div>' + '<div id="activityBox"></div>' + consentHistoryHtml(r.data.consents || [], c.id);
+      box.setAttribute('tabindex', '-1'); box.scrollIntoView({ behavior: 'smooth', block: 'start' }); box.focus({ preventScroll: true });
+      $('contactClose').addEventListener('click', function () { box.classList.add('hidden'); stopActivity(); tr.focus(); });
+      api('/my-store/contacts/' + c.id + '/activity?limit=50').then(function (a) {
+        var slot = document.getElementById('activityBox');
+        if (!slot || !a.ok || !a.data.success) return;
+        slot.innerHTML = activityHtml(a.data.events || [], a.data.identity);
+        startActivity(c.id);
+      });
     });
   });
 
@@ -1249,6 +1450,7 @@
       '<div class="ppg-foot"><span>T&amp;C | Privacy</span>' + (d.show_brand ? PPV_SECURED : '<span></span>') + '</div></div></div>';
   }
   var ppData = null, ppKind = 'push', ppDirty = false, ppMobile = false;
+  var ppConsentPick = null; // channels the merchant ticked for their own consent wording; none by default
   function pp() { return ppData ? ppData[ppKind] : null; }
   function onAccent(hex) { var m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex || ''); if (!m) return '#fff'; var r = parseInt(m[1], 16) / 255, g = parseInt(m[2], 16) / 255, b = parseInt(m[3], 16) / 255; return (0.2126 * r + 0.7152 * g + 0.0722 * b) > 0.6 ? '#111827' : '#ffffff'; }
   // One renderer for both popups: `kind` decides the body (Allow/Later vs field + button).
@@ -1324,7 +1526,7 @@
   function selectKind(kind) {
     if (kind === ppKind) return true;
     if (ppDirty && !window.confirm('You have unsaved changes on this popup. Switch anyway?')) return false;
-    ppKind = kind; ppDirty = false;
+    ppKind = kind; ppDirty = false; ppConsentPick = null;
     renderFlow(); renderGallery(); renderEditor(); setSaved(true);
     return true;
   }
@@ -1458,7 +1660,14 @@
     var tpls = (ppData.consent_templates || []).map(function (t) { return [t.key, t.text]; });
     if (d.consent_template === 'custom') tpls.push(['custom', 'Your own wording (needs review)']);
     var out = fld('Consent line next to the tick box', 'consent_template', 'select', { options: tpls, help: 'Shoppers agree only to the channels this line names. The box always starts unticked; that is required by law and cannot be changed.' });
-    if (d.consent_template === 'custom') out += '<div class="note warn" style="margin:0 0 12px">' + U.i('info', 16) + '<span>Your current wording (“' + esc(d.consent_text) + '”) does not name the channels. Pick one of the lines above so every number you collect can be messaged lawfully.</span></div>';
+    if (d.consent_template === 'custom') {
+      var pick = ppConsentPick || [];
+      out += '<div class="note warn" style="margin:0 0 12px">' + U.i('info', 16) + '<span>Your current wording (“' + esc(d.consent_text) + '”) does not name the channels. Pick one of the lines above, or tick below exactly which channels your wording covers. You cannot save until you choose.</span></div>' +
+        '<fieldset class="pp-ch"><legend>Channels this wording covers <span class="muted">(required)</span></legend>' +
+        [['whatsapp', 'WhatsApp'], ['sms', 'SMS'], ['email', 'Email']].map(function (c) {
+          return '<label class="ck-ack"><input type="checkbox" data-pp-ch="' + c[0] + '"' + (pick.indexOf(c[0]) !== -1 ? ' checked' : '') + '><span>' + c[1] + '</span></label>';
+        }).join('') + '</fieldset>';
+    }
     out += fld('Number or email required to get the reward', 'required', 'check');
     var dom = (window.store && window.store.domain) || 'your-store.com';
     out += '<p class="hint">Shoppers can stop messages any time at <b>' + esc(dom) + '/apps/push/withdraw</b>. Link it from your privacy policy and email footers.</p>';
@@ -1571,11 +1780,16 @@
     pp()[key] = el.type === 'checkbox' ? el.checked : (el.type === 'range' ? Number(el.value) : el.value);
     if (key === 'consent_template') {
       var t = (ppData.consent_templates || []).filter(function (x) { return x.key === el.value; })[0];
-      if (t) { pp().consent_text = t.text; pp().consent_channels = t.channels.slice(); pp().consent_needs_review = false; }
+      if (t) { pp().consent_text = t.text; pp().consent_channels = t.channels.slice(); pp().consent_needs_review = false; ppConsentPick = null; }
     }
     var lab = $('popupEditor').querySelector('[data-pp-val="' + key + '"]'); if (lab) lab.textContent = el.value;
     markDirty(); renderFlow(); refreshSummaries();
     if (RERENDER[key]) renderEditor(); else refreshPreview();
+  });
+  $('popupEditor').addEventListener('change', function (e) {
+    var ch = e.target.getAttribute && e.target.getAttribute('data-pp-ch'); if (!ch) return;
+    ppConsentPick = Array.prototype.slice.call($('popupEditor').querySelectorAll('[data-pp-ch]:checked')).map(function (x) { return x.getAttribute('data-pp-ch'); });
+    markDirty();
   });
   $('popupEditor').addEventListener('click', function (e) {
     if (e.target.closest('#popupSave2')) return savePopup();
@@ -1591,6 +1805,13 @@
   });
   $('popupSave').addEventListener('click', savePopup);
   function savePopup() {
+    if (ppKind === 'lead' && pp().consent_template === 'custom') {
+      if (!ppConsentPick || !ppConsentPick.length) {
+        var acc = $('popupEditor').querySelector('details[data-acc="consent"]'); if (acc) { acc.open = true; var f = acc.querySelector('[data-pp-ch]'); if (f) f.focus(); }
+        return toast('Tick which channels your consent wording covers before saving.', 'err');
+      }
+      pp().consent_channels = ppConsentPick.slice(); pp().consent_channels_confirmed = true;
+    }
     var b = $('popupSave'); b.disabled = true; b.textContent = 'Saving…';
     var body = {}; body[ppKind] = pp();
     if (ppData.brand) body.brand = ppData.brand;
@@ -1641,7 +1862,209 @@
     'push.subscribed': ['Push subscribed', 'A shopper allowed notifications.'],
   };
   var whData = null, whEditing = null;
-  loaders.integrations = function () { loadWebhooks(); renderInbound(); };
+  loaders.integrations = function () { loadCheckouts(); loadWebhooks(); renderInbound(); };
+
+  // ------------------------------------------------------------ checkout connectors
+  // The merchant says which checkout the store uses; we give a webhook URL to paste there.
+  var ckData = null, ckOpen = {};
+  var CK_RESULT = { abandoned: ['Abandoned', 'warn'], started: ['Started', 'data'], contact_entered: ['Started', 'data'], completed: ['Completed', 'ok'], recovered: ['Recovered', 'ok'],
+    duplicate: ['Repeat, ignored', 'mute'], no_contact: ['No phone or email', 'bad'], paused: ['Paused', 'mute'],
+    test: ['Test ping', 'data'], ignored: ['Not a checkout event', 'mute'], bad_payload: ['Could not read', 'bad'] };
+  var CK_EVENT = { abandoned: 'Abandoned', checkout_abandoned: 'Abandoned', started: 'Started', checkout_started: 'Started', contact_entered: 'Contact entered', completed: 'Completed', order_placed: 'Order placed', test: 'Test' };
+  var CK_FIELD = { phone: 'Phone', email: 'Email', checkout_id: 'Checkout ID', total: 'Cart total', currency: 'Currency', recovery_url: 'Checkout link', items: 'Products (list)',
+    event: 'Event name', cart_token: 'Shopify cart token', first_name: 'Name', last_name: 'Last name', coupon: 'Coupon', whatsapp_consent: 'WhatsApp opt-in' };
+  var ckFocus = null; // selector to focus after the card re-renders
+  function loadCheckouts() {
+    if (!ckData) $('ckCard').innerHTML = '<div class="hd"><div><h3>Your checkout</h3><p>Loading your checkout settings…</p></div></div><div style="padding:0 24px 24px" aria-busy="true">' + U.skelRows(3) + '</div>';
+    api('/my-store/checkouts/connectors').then(function (r) {
+      if (!r.ok || !r.data.success) {
+        $('ckCard').innerHTML = '<div class="hd"><div><h3>Your checkout</h3><p role="alert">Could not load checkout settings. Check your connection and try again.</p></div><div class="r"><button class="btn sm o" type="button" id="ckRetry">Try again</button></div></div>';
+        return;
+      }
+      ckData = r.data; renderCheckouts();
+    });
+  }
+  // An error counts only if nothing good arrived after it.
+  function ckActiveError(c) {
+    if (!c.last_error) return false;
+    if (!c.last_event_at || !c.last_error_at) return true;
+    return new Date(c.last_error_at).getTime() > new Date(c.last_event_at).getTime();
+  }
+  function ckStatus(c) {
+    if (c.status === 'paused') return U.chip('Paused', 'mute sm');
+    if (ckActiveError(c)) return U.chip('Needs attention', 'bad sm');
+    if (!c.last_event_at) return U.chip('Waiting for first event', 'warn sm');
+    return U.chip(Date.now() - new Date(c.last_event_at).getTime() < 48 * 3600e3 ? 'Receiving' : 'Quiet for 2+ days', (Date.now() - new Date(c.last_event_at).getTime() < 48 * 3600e3 ? 'ok' : 'warn') + ' sm');
+  }
+  function ckPicker(label) {
+    var used = (ckData.connectors || []).map(function (c) { return c.provider; });
+    var opts = '<option value="">Choose your checkout…</option><option value="shopify">Shopify checkout (default)</option>' +
+      ckData.providers.filter(function (p) { return used.indexOf(p.id) === -1; }).map(function (p) { return '<option value="' + esc(p.id) + '">' + esc(p.name) + '</option>'; }).join('');
+    return '<div class="ck-row" style="max-width:520px"><select class="input" id="ckPick" aria-label="Your checkout">' + opts + '</select><button class="btn k" type="button" id="ckConnect">' + esc(label) + '</button></div>' +
+      '<div class="hint hidden" id="ckShopifyNote" style="margin-top:8px">Shopify’s own checkout is already connected through the app. Nothing to set up.</div>';
+  }
+  function ckConnHtml(c) {
+    var url = window.location.origin + c.path, o = ckOpen[c.provider] || {};
+    var fields = ['phone', 'email', 'checkout_id', 'total', 'recovery_url', 'items', 'event', 'cart_token', 'first_name', 'currency', 'coupon', 'whatsapp_consent'];
+    return '<div class="ck-conn" data-ck="' + esc(c.provider) + '"><h4>' + esc(c.name) + ' ' + ckStatus(c) + '</h4>' +
+      '<div class="field"><label>Webhook URL — paste this in ' + esc(c.name) + '</label><div class="ck-row"><code class="wh-code">' + esc(url) + '</code><button class="btn sm o" type="button" data-ck-copy="' + esc(url) + '">Copy</button></div></div>' +
+      '<div class="field"><label>Key <small class="muted">(only if ' + esc(c.name) + ' asks for an API key or header)</small></label><div class="ck-row"><code class="wh-code">' + esc(c.key) + '</code><button class="btn sm o" type="button" data-ck-copy="' + esc(c.key) + '">Copy</button></div></div>' +
+      '<p class="ck-steps"><b>Where to paste it:</b> ' + esc(c.steps) + '</p>' +
+      (c.provider === 'gokwik' ? '<p class="hint">Also ask GoKwik to turn on <b>Shopify Analytics</b> for your store. Then we see each checkout step (phone, address, payment) as it happens.</p>' : '') +
+      ckChecksHtml(c) + ckAudHtml(c) +
+      (ckActiveError(c) ? '<div class="note" style="margin-top:10px" role="status">' + U.i('info', 16) + '<div>' + esc(c.last_error) + ' <span class="muted">' + esc(ago(c.last_error_at)) + '</span></div></div>' : '') +
+      '<p class="hint" style="margin-top:10px">' + (c.last_event_at ? 'Last event ' + esc(ago(c.last_event_at)) + ' · ' + num(c.events_count) + ' received' : 'Nothing received yet. Once you paste the URL, abandoned checkouts show up here within minutes.') + '</p>' +
+      '<div class="wh-acts" style="justify-content:flex-start;max-width:none;margin:10px 0 0"><button class="btn sm o" type="button" aria-expanded="' + (o.log ? 'true' : 'false') + '" data-ck-log="' + esc(c.provider) + '">' + (o.log ? 'Hide recent events' : 'Recent events') + '</button> <button class="btn sm o" type="button" aria-expanded="' + (o.map ? 'true' : 'false') + '" data-ck-map="' + esc(c.provider) + '">' + (o.map ? 'Hide field mapping' : 'Field mapping') + '</button> ' +
+      '<button class="btn sm o" type="button" data-ck-toggle="' + esc(c.provider) + '">' + (c.status === 'paused' ? 'Resume' : 'Pause') + '</button> <button class="btn sm o" type="button" data-ck-rotate="' + esc(c.provider) + '">New URL</button> <button class="btn sm danger" type="button" data-ck-del="' + esc(c.provider) + '">Disconnect</button></div>' +
+      (o.map ? '<div style="margin-top:14px"><p class="hint">We find these fields on our own. If one comes out wrong in Recent events, type where it sits in the payload, with dots: <code>customer.phone</code>, <code>cart.items</code>. Leave blank for automatic.</p><div class="ck-map">' +
+        fields.map(function (f) { var fid = 'ckf-' + esc(c.provider) + '-' + f; return '<div class="field" style="margin:0"><label for="' + fid + '">' + esc(CK_FIELD[f]) + '</label><input class="input" id="' + fid + '" data-ck-field="' + f + '" placeholder="automatic" value="' + esc((c.mapping || {})[f] || '') + '"></div>'; }).join('') +
+        '</div><div style="margin-top:10px"><button class="btn k sm" type="button" data-ck-save="' + esc(c.provider) + '">Save mapping</button></div></div>' : '') +
+      (o.log ? '<div class="ck-log" id="ckLog-' + esc(c.provider) + '" style="margin-top:14px"><div class="muted">Loading…</div></div>' : '') + '</div>';
+  }
+  // Is this connector doing its job? Shown under the URL.
+  function ckChecksHtml(c) {
+    var k = c.checks || {}, rows = [];
+    var row = function (ok, text) { return '<li class="ck-check ' + (ok ? 'ok' : 'warn') + '">' + U.i(ok ? 'check' : 'info', 14) + '<span>' + text + '</span></li>'; };
+    rows.push(k.first_event ? row(true, 'Receiving events from ' + esc(c.name)) : row(false, 'No event from ' + esc(c.name) + ' yet'));
+    rows.push(k.destination ? row(true, 'Abandoned checkouts go to your recovery flow') : row(false, 'No destination gets <b>Checkout abandoned</b> yet. Add one under Destinations below, or no message goes out.'));
+    if (k.browser_seen_at) rows.push(row(true, 'Checkout steps seen on your store ' + esc(ago(k.browser_seen_at))));
+    if (k.silent) rows.push(row(false, k.missed >= 3
+      ? num(k.missed) + ' checkouts were left on your store but ' + esc(c.name) + ' did not report them. Check that the URL is saved in ' + esc(c.name) + '.'
+      : 'Connected over a day ago and nothing came. Check that the URL is saved in ' + esc(c.name) + '.'));
+    return '<ul class="ck-checks">' + rows.join('') + '</ul>';
+  }
+  // Last 30 days per checkout: abandoned, messaged, bought after our message.
+  function ckReportHtml() {
+    var r = ckData.report || {}, list = r.providers || [];
+    if (!list.length) return '';
+    var cell = function (label, v) { return '<td class="r"><small class="ck-lbl">' + label + '</small>' + v + '</td>'; };
+    return '<div class="ck-report"><b>Last ' + num(r.days || 30) + ' days</b><table class="tbl" style="margin-top:8px"><thead><tr><th scope="col">Checkout</th><th scope="col" class="r">Abandoned</th><th scope="col" class="r">Messaged</th><th scope="col" class="r">Bought after message</th><th scope="col" class="r">Recovered revenue</th></tr></thead><tbody>' +
+      list.map(function (p) {
+        return '<tr><td class="ck-name">' + esc(p.name || srcName(p.provider)) + (p.source === 'browser' ? ' <span class="muted">(seen on your store)</span>' : '') + '</td>' +
+          cell('Abandoned', num(p.abandoned)) + cell('Messaged', num(p.messaged)) + cell('Bought after message', num(p.recovered_after_message)) + cell('Recovered revenue', money(p.revenue, p.currency || 'INR')) + '</tr>';
+      }).join('') + '</tbody></table></div>';
+  }
+  var CK_AUD = [
+    ['consented', 'Only contacts who agreed to messages', 'Recommended. Includes shoppers who ticked WhatsApp opt-in at checkout.'],
+    ['everyone', 'Everyone who left a phone or email', 'Their phone and email reach your recovery flows even without consent. You confirm you have a lawful basis to message them.'],
+    ['off', 'Nobody, only track', 'Pick this if your checkout already sends its own recovery messages, so shoppers are not messaged twice.']
+  ];
+  var CK_ACK_TEXT = 'I confirm these shoppers agreed to be contacted under my own lawful basis. Abandoned-cart WhatsApp messages are marketing messages and need opt-in, and I am responsible for them.';
+  function ckAudHtml(c) {
+    var saved = c.audience || 'consented', o = ckOpen[c.provider] || {}, cur = o.aud || saved, pv = esc(c.provider);
+    var dirty = cur !== saved, needAck = dirty && cur === 'everyone';
+    return '<fieldset class="ck-aud" data-ck-audbox="' + pv + '"><legend>Who gets abandoned checkout messages?</legend>' + CK_AUD.map(function (a) {
+      var id = 'ckAud-' + pv + '-' + a[0];
+      return '<label class="ck-aud-opt' + (a[0] === cur ? ' on' : '') + '" for="' + id + '"><input type="radio" id="' + id + '" name="ckAud-' + pv + '" value="' + a[0] + '" data-ck-aud="' + pv + '"' + (a[0] === cur ? ' checked' : '') + '>' +
+        '<span><span class="ck-aud-t">' + esc(a[1]) + '</span><span class="muted">' + esc(a[0] === 'off' ? a[2].replace('your checkout', c.name) : a[2]) + '</span></span></label>';
+    }).join('') +
+      (saved === 'everyone' && c.audience_ack_at && !dirty ? '<p class="hint" style="margin:2px 0 0">' + U.i('check', 14) + ' Confirmed on ' + esc(dateShort(c.audience_ack_at)) + '</p>' : '') +
+      '<div class="ck-aud-ack' + (needAck ? '' : ' hidden') + '"><label class="ck-ack"><input type="checkbox" data-ck-ack="' + pv + '"' + (o.ack ? ' checked' : '') + '><span>' + esc(CK_ACK_TEXT) + '</span></label></div>' +
+      '<div class="ck-aud-save' + (dirty ? '' : ' hidden') + '"><button class="btn k sm" type="button" data-ck-audsave="' + pv + '"' + (needAck && !o.ack ? ' disabled' : '') + '>Save</button> <button class="btn sm o" type="button" data-ck-audcancel="' + pv + '">Cancel</button>' +
+      '<small class="muted">' + (needAck && !o.ack ? 'Tick the box to confirm before saving.' : 'Not saved yet.') + '</small></div>' +
+      '</fieldset>';
+  }
+  // Update the audience block in place, so focus stays on the radio the merchant is on.
+  function ckAudRefresh(provider) {
+    var box = document.querySelector('[data-ck-audbox="' + provider + '"]'); if (!box) return;
+    var c = (ckData.connectors || []).filter(function (x) { return x.provider === provider; })[0]; if (!c) return;
+    var o = ckOpen[provider] || {}, saved = c.audience || 'consented', cur = o.aud || saved, dirty = cur !== saved, needAck = dirty && cur === 'everyone';
+    box.querySelectorAll('.ck-aud-opt').forEach(function (l) { var i = l.querySelector('input'); l.classList.toggle('on', i.value === cur); });
+    box.querySelector('.ck-aud-ack').classList.toggle('hidden', !needAck);
+    var sv = box.querySelector('.ck-aud-save'); sv.classList.toggle('hidden', !dirty);
+    sv.querySelector('[data-ck-audsave]').disabled = needAck && !o.ack;
+    sv.querySelector('small').textContent = needAck && !o.ack ? 'Tick the box to confirm before saving.' : 'Not saved yet.';
+    var hint = box.querySelector('p.hint'); if (hint) hint.classList.toggle('hidden', dirty);
+  }
+  function renderCheckouts() {
+    var list = ckData.connectors || [];
+    $('ckCard').innerHTML = '<div class="hd"><div><h3>Your checkout</h3><p>Using GoKwik, Shopflo or another checkout? Tell us which one and paste the URL we give you in its dashboard. Abandoned checkouts then reach your contacts and recovery flows.</p></div></div>' +
+      ckReportHtml() +
+      (list.length ? list.map(ckConnHtml).join('') + '<div style="padding:0 24px 22px"><details><summary class="muted" style="cursor:pointer">Use another checkout too</summary><div style="margin-top:10px">' + ckPicker('Connect') + '</div></details></div>'
+        : '<div style="padding:0 24px 24px">' + ckPicker('Get webhook URL') + '</div>');
+    list.forEach(function (c) { if ((ckOpen[c.provider] || {}).log) loadCkLog(c.provider); });
+    if (ckFocus) { var f = $('ckCard').querySelector(ckFocus); ckFocus = null; if (f) f.focus(); }
+  }
+  function loadCkLog(provider) {
+    api('/my-store/checkouts/connectors/' + provider + '/log?limit=20').then(function (r) {
+      var box = document.getElementById('ckLog-' + provider); if (!box) return;
+      var rows = (r.ok && r.data.events) || [];
+      box.innerHTML = '<table class="tbl ck-logt"><thead><tr><th scope="col">When</th><th scope="col">Event</th><th scope="col">Checkout ID</th><th scope="col">Contact</th><th scope="col">Cart</th><th scope="col">Result</th><th scope="col"><span class="sr-only">Payload</span></th></tr></thead><tbody>' +
+        (rows.map(function (x) {
+          var res = CK_RESULT[x.result] || [String(x.result || '').replace(/_/g, ' '), 'data'];
+          var ev = x.event || x.event_name || x.type || '';
+          return '<tr><td>' + esc(ago(x.received_at)) + '</td><td>' + (ev ? esc(CK_EVENT[ev] || String(ev).replace(/_/g, ' ')) : '<span class="muted">—</span>') + '</td>' +
+            '<td class="ck-id">' + (x.checkout_id ? '<code>' + esc(String(x.checkout_id).slice(0, 24)) + '</code>' : '<span class="muted">—</span>') + '</td>' +
+            '<td>' + esc(x.phone || x.email || '—') + '</td><td>' + (x.total != null ? money(x.total, x.currency || 'INR') : '—') + '</td><td>' + U.chip(esc(res[0]), res[1] + ' sm') + '</td>' +
+            '<td class="r">' + (x.payload ? '<button class="btn sm o" type="button" aria-expanded="false" aria-controls="ckRaw-' + x.id + '" data-ck-raw="' + x.id + '">Payload</button>' : '') + '</td></tr>' +
+            (x.payload ? '<tr class="hidden" id="ckRaw-' + x.id + '"><td colspan="7"><pre class="ck-pre">' + esc(JSON.stringify(x.payload, null, 2)) + '</pre></td></tr>' : '');
+        }).join('') || '<tr><td colspan="7" class="muted">Nothing received yet.</td></tr>') + '</tbody></table>' +
+        (r.data && r.data.contacts_unlocked === false ? '<p class="hint" style="margin-top:8px">Phone numbers are partly hidden and payloads are not shown on your plan.</p>' : '');
+    });
+  }
+  $('ckCard').addEventListener('change', function (e) {
+    if (e.target.id === 'ckPick') $('ckShopifyNote').classList.toggle('hidden', e.target.value !== 'shopify');
+    // Choosing an audience never saves on its own (arrow keys move the choice); the Save button does.
+    var pa = e.target.getAttribute && e.target.getAttribute('data-ck-aud');
+    if (pa) { ckOpen[pa] = Object.assign({}, ckOpen[pa], { aud: e.target.value, ack: false }); var ab = e.target.closest('[data-ck-audbox]'); if (ab) { var ac = ab.querySelector('[data-ck-ack]'); if (ac) ac.checked = false; } ckAudRefresh(pa); return; }
+    var pk = e.target.getAttribute && e.target.getAttribute('data-ck-ack');
+    if (pk) { ckOpen[pk] = Object.assign({}, ckOpen[pk], { ack: e.target.checked }); ckAudRefresh(pk); }
+  });
+  $('ckCard').addEventListener('click', function (e) {
+    var t = e.target, b;
+    if (t.closest('#ckConnect')) {
+      var p = $('ckPick').value;
+      if (!p) return toast('Choose your checkout first.', 'err');
+      if (p === 'shopify') { $('ckShopifyNote').classList.remove('hidden'); return; }
+      api('/my-store/checkouts/connectors', { method: 'POST', body: { provider: p } }).then(function (r) {
+        if (!r.ok || !r.data.success) return toast(r.data.error || 'Could not connect.', 'err');
+        toast('URL ready. Copy it into ' + r.data.connector.name + '.', 'ok'); loadCheckouts();
+      });
+      return;
+    }
+    if ((b = t.closest('[data-ck-copy]'))) { try { navigator.clipboard.writeText(b.getAttribute('data-ck-copy')); toast('Copied.', 'ok'); } catch (err) { /* ignore */ } return; }
+    if ((b = t.closest('[data-ck-log]'))) { var pl = b.getAttribute('data-ck-log'); ckOpen[pl] = Object.assign({}, ckOpen[pl], { log: !(ckOpen[pl] || {}).log }); renderCheckouts(); return; }
+    if ((b = t.closest('[data-ck-map]'))) { var pm = b.getAttribute('data-ck-map'); ckOpen[pm] = Object.assign({}, ckOpen[pm], { map: !(ckOpen[pm] || {}).map }); renderCheckouts(); return; }
+    if ((b = t.closest('[data-ck-raw]'))) { var row = document.getElementById('ckRaw-' + b.getAttribute('data-ck-raw')); if (row) { row.classList.toggle('hidden'); b.setAttribute('aria-expanded', row.classList.contains('hidden') ? 'false' : 'true'); } return; }
+    if (t.closest('#ckRetry')) { loadCheckouts(); return; }
+    if ((b = t.closest('[data-ck-audcancel]'))) { var pc = b.getAttribute('data-ck-audcancel'); ckOpen[pc] = Object.assign({}, ckOpen[pc], { aud: null, ack: false }); ckAudRefresh(pc); var cc = (ckData.connectors || []).filter(function (x) { return x.provider === pc; })[0]; var ci = document.getElementById('ckAud-' + pc + '-' + ((cc && cc.audience) || 'consented')); if (ci) { ci.checked = true; ci.focus(); } return; }
+    if ((b = t.closest('[data-ck-audsave]'))) {
+      var pa = b.getAttribute('data-ck-audsave'), oa = ckOpen[pa] || {}, aud = oa.aud;
+      if (!aud) return;
+      var body = { audience: aud }; if (aud === 'everyone') { if (!oa.ack) return toast('Tick the box to confirm first.', 'err'); body.acknowledged = true; }
+      b.disabled = true; b.textContent = 'Saving…';
+      api('/my-store/checkouts/connectors/' + pa, { method: 'PATCH', body: body }).then(function (r) {
+        if (!r.ok || !r.data.success) { b.disabled = false; b.textContent = 'Save'; return toast((r.data && r.data.error) || 'Could not save.', 'err'); }
+        ckOpen[pa] = Object.assign({}, ckOpen[pa], { aud: null, ack: false });
+        ckFocus = '#ckAud-' + pa + '-' + aud;
+        toast('Saved.', 'ok'); loadCheckouts();
+      });
+      return;
+    }
+    if ((b = t.closest('[data-ck-save]'))) {
+      var ps = b.getAttribute('data-ck-save'), mapping = {};
+      b.closest('.ck-conn').querySelectorAll('[data-ck-field]').forEach(function (i) { if (i.value.trim()) mapping[i.getAttribute('data-ck-field')] = i.value.trim(); });
+      api('/my-store/checkouts/connectors/' + ps, { method: 'PATCH', body: { mapping: mapping } }).then(function (r) {
+        if (!r.ok || !r.data.success) return toast(r.data.error || 'Could not save.', 'err');
+        toast('Saved. The next event uses this mapping.', 'ok'); loadCheckouts();
+      });
+      return;
+    }
+    if ((b = t.closest('[data-ck-toggle]'))) {
+      var pt = b.getAttribute('data-ck-toggle'), c = (ckData.connectors || []).filter(function (x) { return x.provider === pt; })[0];
+      api('/my-store/checkouts/connectors/' + pt, { method: 'PATCH', body: { status: c && c.status === 'paused' ? 'active' : 'paused' } }).then(function (r) { if (!r.ok || !r.data.success) return toast(r.data.error || 'Could not save.', 'err'); loadCheckouts(); });
+      return;
+    }
+    if ((b = t.closest('[data-ck-rotate]'))) {
+      if (!window.confirm('Make a new URL? The old one stops working, so paste the new one in your checkout right away.')) return;
+      api('/my-store/checkouts/connectors/' + b.getAttribute('data-ck-rotate') + '/rotate', { method: 'POST' }).then(function (r) { if (!r.ok || !r.data.success) return toast(r.data.error || 'Could not change the URL.', 'err'); toast('New URL ready. Paste it in your checkout.', 'ok'); loadCheckouts(); });
+      return;
+    }
+    if ((b = t.closest('[data-ck-del]'))) {
+      if (!window.confirm('Disconnect this checkout? Its URL stops working. Checkouts already received stay.')) return;
+      api('/my-store/checkouts/connectors/' + b.getAttribute('data-ck-del'), { method: 'DELETE' }).then(function (r) { if (!r.ok) return toast('Could not disconnect.', 'err'); loadCheckouts(); });
+    }
+  });
   function loadWebhooks() {
     api('/my-store/webhooks').then(function (r) {
       if (!r.ok || !r.data.success) { $('whList').innerHTML = '<div style="padding:24px" class="muted">' + esc(r.data.error || 'Could not load webhooks.') + '</div>'; return; }

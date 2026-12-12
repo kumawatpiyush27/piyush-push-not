@@ -1,6 +1,6 @@
 'use strict';
 // analytics.js on the Mongo backend, against the local test database
-// (restored Neon export on 127.0.0.1:27099). Read-only.
+// (127.0.0.1:27099), on a store seeded by test/fixtures/mongo-seed.js.
 process.env.DB_BACKEND = 'mongo';
 process.env.MONGODB_URI = process.env.MONGO_TEST_URI || 'mongodb://127.0.0.1:27099/retner_push_test';
 
@@ -9,19 +9,20 @@ const assert = require('node:assert');
 const mongo = require('../mongo');
 const L = require('../mongo/lib');
 const analytics = require('../analytics');
+const seed = require('./fixtures/mongo-seed');
 
 const db = mongo.createPool();
 let storeId, raw;
 
 before(async () => {
   raw = await mongo.getDb();
-  const top = await raw.collection('push_automation_log').aggregate([
-    { $match: { automation: 'abandoned_cart', status: 'sent' } }, { $group: { _id: '$store_id', n: { $sum: 1 } } }, { $sort: { n: -1 } }, { $limit: 1 },
-  ]).toArray();
-  storeId = top[0]._id;
+  // Seeded store (no dependency on a restored production export).
+  storeId = '__seed_analytics';
+  await seed.dropStore(raw, storeId);
+  await seed.seedStore({ db: raw, nextId: (t) => mongo.nextId(raw, t) }, storeId);
   assert.ok(await raw.collection('push_carts').countDocuments({ store_id: storeId }) > 0, 'store has carts');
 });
-after(async () => { await db.end(); });
+after(async () => { await seed.dropStore(raw, storeId); await db.end(); });
 
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 

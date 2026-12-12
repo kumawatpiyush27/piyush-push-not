@@ -19,7 +19,7 @@
 
 const crypto = require('crypto');
 
-const EVENTS = ['lead.captured', 'reward.claimed', 'lead.verified', 'consent.changed', 'browse.abandoned', 'cart.abandoned', 'checkout.abandoned', 'order.placed', 'push.subscribed'];
+const EVENTS = ['lead.captured', 'reward.claimed', 'lead.verified', 'consent.changed', 'browse.abandoned', 'cart.abandoned', 'checkout.abandoned', 'order.placed', 'push.subscribed', 'visitor.identified'];
 const BACKOFF_SECONDS = [60, 300, 1800, 7200, 21600, 86400]; // then 'dead'
 const DISABLE_AFTER_FAILURES = 25;
 const TIMEOUT_MS = 8000;
@@ -81,13 +81,38 @@ function validUrl(raw) {
     const h = u.hostname.toLowerCase();
     if (!h || h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.internal') || h.endsWith('.local')) return null;
     if (/^\[?(::1|fc|fd|fe80)/.test(h)) return null;
-    const m = h.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
-    if (m) {
-        const [a, b] = [Number(m[1]), Number(m[2])];
-        if (a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127)) return null;
-    }
+    if (h.startsWith('[') || /^\d+\.\d+\.\d+\.\d+$/.test(h)) { if (privateIp(h.replace(/^\[|\]$/g, ''))) return null; }
     if (u.href.length > 500) return null;
     return u.href;
+}
+
+// Private, loopback, link-local, carrier-grade NAT, multicast and reserved ranges.
+function privateIp(ip) {
+    const s = String(ip || '').toLowerCase();
+    const mapped = s.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
+    if (mapped) return privateIp(mapped[1]);
+    const hex = s.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);   // the URL parser's form of ::ffff:a.b.c.d
+    if (hex) { const hi = parseInt(hex[1], 16), lo = parseInt(hex[2], 16); return privateIp([hi >> 8, hi & 255, lo >> 8, lo & 255].join('.')); }
+    const m = s.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+    if (m) {
+        const [a, b] = [Number(m[1]), Number(m[2])];
+        return a === 10 || a === 127 || a === 0 || a >= 224 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)
+            || (a === 100 && b >= 64 && b <= 127) || (a === 198 && (b === 18 || b === 19)) || (a === 192 && b === 0);
+    }
+    if (s.indexOf(':') === -1) return false;
+    return s === '::' || s === '::1' || /^(fc|fd|fe8|fe9|fea|feb|ff)/.test(s);
+}
+
+// The name must not resolve to an internal address at send time (DNS can change
+// after the URL was saved).
+async function publicHost(url) {
+    let host;
+    try { host = new URL(url).hostname.replace(/^\[|\]$/g, ''); } catch { return false; }
+    if (/^\d+\.\d+\.\d+\.\d+$/.test(host) || host.indexOf(':') !== -1) return !privateIp(host);
+    try {
+        const list = await require('dns').promises.lookup(host, { all: true, verbatim: true });
+        return list.length > 0 && list.every((a) => !privateIp(a.address));
+    } catch { return false; }
 }
 const cleanEvents = (list) => [...new Set((Array.isArray(list) ? list : []).filter((e) => EVENTS.indexOf(e) !== -1))];
 const newSecret = () => 'whsec_' + crypto.randomBytes(24).toString('hex');
@@ -202,7 +227,23 @@ function verify(secret, body, header, { toleranceSec = 300, now = Date.now() } =
 }
 
 // ------------------------------------------------------------ delivery (cron)
-async function deliverDue(db, { fetch: fetchImpl = globalThis.fetch, now = new Date(), limit = 100, onlyStore = null } = {}) {
+// A contact who withdrew after the event was queued: their phone/email are
+// taken out; an intent event left with no contact is not sent at all.
+async function stillAllowed(db, payload) {
+    const c = payload && payload.data && payload.data.customer;
+    if (!c || !c.profile_id || (!c.phone && !c.email)) return true;
+    const { rows } = await db.query('SELECT * FROM push_profiles WHERE id = $1', [c.profile_id]);
+    const p = rows[0];
+    if (!p) { delete c.phone; delete c.email; delete c.first_name; return !/^(checkout|cart|browse)\./.test(payload.type); }
+    let un = p.unsubscribed || {};
+    if (typeof un === 'string') { try { un = JSON.parse(un) || {}; } catch (e) { un = {}; } }
+    if (c.phone && !p.whatsapp_consent && !p.sms_consent && (un.whatsapp || un.sms)) delete c.phone;
+    if (c.email && !p.email_consent && un.email) delete c.email;
+    if (!c.phone && !c.email) { delete c.first_name; return !/^(checkout|cart|browse)\./.test(payload.type); }
+    return true;
+}
+
+async function deliverDue(db, { fetch: fetchImpl = globalThis.fetch, now = new Date(), limit = 100, onlyStore = null, concurrency = 8 } = {}) {
     await ensureTables(db);
     // Claim a batch so parallel cron runs do not send the same delivery twice.
     const { rows } = await db.query(
@@ -211,18 +252,21 @@ async function deliverDue(db, { fetch: fetchImpl = globalThis.fetch, now = new D
                       ORDER BY next_attempt_at LIMIT $2 FOR UPDATE SKIP LOCKED)
          RETURNING id, event_id, destination_id, store_id, attempts`, [now, limit, onlyStore]);
     const out = { sent: 0, failed: 0, dead: 0 };
-    for (const dl of rows) {
+    const realFetch = fetchImpl === globalThis.fetch;
+    const one = async (dl) => {
         const { rows: dr } = await db.query('SELECT * FROM webhook_destinations WHERE id = $1', [dl.destination_id]);
         const { rows: er } = await db.query('SELECT payload FROM webhook_events WHERE id = $1', [dl.event_id]);
         const dest = dr[0], ev = er[0];
-        if (!dest || !ev || dest.status === 'disabled') { await db.query("UPDATE webhook_deliveries SET status = 'cancelled' WHERE id = $1", [dl.id]); continue; }
-        if (dest.status === 'paused') { await db.query("UPDATE webhook_deliveries SET next_attempt_at = $2::timestamptz + INTERVAL '1 hour' WHERE id = $1", [dl.id, now]); continue; }
+        if (!dest || !ev || dest.status === 'disabled') { await db.query("UPDATE webhook_deliveries SET status = 'cancelled' WHERE id = $1", [dl.id]); return; }
+        if (dest.status === 'paused') { await db.query("UPDATE webhook_deliveries SET next_attempt_at = $2::timestamptz + INTERVAL '1 hour' WHERE id = $1", [dl.id, now]); return; }
         const payload = typeof ev.payload === 'string' ? JSON.parse(ev.payload) : ev.payload;
+        if (!(await stillAllowed(db, payload))) { await db.query("UPDATE webhook_deliveries SET status = 'cancelled' WHERE id = $1", [dl.id]); return; }
         const body = JSON.stringify(dest.send_pii ? payload : stripPii(payload));
         const sig = sign(dest.secret, body);
         const started = Date.now();
         let status = 0, error = null;
         try {
+            if (realFetch && !(await publicHost(dest.url))) throw new Error('address not allowed');
             const ctrl = new AbortController();
             const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
             const res = await fetchImpl(dest.url, {
@@ -249,7 +293,11 @@ async function deliverDue(db, { fetch: fetchImpl = globalThis.fetch, now = new D
                     status = CASE WHEN consecutive_failures + 1 >= $2 THEN 'disabled' ELSE status END WHERE id = $1`, [dest.id, DISABLE_AFTER_FAILURES]);
             if (dead) out.dead++; else out.failed++;
         }
-    }
+    };
+    // A few at a time: one slow endpoint (10 s timeout) does not hold up the rest.
+    let next = 0;
+    const worker = async () => { while (next < rows.length) { const dl = rows[next++]; try { await one(dl); } catch (e) { console.error('Webhook delivery error:', e.message); } } };
+    await Promise.all(Array.from({ length: Math.max(1, Math.min(concurrency, rows.length)) }, worker));
     return out;
 }
 
@@ -270,4 +318,4 @@ async function replay(db, storeId, deliveryId) {
     return rows.length > 0;
 }
 
-module.exports = { EVENTS, BACKOFF_SECONDS, ensureTables, validUrl, list, create, update, rotateSecret, remove, emit, stripPii, sign, verify, deliverDue, deliveries, replay };
+module.exports = { EVENTS, BACKOFF_SECONDS, ensureTables, validUrl, privateIp, publicHost, list, create, update, rotateSecret, remove, emit, stripPii, sign, verify, deliverDue, deliveries, replay };

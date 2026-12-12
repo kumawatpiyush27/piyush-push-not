@@ -13,7 +13,7 @@
 const { MongoClient } = require('mongodb');
 const lib = require('./lib');
 
-const HANDLER_FILES = ['server', 'subscriptions', 'entitlements', 'usage', 'media', 'popups', 'rewards', 'intent', 'webhooks', 'tips', 'profiles', 'analytics', 'automations'];
+const HANDLER_FILES = ['server', 'subscriptions', 'entitlements', 'usage', 'media', 'popups', 'rewards', 'intent', 'webhooks', 'tips', 'profiles', 'analytics', 'automations', 'visitors', 'merges', 'checkouts', 'privacy', 'ratelimit', 'retention'];
 
 function dbNameFrom(uri) {
   try { const p = new URL(uri).pathname.replace(/^\//, ''); return p || null; } catch { return null; }
@@ -24,15 +24,17 @@ function getClient() {
   if (!clientPromise) {
     const uri = process.env.MONGODB_URI;
     if (!uri) throw new Error('MONGODB_URI is missing');
-    const client = new MongoClient(uri, { maxPoolSize: Number(process.env.MONGODB_POOL_SIZE) || 5, serverSelectionTimeoutMS: 10000, retryWrites: true });
+    const client = new MongoClient(uri, { maxPoolSize: Number(process.env.MONGODB_POOL_SIZE) || 20, serverSelectionTimeoutMS: 10000, retryWrites: true });
     clientPromise = client.connect().catch((e) => { clientPromise = null; throw e; });
   }
   return clientPromise;
 }
 
+let dbHandle = null, dbClient = null;
 async function getDb() {
   const client = await getClient();
-  return client.db(process.env.MONGODB_DB || dbNameFrom(process.env.MONGODB_URI) || 'retner_push');
+  if (dbClient !== client) { dbClient = client; dbHandle = client.db(process.env.MONGODB_DB || dbNameFrom(process.env.MONGODB_URI) || 'retner_push'); }
+  return dbHandle;
 }
 
 // ------------------------------------------------------------ serial ids
@@ -71,9 +73,9 @@ async function reseedCounter(db, table) {
 }
 
 // ------------------------------------------------------------ indexes
-// Idempotent; mirrors the Postgres indexes the queries rely on. Partial unique
-// indexes of Postgres (profiles by customer/phone/email, unique reward codes)
-// are plain lookup indexes here; the application checks before inserting.
+// Idempotent; mirrors the Postgres indexes the queries rely on. Profiles keep
+// partial unique indexes (customer/phone/email of live contacts); a duplicate
+// raises 11000 and profiles.resolve retries once. Reward codes stay plain.
 const INDEXES = {
   subscriptions: [[{ endpoint: 1 }, { unique: true, sparse: true }], [{ store_id: 1 }], [{ store_domain: 1 }], [{ cart_token: 1 }], [{ store_id: 1, last_seen_at: 1 }], [{ profile_id: 1 }], [{ store_id: 1, created_at: -1 }]],
   stores: [[{ store_id: 1 }, { unique: true, sparse: true }], [{ created_at: -1 }]],
@@ -88,18 +90,33 @@ const INDEXES = {
   push_product_events: [[{ store_id: 1, processed_at: 1, created_at: 1 }]],
   push_media: [[{ store_id: 1, created_at: -1 }]],
   push_images: [[{ store_id: 1, created_at: 1 }]],
-  push_profiles: [[{ store_id: 1, last_seen_at: -1 }], [{ store_id: 1, customer_id: 1 }], [{ store_id: 1, phone: 1 }], [{ store_id: 1, email: 1 }], [{ merged_into: 1 }]],
-  push_profile_events: [[{ profile_id: 1, at: -1 }]],
+  // One live contact per customer id / phone / email, as the partial unique indexes of Postgres.
+  push_profiles: [[{ store_id: 1, last_seen_at: -1 }], [{ store_id: 1, customer_id: 1 }], [{ store_id: 1, phone: 1 }], [{ store_id: 1, email: 1 }], [{ merged_into: 1 }],
+    [{ store_id: 1, customer_id: 1 }, { unique: true, name: 'push_profiles_customer_uq', partialFilterExpression: { customer_id: { $type: 'string' }, merged_into: null } }],
+    [{ store_id: 1, phone: 1 }, { unique: true, name: 'push_profiles_phone_uq', partialFilterExpression: { phone: { $type: 'string' }, merged_into: null } }],
+    [{ store_id: 1, email: 1 }, { unique: true, name: 'push_profiles_email_uq', partialFilterExpression: { email: { $type: 'string' }, merged_into: null } }]],
+  push_profile_events: [[{ profile_id: 1, at: -1 }], [{ at: 1 }]],
   consent_events: [[{ store_id: 1, profile_id: 1, event_ts: -1 }], [{ store_id: 1, subject_hash: 1 }], [{ profile_id: 1 }]],
+  webhook_intent_log: [[{ store_id: 1, kind: 1, ref: 1 }], [{ store_id: 1, kind: 1, created_at: 1 }], [{ kind: 1, created_at: 1 }]],
+  rate_counters: [[{ window_start: 1 }, { expireAfterSeconds: 86400 }]],
+  privacy_requests: [[{ store_id: 1, received_at: -1 }]],
   lead_rewards: [[{ store_id: 1, profile_id: 1, created_at: -1 }], [{ store_id: 1, status: 1 }], [{ store_id: 1, code: 1 }], [{ profile_id: 1 }]],
   merchant_tips: [[{ seed_key: 1 }, { unique: true, sparse: true }], [{ active: 1, priority: -1 }]],
   tip_events: [[{ store_id: 1, at: -1 }], [{ tip_id: 1, kind: 1 }], [{ store_id: 1, tip_id: 1, kind: 1, at: -1 }]],
   plan_requests: [[{ store_id: 1, created_at: -1 }], [{ status: 1, created_at: -1 }]],
-  abandoned_checkouts: [[{ checkout_id: 1 }, { unique: true, sparse: true }], [{ store_id: 1, updated_at: 1 }]],
+  abandoned_checkouts: [[{ checkout_id: 1 }, { unique: true, sparse: true }], [{ store_id: 1, updated_at: 1 }], [{ store_id: 1, profile_id: 1 }]],
   webhook_destinations: [[{ store_id: 1 }], [{ status: 1, events: 1 }]],
   webhook_events: [[{ store_id: 1, created_at: -1 }]],
   webhook_deliveries: [[{ status: 1, next_attempt_at: 1 }], [{ destination_id: 1, created_at: -1 }], [{ store_id: 1, destination_id: 1, created_at: -1 }]],
   push_storefront_keys: [[{ store_id: 1 }]],
+  push_visitors: [[{ store_id: 1, vid: 1 }, { unique: true }], [{ store_id: 1, profile_id: 1 }], [{ store_id: 1, shopify_client_id: 1 }], [{ store_id: 1, last_seen_at: -1 }], [{ store_id: 1, contact_hint: 1 }, { sparse: true }], [{ identified_at: 1, last_seen_at: 1 }]],
+  // Events expire after 90 days (visitors.EVENT_RETENTION_DAYS), as the Postgres purge does.
+  push_events: [[{ store_id: 1, vid: 1, ts: -1 }], [{ store_id: 1, ts: 1 }], [{ store_id: 1, 'props.cart_token': 1 }, { sparse: true }], [{ store_id: 1, profile_id: 1, ts: -1 }], [{ received_at: 1 }, { expireAfterSeconds: 90 * 86400 }]],
+  checkout_connectors: [[{ secret: 1 }, { unique: true }], [{ store_id: 1, provider: 1 }, { unique: true }]],
+  external_checkouts: [[{ store_id: 1, provider: 1, checkout_id: 1 }, { unique: true }], [{ store_id: 1, status: 1, abandoned_at: 1 }], [{ store_id: 1, phone: 1 }], [{ store_id: 1, email: 1 }]],
+  checkout_webhook_log: [[{ store_id: 1, provider: 1, received_at: -1 }], [{ received_at: 1 }, { expireAfterSeconds: 30 * 86400 }]],
+  push_merge_log: [[{ store_id: 1, winner: 1 }], [{ store_id: 1, loser: 1 }]],
+  push_identity_log: [[{ store_id: 1, to_profile: 1, at: -1 }], [{ store_id: 1, from_profile: 1 }], [{ store_id: 1, at: 1 }]],
 };
 let indexesPromise = null;
 function ensureIndexes(db) {
@@ -122,6 +139,8 @@ function ensureIndexes(db) {
 
 // ------------------------------------------------------------ dispatch
 let handlers = null;
+let exact = null;     // normalized SQL -> first handler with that exact text
+let patterns = null;  // regex handlers, in file order
 function loadHandlers() {
   if (!handlers) {
     handlers = [];
@@ -136,11 +155,32 @@ function loadHandlers() {
 }
 
 function findHandler(sql) {
-  for (const h of loadHandlers()) {
-    const m = lib.matches(h.key, sql);
-    if (m) return { h, m };
+  if (!exact) {
+    exact = new Map(); patterns = [];
+    for (const h of loadHandlers()) {
+      if (typeof h.key === 'string') { if (!exact.has(h.key)) exact.set(h.key, h); }
+      else patterns.push(h);
+    }
+  }
+  const h = exact.get(sql);
+  if (h) return { h, m: [] };
+  for (const p of patterns) {
+    const m = p.key.exec(sql);
+    if (m) return { h: p, m };
   }
   return null;
+}
+
+// Values only, never query operators: an object parameter with a "$" key (from a
+// request body) would turn a filter like { endpoint: x } into { endpoint: { $ne: null } }.
+function hasOperator(v, depth = 0) {
+  if (!v || typeof v !== 'object' || depth > 8 || v instanceof Date || Buffer.isBuffer(v)) return false;
+  if (Array.isArray(v)) return v.some((x) => hasOperator(x, depth + 1));
+  for (const k of Object.keys(v)) {
+    if (k.charAt(0) === '$') return true;
+    if (hasOperator(v[k], depth + 1)) return true;
+  }
+  return false;
 }
 
 class MongoPool {
@@ -156,6 +196,7 @@ class MongoPool {
       if (/^(CREATE|ALTER|DROP INDEX|COMMENT)\b/i.test(sql) || /^--/.test(sql)) return lib.affected(0);
       throw new Error('mongo: no handler for: ' + sql.slice(0, 200));
     }
+    if (p.some((v) => hasOperator(v))) throw Object.assign(new Error('mongo: operator in a query value'), { status: 400, code: 'bad_value' });
     const db = await getDb();
     await ensureIndexes(db);
     const ctx = { db, now: new Date(), nextId: (table) => nextId(db, table), reseed: (table) => reseedCounter(db, table), params: p, sql, lib };

@@ -51,7 +51,7 @@ const initTable = async () => {
         isInitialized = true;
         console.log('✅ Subscriptions table ready with multi-store & cart support');
     } catch (err) {
-        console.error('❌ Error creating/updating table:', err);
+        console.error('❌ Error creating/updating table:', err && err.message);
     }
 };
 
