@@ -953,7 +953,9 @@
   }
   function renderTrialBox(tr, p) {
     var box = $('planTrial');
-    if (!tr || !tr.ends_at) { box.classList.add('hidden'); return; }
+    // Only while the trial runs, or after it ended with no plan picked yet.
+    var billed = planData && planData.billing && planData.billing.subscription_id;
+    if (!tr || !tr.ends_at || (!tr.active && ((p && p.selected) || billed))) { box.classList.add('hidden'); return; }
     box.classList.remove('hidden');
     box.className = 'note mt' + (tr.active ? '' : ' warn');
     var review = (ent && ent.review_url) || (planData && planData.review_url) || 'https://apps.shopify.com/retner-smartpush-live/reviews';
@@ -967,8 +969,9 @@
     var box = $('planPending'), b = planData.billing;
     if (!b || !b.subscription_id) { box.classList.add('hidden'); box.innerHTML = ''; return; }
     box.classList.remove('hidden');
-    box.innerHTML = U.i('check', 16) + '<span><b>Billed through Shopify · ' + (b.interval === 'yearly' ? 'yearly' : 'monthly') + (b.test ? ' · test' : '') + '</b>. ' +
-      (b.period_end ? 'Next charge on ' + esc(dateShort(b.period_end)) + '. ' : '') + 'The charge appears on your Shopify bill; change or cancel any time from the <a href="' + esc(planData.billing_url) + '" target="_blank" rel="noopener" style="text-decoration:underline">Shopify app</a>.</span>';
+    // A quiet line, not a banner: the plan card above already shows the plan.
+    box.innerHTML = 'Billed through Shopify · ' + (b.interval === 'yearly' ? 'yearly' : 'monthly') + (b.test ? ' (test)' : '') +
+      (b.period_end ? ' · next charge ' + esc(dateShort(b.period_end)) : '') + ' · <a href="' + esc(planData.billing_url) + '" target="_blank" rel="noopener" style="text-decoration:underline">manage in the Shopify app</a>';
   }
   var planYearly = false, planAwaitingBilling = false;
   // Back from the Shopify approval tab: refresh the plan page.
