@@ -17,7 +17,7 @@
 1. **Variable Name**: `DATABASE_URL`
    **Value**:
    ```
-   postgresql://neondb_owner:npg_Q2FL0BrtGfqY@ep-square-pine-a4iy909q-pooler.us-east-1.aws.neon.tech/neondb?sslmode=require
+   postgresql://USER:PASSWORD@HOST/DB (old Neon, not used)
    ```
 
 2. **Variable Name**: `PUBLIC_KEY`

@@ -11,8 +11,10 @@ const assert = require('node:assert/strict');
 const mongo = require('../mongo');
 const L = require('../mongo/lib');
 const automations = require('../automations');
+const seed = require('./fixtures/mongo-seed');
 
 const STORE = '__mtest_automations';
+const SEED = '__seed_automations';
 const EP1 = 'https://fcm.googleapis.com/fcm/send/__mtest_ep1';
 const EP2 = 'https://updates.push.services.mozilla.com/wpush/v2/__mtest_ep2';
 const db = mongo.createPool();
@@ -32,12 +34,13 @@ test.before(async () => {
   raw = await mongo.getDb();
   ctx = { db: raw, nextId: (t) => mongo.nextId(raw, t) };
   await cleanup();
+  await seed.dropStore(raw, SEED);
+  await seed.seedStore(ctx, SEED);
 });
-test.after(async () => { await cleanup(); await db.end(); });
+test.after(async () => { await cleanup(); await seed.dropStore(raw, SEED); await db.end(); });
 
-test('loadStore / countSegments / activeSubscriptions on real data', async () => {
-  const [top] = await raw.collection('subscriptions').aggregate([{ $match: { store_id: { $ne: null } } }, { $group: { _id: '$store_id', n: { $sum: 1 } } }, { $sort: { n: -1 } }, { $limit: 1 }]).toArray();
-  const storeId = top._id;
+test('loadStore / countSegments / activeSubscriptions on a seeded store', async () => {
+  const storeId = SEED;
   const store = await automations.loadStore(db, storeId);
   assert.ok(store && store.store_id === storeId);
   assert.equal(store._id, undefined);
@@ -58,8 +61,8 @@ test('loadStore / countSegments / activeSubscriptions on real data', async () =>
   await assert.rejects(() => automations.activeSubscriptions(db, storeId, 'nope'), /Unknown segment/);
 });
 
-test('getDashboard on a real store', async () => {
-  const [top] = await raw.collection('push_automation_log').aggregate([{ $group: { _id: '$store_id', n: { $sum: 1 } } }, { $sort: { n: -1 } }, { $limit: 1 }]).toArray();
+test('getDashboard on a seeded store', async () => {
+  const top = { _id: SEED };
   const data = await automations.getDashboard(db, top._id);
   assert.ok(data && data.automations && data.health && data.stats);
   assert.ok(typeof data.health.subscribers === 'number');

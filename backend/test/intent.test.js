@@ -16,6 +16,8 @@ function world({ events = ['cart.abandoned'], carts = [], claimed = new Set() } 
         .on(/FROM push_carts c JOIN subscriptions/, () => carts)
         .on(/FROM abandoned_checkouts a/, () => [])
         .on(/FROM push_product_views v/, () => [])
+        .on(/FROM push_events/, () => [])
+        .on(/FROM webhook_intent_log WHERE store_id = \$1 AND kind = 'checkout'/, () => [])
         .on(/^SELECT \* FROM push_profiles WHERE id/, ([id]) => (P[id] ? [P[id]] : []))
         .on(/^INSERT INTO webhook_intent_log/, ([s, k, ref]) => { const key = k + ':' + ref; if (claimed.has(key)) return []; claimed.add(key); return [{ ref }]; })
         .on(/^SELECT id FROM webhook_destinations/, () => [{ id: 3 }])

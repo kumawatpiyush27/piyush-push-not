@@ -9,8 +9,10 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const mongo = require('../mongo');
 const profiles = require('../profiles');
+const seed = require('./fixtures/mongo-seed');
 
 const STORE = '__mtest_profiles';
+const SEED = '__seed_profiles';
 const EP = '__mtest_profiles_ep';
 const db = mongo.createPool();
 let mdb;
@@ -25,8 +27,12 @@ async function cleanup() {
   await d.collection('lead_rewards').deleteMany({ store_id: STORE });
 }
 
-test.before(async () => { mdb = await mongo.getDb(); await cleanup(); });
-test.after(async () => { await cleanup(); await db.end(); });
+test.before(async () => {
+  mdb = await mongo.getDb(); await cleanup();
+  await seed.dropStore(mdb, SEED);
+  await seed.seedStore({ db: mdb, nextId: (t) => mongo.nextId(mdb, t) }, SEED);
+});
+test.after(async () => { await cleanup(); await seed.dropStore(mdb, SEED); await db.end(); });
 
 test('resolve creates a profile with the full column shape', async () => {
   const r = await profiles.resolve(db, STORE, { phone: '9876543210', firstName: 'Asha', source: 'popup', country: 'IN' });
@@ -81,8 +87,10 @@ test('identify links a customer id to the profile of the device', async () => {
 test('resolve merges two profiles matched by phone and email (older id wins)', async () => {
   const a = await mdb.collection('push_profiles').findOne({ store_id: STORE, phone: '+919876543210' });
   const b = await mdb.collection('push_profiles').findOne({ store_id: STORE, phone: '+919876500000' });
+  // Two different phones are two people and never merge; make `a` an email-only
+  // profile of the same shopper (as left by a checkout) so the merge applies.
   await mdb.collection('push_profiles').updateOne({ _id: b._id }, { $set: { tags: ['vip'], orders_count: 3, total_spent: 250, whatsapp_consent: true } });
-  await mdb.collection('push_profiles').updateOne({ _id: a._id }, { $set: { tags: ['early'] } });
+  await mdb.collection('push_profiles').updateOne({ _id: a._id }, { $set: { tags: ['early'], phone: null } });
   const r = await profiles.resolve(db, STORE, { phone: '+919876500000', email: 'asha@example.com', source: 'order' });
   const winner = Math.min(a._id, b._id), loser = Math.max(a._id, b._id);
   assert.equal(r.id, winner);
@@ -96,7 +104,9 @@ test('resolve merges two profiles matched by phone and email (older id wins)', a
   assert.equal(W.whatsapp_consent, true);
   assert.equal(W.sms_consent, true);
   assert.deepEqual([...W.tags].sort(), ['early', 'vip']);
-  assert.equal(W.last_order_at.toISOString(), '1970-01-01T00:00:00.000Z'); // pg GREATEST(COALESCE(…,'1970-01-01'), …)
+  assert.equal(W.phone, '+919876500000');
+  assert.equal(W.email, 'asha@example.com');
+  assert.equal(W.last_order_at, null); // neither profile had an order
   assert.ok(W.consent_source.sms);
   assert.ok(W.consent_source.whatsapp);
   const sub = await mdb.collection('subscriptions').findOne({ endpoint: EP });
@@ -145,7 +155,7 @@ test('list, filters, search and counts', async () => {
   assert.equal((await profiles.list(db, STORE, { filter: 'contact' })).contacts.length, 2);
   assert.equal((await profiles.list(db, STORE, { q: 'bob buil' })).contacts.length, 1);
   assert.equal((await profiles.list(db, STORE, { q: 'ASHA@' })).contacts.length, 1);
-  assert.equal((await profiles.list(db, STORE, { q: '98765432' })).contacts.length, 1);
+  assert.equal((await profiles.list(db, STORE, { q: '98765000' })).contacts.length, 1);
   assert.equal((await profiles.list(db, STORE, { q: 'nobody' })).contacts.length, 0);
   const page2 = await profiles.list(db, STORE, { limit: 1, offset: 1 });
   assert.equal(page2.contacts.length, 1);
@@ -170,8 +180,8 @@ test('get returns contact, devices, events, orders and consents', async () => {
 });
 
 test('withdraw drops consents and records the withdrawal', async () => {
-  // After the merge the surviving profile kept its own phone (+919876543210); the loser's number was cleared.
-  const r = await profiles.withdraw(db, STORE, { phone: '+919876543210', channels: ['whatsapp'], source: 'withdraw_page', text: 'Stop' });
+  // After the merge the surviving profile carries the phone profile's number (+919876500000).
+  const r = await profiles.withdraw(db, STORE, { phone: '+919876500000', channels: ['whatsapp'], source: 'withdraw_page', text: 'Stop' });
   assert.equal(r.found, true);
   assert.deepEqual(r.withdrawn, ['whatsapp']);
   const doc = await mdb.collection('push_profiles').findOne({ _id: r.profile_id });
@@ -200,23 +210,25 @@ test('backfill gives every subscriber a profile', async () => {
 test('redact removes the profile and keeps consent proof without profile_id', async () => {
   const asha = await mdb.collection('push_profiles').findOne({ store_id: STORE, first_name: 'Asha', merged_into: null });
   await mdb.collection('lead_rewards').insertOne({ _id: 99000004, id: 99000004, store_id: STORE, profile_id: asha._id, game: 'form', reward_type: 'percent', reward_value: 10, min_order: 0, code: null, mode: 'static', status: 'no_code', expires_at: null, created_at: new Date() });
+  const merged = await mdb.collection('push_profiles').find({ merged_into: asha._id }).toArray();
   const n = await profiles.redact(db, STORE, { email: 'asha@example.com' });
-  assert.equal(n, 1);
+  assert.equal(n, 1 + merged.length); // profiles merged into her are her data too
+  for (const m of merged) assert.equal(await mdb.collection('push_profiles').findOne({ _id: m._id }), null);
   assert.equal(await mdb.collection('push_profiles').findOne({ _id: asha._id }), null);
   assert.equal(await mdb.collection('push_profile_events').countDocuments({ profile_id: asha._id }), 0);
   const consents = await mdb.collection('consent_events').find({ store_id: STORE }).toArray();
   assert.ok(consents.length >= 3);
   assert.equal(consents.filter((c) => c.profile_id === asha._id).length, 0); // the withdrawal proof is unlinked
   assert.ok(consents.some((c) => c.status === 'withdrawn' && c.profile_id === null));
-  assert.ok(consents.some((c) => c.profile_id !== null)); // the merged-away profile's proof is untouched, as in Postgres
+  for (const m of merged) assert.equal(consents.filter((c) => c.profile_id === m._id).length, 0); // and so is the merged-away profile's proof
   const sub = await mdb.collection('subscriptions').findOne({ endpoint: EP });
   assert.equal(sub.profile_id, null);
   const reward = await mdb.collection('lead_rewards').findOne({ _id: 99000004 });
   assert.equal(reward.profile_id, null);
 });
 
-test('read path on real data', async () => {
-  const [top] = await mdb.collection('push_profiles').aggregate([{ $match: { merged_into: null, store_id: { $not: /^__mtest_/ } } }, { $group: { _id: '$store_id', n: { $sum: 1 } } }, { $sort: { n: -1 } }, { $limit: 1 }]).toArray();
+test('read path on a seeded store', async () => {
+  const top = { _id: SEED, n: await mdb.collection('push_profiles').countDocuments({ store_id: SEED, merged_into: null }) };
   const r = await profiles.list(db, top._id, { limit: 5 });
   assert.equal(r.contacts.length, 5);
   assert.equal(r.counts.total, top.n);

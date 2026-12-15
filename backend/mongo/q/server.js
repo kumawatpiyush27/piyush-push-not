@@ -29,8 +29,8 @@ module.exports = [
     const doc = await ctx.db.collection('subscriptions').findOne({ store_id: storeId, cart_token: String(token) }, { projection: { endpoint: 1 } });
     return L.result(doc ? [L.row(doc, ['endpoint'])] : []);
   }],
-  ['UPDATE campaigns SET revenue = revenue + $1 WHERE id = $2', async ([amount, id], ctx) => {
-    const r = await ctx.db.collection('campaigns').updateOne({ _id: L.toNum(id) }, [{ $set: { revenue: { $add: [{ $ifNull: ['$revenue', 0] }, L.lit(L.toNum(amount) || 0)] } } }]);
+  ['UPDATE campaigns SET revenue = revenue + $1 WHERE id = $2 AND store_id = $3', async ([amount, id, storeId], ctx) => {
+    const r = await ctx.db.collection('campaigns').updateOne({ _id: L.toNum(id), store_id: storeId }, [{ $set: { revenue: { $add: [{ $ifNull: ['$revenue', 0] }, L.lit(L.toNum(amount) || 0)] } } }]);
     return L.affected(r.matchedCount);
   }],
   ['UPDATE subscriptions SET cart_token = $1, customer_id = COALESCE($2, customer_id), last_seen_at = NOW() WHERE endpoint = $3', async ([token, customerId, endpoint], ctx) => {
@@ -183,14 +183,18 @@ module.exports = [
     const doc = await ctx.db.collection('subscriptions').findOne({ store_domain: String(domain) }, { projection: { store_id: 1 } });
     return L.result(doc ? [L.row(doc, ['store_id'])] : []);
   }],
-  [`INSERT INTO abandoned_checkouts (store_id, checkout_id, token, cart_url, email, updated_at) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (checkout_id) DO UPDATE SET updated_at = EXCLUDED.updated_at, cart_url = EXCLUDED.cart_url, email = EXCLUDED.email, token = COALESCE(EXCLUDED.token, abandoned_checkouts.token)`,
-    async ([store_id, checkout_id, token, cart_url, email, updated_at], ctx) => {
+  [`INSERT INTO abandoned_checkouts (store_id, checkout_id, token, cart_url, email, phone, profile_id, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (checkout_id) DO UPDATE SET updated_at = EXCLUDED.updated_at, cart_url = COALESCE(EXCLUDED.cart_url, abandoned_checkouts.cart_url), email = COALESCE(EXCLUDED.email, abandoned_checkouts.email), phone = COALESCE(EXCLUDED.phone, abandoned_checkouts.phone), profile_id = COALESCE(EXCLUDED.profile_id, abandoned_checkouts.profile_id), token = COALESCE(EXCLUDED.token, abandoned_checkouts.token)`,
+    async ([store_id, checkout_id, token, cart_url, email, phone, profile_id, updated_at], ctx) => {
       const coll = ctx.db.collection('abandoned_checkouts');
-      const set = L.setOf('abandoned_checkouts', { updated_at, cart_url, email });
-      if (token !== null && token !== undefined) set.token = String(token);
+      const set = { updated_at: L.toDate(updated_at) };
+      for (const [k, v] of Object.entries({ cart_url, email, phone, token })) if (v !== null && v !== undefined) set[k] = String(v);
+      if (profile_id !== null && profile_id !== undefined) set.profile_id = L.toNum(profile_id);
       const r = await coll.updateOne({ checkout_id: String(checkout_id) }, { $set: set });
       if (r.matchedCount) return L.affected(1);
-      try { await L.insert(ctx, 'abandoned_checkouts', { store_id, checkout_id, token, cart_url, email, updated_at }); return L.affected(1); }
+      const doc = { store_id, checkout_id: String(checkout_id), token: token === undefined ? null : token, cart_url: cart_url === undefined ? null : cart_url, email: email === undefined ? null : email,
+        phone: phone === undefined ? null : phone, profile_id: profile_id === null || profile_id === undefined ? null : L.toNum(profile_id), updated_at: L.toDate(updated_at),
+        reminder_1_sent: false, reminder_2_sent: false, reminder_3_sent: false };
+      try { await L.insert(ctx, 'abandoned_checkouts', doc); return L.affected(1); }
       catch (e) { if (!e || e.code !== 11000) throw e; await coll.updateOne({ checkout_id: String(checkout_id) }, { $set: set }); return L.affected(1); }
     }],
 

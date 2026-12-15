@@ -183,6 +183,12 @@ module.exports = {
       "email": {
         "type": "text"
       },
+      "phone": {
+        "type": "text"
+      },
+      "profile_id": {
+        "type": "integer"
+      },
       "updated_at": {
         "type": "timestamp without time zone"
       },

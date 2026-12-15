@@ -14,16 +14,21 @@ module.exports = [
     return L.result(row ? [{ ref: row.ref }] : []);
   }],
 
+  ['DELETE FROM webhook_intent_log WHERE store_id = $1 AND kind = $2 AND ref = $3', async ([store_id, kind, ref], ctx) => {
+    const r = await ctx.db.collection('webhook_intent_log').deleteOne({ store_id, kind, ref: String(ref) });
+    return L.affected(r.deletedCount);
+  }],
+
   ['SELECT * FROM push_profiles WHERE id = $1', async ([id], ctx) => {
     const doc = await ctx.db.collection('push_profiles').findOne({ _id: L.toNum(id) });
     return L.result(doc ? [L.row(doc)] : []);
   }],
 
-  [`SELECT c.cart_token, c.item_count, c.total_price, c.currency, c.items, c.store_domain, c.updated_at, s.profile_id FROM push_carts c JOIN subscriptions s ON s.store_id = c.store_id AND s.endpoint = c.endpoint WHERE c.store_id = $1 AND c.status = 'active' AND c.item_count > 0 AND s.profile_id IS NOT NULL AND c.updated_at BETWEEN $2 AND $3 AND NOT EXISTS (SELECT 1 FROM webhook_intent_log l WHERE l.store_id = c.store_id AND l.kind = 'cart' AND l.ref = c.cart_token) ORDER BY c.updated_at LIMIT $4`,
+  [`SELECT c.cart_token, c.item_count, c.total_price, c.currency, c.items, c.store_domain, c.updated_at, s.profile_id FROM push_carts c JOIN subscriptions s ON s.store_id = c.store_id AND s.endpoint = c.endpoint WHERE c.store_id = $1 AND c.status = 'active' AND c.item_count > 0 AND s.profile_id IS NOT NULL AND c.updated_at BETWEEN $2 AND $3 AND NOT EXISTS (SELECT 1 FROM webhook_intent_log l WHERE l.store_id = c.store_id AND l.kind = 'cart' AND l.ref = c.cart_token) ORDER BY c.updated_at DESC LIMIT $4`,
     async ([storeId, since, until, limit], ctx) => {
       const carts = await ctx.db.collection('push_carts')
         .find({ store_id: storeId, status: 'active', item_count: { $gt: 0 }, updated_at: { $gte: L.toDate(since), $lte: L.toDate(until) } })
-        .sort({ updated_at: 1 }).toArray();
+        .sort({ updated_at: -1 }).toArray();
       if (!carts.length) return L.result([]);
       const subs = await ctx.db.collection('subscriptions').find({ store_id: storeId, endpoint: { $in: [...new Set(carts.map((c) => c.endpoint))] }, profile_id: { $ne: null } }, { projection: { endpoint: 1, profile_id: 1 } }).toArray();
       const profileOf = new Map(subs.map((s) => [s.endpoint, s.profile_id]));
@@ -37,25 +42,34 @@ module.exports = [
       return L.result(out);
     }],
 
-  [`SELECT a.checkout_id, a.token, a.cart_url, a.email, a.updated_at, p.id AS profile_id FROM abandoned_checkouts a JOIN push_profiles p ON p.store_id = a.store_id AND p.email = LOWER(a.email) AND p.merged_into IS NULL WHERE a.store_id = $1 AND a.email IS NOT NULL AND a.updated_at BETWEEN $2 AND $3 AND (p.last_order_at IS NULL OR p.last_order_at < a.updated_at) AND NOT EXISTS (SELECT 1 FROM push_carts pc WHERE pc.cart_token = a.token AND pc.status = 'purchased') AND NOT EXISTS (SELECT 1 FROM webhook_intent_log l WHERE l.store_id = a.store_id AND l.kind = 'checkout' AND l.ref = a.checkout_id) ORDER BY a.updated_at LIMIT $4`,
+  // Storefront events of identified visitors (cart and browse intent).
+  [`SELECT profile_id, type, props, page_url, ts FROM push_events WHERE store_id = $1 AND profile_id IS NOT NULL AND ts >= $2 AND type IN ('added_to_cart', 'removed_from_cart', 'product_viewed', 'order_placed') ORDER BY ts DESC LIMIT $3`,
+    async ([storeId, since, limit], ctx) => {
+      const docs = await ctx.db.collection('push_events')
+        .find({ store_id: storeId, profile_id: { $ne: null }, ts: { $gte: L.toDate(since) }, type: { $in: ['added_to_cart', 'removed_from_cart', 'product_viewed', 'order_placed'] } },
+          { projection: { profile_id: 1, type: 1, props: 1, page_url: 1, ts: 1 } })
+        .sort({ ts: -1 }).limit(L.toNum(limit) || 5000).toArray();
+      return L.result(docs.map((d) => ({ profile_id: L.toNum(d.profile_id), type: d.type, props: d.props || {}, page_url: d.page_url === undefined ? null : d.page_url, ts: d.ts })));
+    }],
+  ["SELECT DISTINCT profile_id FROM webhook_intent_log WHERE store_id = $1 AND kind = 'checkout' AND profile_id IS NOT NULL AND created_at >= $2",
+    async ([storeId, since], ctx) => {
+      const ids = await ctx.db.collection('webhook_intent_log').distinct('profile_id', { store_id: storeId, kind: 'checkout', profile_id: { $ne: null }, created_at: { $gte: L.toDate(since) } });
+      return L.result(ids.map((id) => ({ profile_id: L.toNum(id) })));
+    }],
+
+  [`SELECT a.checkout_id, a.token, a.cart_url, a.updated_at, a.profile_id FROM abandoned_checkouts a WHERE a.store_id = $1 AND a.profile_id IS NOT NULL AND a.updated_at BETWEEN $2 AND $3 AND NOT EXISTS (SELECT 1 FROM push_carts pc WHERE pc.cart_token = a.token AND pc.status = 'purchased') AND NOT EXISTS (SELECT 1 FROM webhook_intent_log l WHERE l.store_id = a.store_id AND l.kind = 'checkout' AND l.ref = a.checkout_id) ORDER BY a.updated_at DESC LIMIT $4`,
     async ([storeId, since, until, limit], ctx) => {
       const checkouts = await ctx.db.collection('abandoned_checkouts')
-        .find({ store_id: storeId, email: { $ne: null }, updated_at: { $gte: L.toDate(since), $lte: L.toDate(until) } })
-        .sort({ updated_at: 1 }).toArray();
+        .find({ store_id: storeId, profile_id: { $ne: null }, updated_at: { $gte: L.toDate(since), $lte: L.toDate(until) } })
+        .sort({ updated_at: -1 }).toArray();
       if (!checkouts.length) return L.result([]);
-      const emails = [...new Set(checkouts.map((a) => String(a.email).toLowerCase()))];
-      const profiles = await ctx.db.collection('push_profiles').find({ store_id: storeId, email: { $in: emails }, merged_into: null }, { projection: { email: 1, last_order_at: 1 } }).toArray();
-      const byEmail = new Map(profiles.map((p) => [p.email, p]));
       const tokens = checkouts.map((a) => a.token).filter((t) => t !== null && t !== undefined);
       const purchased = new Set((await ctx.db.collection('push_carts').find({ cart_token: { $in: tokens }, status: 'purchased' }, { projection: { cart_token: 1 } }).toArray()).map((c) => c.cart_token));
       const done = await intentRefs(ctx, storeId, 'checkout', checkouts.map((a) => a.checkout_id));
       const out = [];
       for (const a of checkouts) {
-        const p = byEmail.get(String(a.email).toLowerCase());
-        if (!p) continue;
-        if (p.last_order_at && !(p.last_order_at < a.updated_at)) continue;
         if (purchased.has(a.token) || done.has(a.checkout_id)) continue;
-        out.push({ checkout_id: a.checkout_id, token: a.token, cart_url: a.cart_url, email: a.email, updated_at: a.updated_at, profile_id: p._id });
+        out.push({ checkout_id: a.checkout_id, token: a.token, cart_url: a.cart_url, updated_at: a.updated_at, profile_id: a.profile_id });
         if (out.length >= L.toNum(limit)) break;
       }
       return L.result(out);

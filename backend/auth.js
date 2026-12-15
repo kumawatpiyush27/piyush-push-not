@@ -141,6 +141,10 @@ function verifySsoToken(token) {
     if (!decoded || typeof decoded.shop !== 'string' || !/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/i.test(decoded.shop)) {
         throw new Error('Invalid SSO token');
     }
+    // Only short-lived tokens minted by the Shopify app (backend.server.js):
+    // a token without an expiry or role would be a key that never ends.
+    if (typeof decoded.exp !== 'number' || (decoded.role !== 'app' && decoded.role !== 'admin')) throw new Error('Invalid SSO token');
+    if (typeof decoded.iat === 'number' && decoded.exp - decoded.iat > 2 * 3600) throw new Error('Invalid SSO token');
     return decoded;
 }
 

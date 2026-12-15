@@ -23,18 +23,30 @@ const profiles = require('./profiles');
 const rewards = require('./rewards');
 const webhooks = require('./webhooks');
 const intent = require('./intent');
+const visitors = require('./visitors');
+const checkouts = require('./checkouts');
 const withdrawPage = require('./withdraw');
+const privacy = require('./privacy');
+const retention = require('./retention');
 
 const app = express();
 
 // Middleware
 app.use(cors());
 app.use(express.json({
+    limit: '1mb',   // Shopify order webhooks with many lines pass 100kb
     verify: (req, res, buf) => {
         req.rawBody = buf;
     }
 }));
 app.use(express.urlencoded({ extended: true }));
+// Broken JSON or an oversized body: a short JSON answer, never a stack trace.
+app.use((err, req, res, next) => {
+    if (err && (err.type === 'entity.parse.failed' || err.type === 'entity.too.large')) {
+        return res.status(err.type === 'entity.too.large' ? 413 : 400).json({ success: false, error: err.type === 'entity.too.large' ? 'Body too large' : 'Send valid JSON' });
+    }
+    next(err);
+});
 app.use(express.static(path.join(__dirname, 'public')));
 // Browsers ask for /favicon.ico on every dashboard page; use the Retner logo.
 app.get('/favicon.ico', (req, res) => res.redirect(301, '/logo.png'));
@@ -89,7 +101,7 @@ const initCampaignTable = async () => {
             console.log('✅ Campaigns table migrated');
         } catch (e) { console.log('Migration note:', e.message); }
 
-    } catch (e) { console.error('❌ Campaign table error:', e); }
+    } catch (e) { console.error('❌ Campaign table error:', e && e.message); }
 };
 // Init Stores Table
 const initStoresTable = async () => {
@@ -111,35 +123,17 @@ const initStoresTable = async () => {
             console.log('✅ Stores table migrated: direct_prompt_enabled added');
         } catch(e) { console.log('Migration note (stores):', e.message); }
     }
-    catch (e) { console.error('❌ Stores table error:', e); }
+    catch (e) { console.error('❌ Stores table error:', e && e.message); }
 };
 
-// Init Checkouts Table for 3-Step Automations
-const initCheckoutsTable = async () => {
-    const query = `
-        CREATE TABLE IF NOT EXISTS abandoned_checkouts (
-            id SERIAL PRIMARY KEY,
-            store_id TEXT,
-            checkout_id TEXT UNIQUE,
-            token TEXT,
-            cart_url TEXT,
-            email TEXT,
-            updated_at TIMESTAMP,
-            reminder_1_sent BOOLEAN DEFAULT FALSE,
-            reminder_2_sent BOOLEAN DEFAULT FALSE,
-            reminder_3_sent BOOLEAN DEFAULT FALSE
-        );
-    `;
-    try { await getPool().query(query); console.log('✅ Checkouts table ready'); }
-    catch (e) { console.error('❌ Checkouts table error:', e); }
-};
 
 // Service Worker - Serve Directly
 app.get('/sw.js', (req, res) => {
     res.set('Service-Worker-Allowed', '/');
     res.set('Content-Type', 'application/javascript');
     res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate'); // Force no cache
-    res.status(200).send(SERVICE_WORKER_SOURCE);
+    // The click-tracking address inside the worker follows APP_URL (AWS), not the old Vercel host.
+    res.status(200).send(SERVICE_WORKER_SOURCE.split('https://push-retner.vercel.app').join((process.env.APP_URL || 'https://push-retner.vercel.app').replace(/\/$/, '')));
 });
 
 // --- ANALYTICS TRACKING ROUTES ---
@@ -154,20 +148,18 @@ app.get('/api/track/click', async (req, res) => {
 
 // --- SHOPIFY WEBHOOK HELPERS & GDPR ---
 const verifyShopifyWebhook = (req, res, next) => {
+    // Shopify expects 401 for a bad signature. No secret or no raw body: fail closed.
     const hmac = req.get('X-Shopify-Hmac-Sha256');
-    if (!hmac) return res.status(400).send('Missing HMAC header');
+    const secret = process.env.SHOPIFY_API_SECRET;
+    if (!hmac || !secret || !req.rawBody) return res.status(401).send('Unauthorized');
     try {
-        const generatedHash = crypto
-            .createHmac('sha256', process.env.SHOPIFY_API_SECRET || '')
-            .update(req.rawBody)
-            .digest('base64');
-        if (generatedHash !== hmac) {
-            return res.status(400).send('HMAC validation failed');
-        }
+        const want = crypto.createHmac('sha256', secret).update(req.rawBody).digest();
+        const got = Buffer.from(String(hmac), 'base64');
+        if (got.length !== want.length || !crypto.timingSafeEqual(got, want)) return res.status(401).send('Unauthorized');
         next();
     } catch (e) {
-        console.error("HMAC Error:", e);
-        return res.status(500).send("Server Error Verification");
+        console.error('HMAC error:', e.message);
+        return res.status(401).send('Unauthorized');
     }
 };
 
@@ -180,12 +172,47 @@ app.post('/webhooks/shopify/redact/customer', verifyShopifyWebhook, async (req, 
     } catch (e) { console.error('Customer redact error:', e.message); }
     res.status(200).send();
 });
-app.post('/webhooks/shopify/redact/shop', verifyShopifyWebhook, (req, res) => res.status(200).send());
-app.post('/webhooks/shopify/data/customer', verifyShopifyWebhook, (req, res) => res.status(200).send());
+app.post('/webhooks/shopify/redact/shop', verifyShopifyWebhook, async (req, res) => {
+    try {
+        const b = req.body || {}; const shop = String(b.shop_domain || req.headers['x-shopify-shop-domain'] || '').split('.')[0].toLowerCase();
+        if (shop) console.log('Shop redact:', shop, 'rows removed:', await profiles.redactShop(getPool(), shop));
+    } catch (e) { console.error('Shop redact error:', e.message); return res.status(500).send(); }
+    res.status(200).send();
+});
+app.post('/webhooks/shopify/data/customer', verifyShopifyWebhook, async (req, res) => {
+    // Kept for the merchant: Settings → Privacy lists it with a data export.
+    try {
+        const b = req.body || {}; const shop = String(b.shop_domain || req.headers['x-shopify-shop-domain'] || '').split('.')[0].toLowerCase();
+        if (shop) await privacy.record(getPool(), shop, b);
+    } catch (e) { console.error('Data request error:', e.message); return res.status(500).send(); }
+    res.status(200).send();
+});
+
+// Connection-level database errors (worth a retry), as opposed to bad data or bugs.
+function isTransientDbError(e) {
+    if (!e) return false;
+    const code = String(e.code || '');
+    if (['ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT', 'EPIPE', 'ENOTFOUND', 'EAI_AGAIN', '57P01', '57P03', '53300', '08000', '08003', '08006', '08001', '40001', '40P01'].indexOf(code) !== -1) return true;
+    const name = String(e.name || '');
+    if (/^Mongo(Network|ServerSelection|NotConnected|PoolCleared)/.test(name)) return true;
+    return /timeout|connection terminated|Connection terminated|socket hang up/i.test(String(e.message || ''));
+}
 
 // 2. Track Revenue (Shopify Webhook)
 app.post('/webhooks/shopify/order', verifyShopifyWebhook, async (req, res) => {
     console.log('Webhook Received: Order Create (Verified)');
+    // Shopify delivers webhooks at least once: handle each order only once, or
+    // profile totals and campaign revenue would be counted twice.
+    // Each step that counts something claims it on its own (order, order_emit,
+    // order_revenue): a retry after a partial failure redoes only what is missing.
+    const dedupeStore = String(req.headers['x-shopify-shop-domain'] || '').split('.')[0].toLowerCase();
+    const dedupeRef = req.body && req.body.id ? String(req.body.id) : null;
+    const once = async (kind, fn) => {
+        if (!dedupeStore || !dedupeRef) return fn();
+        await intent.ensureTables(getPool());
+        if (!(await intent.claim(getPool(), dedupeStore, kind, dedupeRef))) return;
+        try { await fn(); } catch (e) { await intent.release(getPool(), dedupeStore, kind, dedupeRef).catch(() => {}); throw e; }
+    };
     try {
         const { id, total_price, landing_site, landing_site_ref, checkout_id, checkout_token, cart_token } = req.body;
 
@@ -208,18 +235,30 @@ app.post('/webhooks/shopify/order', verifyShopifyWebhook, async (req, res) => {
                 let endpointHint = null;
                 if (token) { const r = await db.query('SELECT endpoint FROM push_carts WHERE cart_token = $1 ORDER BY updated_at DESC LIMIT 1', [token]); endpointHint = r.rows[0] ? r.rows[0].endpoint : null; }
                 if (!endpointHint && token) { const r2 = await db.query('SELECT endpoint FROM subscriptions WHERE store_id = $1 AND cart_token = $2 LIMIT 1', [storeIdForOrder, token]); endpointHint = r2.rows[0] ? r2.rows[0].endpoint : null; }
-                const op = await profiles.fromOrder(db, storeIdForOrder, req.body, endpointHint);
+                const vid = visitors.vidOfOrder(req.body);
+                const vidProfile = vid ? await visitors.profileOf(db, storeIdForOrder, vid) : null;
+                const op = await profiles.fromOrder(db, storeIdForOrder, req.body, endpointHint, vidProfile);
+                // Third-party checkouts (GoKwik, Shopflo, …) end in a Shopify order: stop their recovery.
+                { const o = req.body || {}; await checkouts.markOrdered(db, storeIdForOrder, { phone: o.phone || (o.billing_address && o.billing_address.phone) || (o.shipping_address && o.shipping_address.phone) || (o.customer && o.customer.phone),
+                    email: o.email || o.contact_email || (o.customer && o.customer.email), cartToken: o.cart_token, orderId: o.name || (o.id != null ? String(o.id) : null), total: o.total_price }).catch((e) => console.error('Checkout recovery stop failed:', e.message)); }
+                if (op && op.id && vid) await visitors.afterResolve(db, storeIdForOrder, vid, op.id, 'order', String(req.body.id || '')).catch((e) => console.error('Visitor link (order) failed:', e.message));
                 if (op && op.id) {
                     const { rows: pr } = await db.query('SELECT * FROM push_profiles WHERE id = $1', [op.id]);
                     const o = req.body || {};
-                    if (pr[0]) await webhooks.emit(db, storeIdForOrder, 'order.placed', { customer: intent.customerOf(pr[0]), order: {
+                    if (pr[0]) await once('order_emit', () => webhooks.emit(db, storeIdForOrder, 'order.placed', { customer: intent.customerOf(pr[0]), order: {
                         id: String(o.id), name: o.name || null, total: parseFloat(o.total_price || 0) || 0, currency: o.currency || null,
                         item_count: Array.isArray(o.line_items) ? o.line_items.reduce((n, li) => n + (Number(li.quantity) || 0), 0) : null,
                         discount_codes: Array.isArray(o.discount_codes) ? o.discount_codes.map((d) => d.code).filter(Boolean) : [],
-                        created_at: o.created_at || null } });
+                        created_at: o.created_at || null } }));
                 }
             }
-        } catch (pe) { console.error('Profile from order failed:', pe.message); }
+        } catch (pe) {
+            console.error('Profile from order failed:', pe.message);
+            // Database briefly unreachable: answer 500 (before campaign revenue is
+            // counted) so Shopify sends the order again. A code error is not retried:
+            // Shopify drops a webhook subscription that keeps failing.
+            if (isTransientDbError(pe)) throw pe;
+        }
 
         // 1. Identify Campaign
         let campaignId = null;
@@ -230,27 +269,15 @@ app.post('/webhooks/shopify/order', verifyShopifyWebhook, async (req, res) => {
             campaignId = parseInt(match[1]);
             console.log(`💰 Attributing Order ${id} to Campaign ${campaignId}. Value: ${total_price}`);
 
-            const db = getPool();
-            // Update Revenue (Add to existing)
-            await db.query('UPDATE campaigns SET revenue = revenue + $1 WHERE id = $2', [parseFloat(total_price || 0), campaignId]);
-
-            // 2. TAG ORDER on Shopify (Via Remix App)
-            const shopDomain = req.headers['x-shopify-shop-domain'];
-
-            if (shopDomain) {
-                // Call Remix App Internal API to Tag
-                fetch('https://retner-smart-push.vercel.app/api/mark-push-order', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ shop: shopDomain, orderId: id })
-                }).catch(err => console.error('Tagging Call Failed:', err.message));
-            }
+            // Revenue of this store's own campaign only, once per order.
+            await once('order_revenue', () => getPool().query('UPDATE campaigns SET revenue = revenue + $1 WHERE id = $2 AND store_id = $3', [parseFloat(total_price || 0), campaignId, dedupeStore]));
         } else {
             console.log('No Push Attribution found for Order', id);
         }
         res.status(200).send('OK');
     } catch (e) {
-        console.error('Webhook Error', e);
+        console.error('Order webhook error:', e.message);
+        // Shopify retries; steps already done are claimed and skipped.
         res.status(500).send('Error');
     }
 });
@@ -267,12 +294,18 @@ app.get('/admin', (req, res) => {
 
 // Legacy direct subscribe endpoints (the Shopify app proxy handles real
 // storefront traffic). Only real Web Push endpoints are accepted.
+// Old storefront scripts. Only through Shopify's signed app proxy: the store comes
+// from the signature and a customer id is never taken from the browser.
 async function legacySubscribe(req, res) {
+    if (!withdrawPage.verifyProxy(req.query, process.env.SHOPIFY_API_SECRET)) return res.status(401).json({ success: false, error: 'unauthorized' });
     try {
-        if (!automations.isValidPushEndpoint(req.body && req.body.endpoint) || !req.body.keys) {
+        const b = req.body || {};
+        if (!automations.isValidPushEndpoint(b.endpoint) || !b.keys || typeof b.keys !== 'object') {
             return res.status(400).json({ success: false, error: 'Invalid subscription' });
         }
-        await SubscriptionModel.create({ ...req.body, cartToken: automations.normalizeCartToken(req.body.cartToken) });
+        const proxyCustomer = /^\d{1,20}$/.test(String(req.query.logged_in_customer_id || '')) ? String(req.query.logged_in_customer_id) : null;
+        await SubscriptionModel.create({ endpoint: b.endpoint, keys: { p256dh: String(b.keys.p256dh || ''), auth: String(b.keys.auth || '') },
+            storeId: withdrawPage.storeOf(req.query), customerId: proxyCustomer, cartToken: automations.normalizeCartToken(b.cartToken) });
         res.json({ success: true });
     } catch (err) {
         console.error('Subscribe error:', err.message);
@@ -282,14 +315,50 @@ async function legacySubscribe(req, res) {
 app.post('/subscribe', legacySubscribe);
 app.post('/apps/push/subscribe', legacySubscribe);
 
-app.post('/apps/push/link-cart', async (req, res) => {
+// Storefront event collector, reached through the Shopify app proxy (same origin
+// for the shop, signed by Shopify). Events from here never identify a shopper on
+// their own: identification needs the popup, a login or checkout.
+// Requests come through Shopify's proxy, so the client IP is not usable: limit per
+// visitor and per store instead (per minute, per server instance).
+const collectorPerVisitor = require('./rateLimit').create({ max: parseInt(process.env.COLLECTOR_MAX_PER_VISITOR, 10) || 60 });
+const collectorPerStore = require('./rateLimit').create({ max: parseInt(process.env.COLLECTOR_MAX_PER_STORE, 10) || 6000 });
+app.post('/apps/push/e', express.text({ type: ['text/plain', 'application/octet-stream'], limit: '64kb' }), async (req, res) => {
+    if (!withdrawPage.verifyProxy(req.query, process.env.SHOPIFY_API_SECRET)) return res.status(401).end();
+    const storeId = withdrawPage.storeOf(req.query);
+    let body = req.body;
+    if (typeof body === 'string') { try { body = JSON.parse(body); } catch { return res.status(400).end(); } }
+    const vid = body && typeof body.vid === 'string' ? body.vid.slice(0, 64) : '';
+    if (!collectorPerStore(storeId) || !collectorPerVisitor(storeId + ':' + vid)) return res.status(429).set('Retry-After', '60').end();
     try {
-        const { endpoint, cartToken, customerId } = req.body || {};
+        const r = await visitors.ingest(getPool(), storeId, body, { source: 'script', userAgent: req.get('user-agent') });
+        res.status(r.error ? 400 : 204).end();
+    } catch (e) { console.error('Collector error:', e.message); res.status(500).end(); }
+});
+
+// Third-party checkout webhooks (GoKwik, Shopflo, FlexyPe, Shiprocket Checkout, …).
+// The secret in the path identifies the store; see checkouts.js.
+const checkoutHookLimit = require('./rateLimit').create({ max: parseInt(process.env.CHECKOUT_HOOK_MAX_PER_MIN, 10) || 600 });
+app.post('/hooks/checkout/:provider/:secret', express.text({ type: ['text/plain'], limit: '256kb' }), async (req, res) => {
+    if (!checkoutHookLimit(req.params.secret)) return res.status(429).set('Retry-After', '60').json({ ok: false });
+    let body = req.body;
+    if (typeof body === 'string') { try { body = JSON.parse(body); } catch { return res.status(400).json({ ok: false, error: 'Send JSON' }); } }
+    try {
+        const r = await checkouts.receive(getPool(), req.params.provider, req.params.secret, body);
+        if (r.status === 404) return res.status(404).json({ ok: false });
+        res.json({ ok: true, result: r.result });
+    } catch (e) { console.error('Checkout webhook error:', e.message); res.status(500).json({ ok: false }); }   // 5xx: the checkout retries
+});
+
+app.post('/apps/push/link-cart', async (req, res) => {
+    if (!withdrawPage.verifyProxy(req.query, process.env.SHOPIFY_API_SECRET)) return res.status(401).json({ error: 'unauthorized' });
+    try {
+        const { endpoint, cartToken } = req.body || {};
         const token = automations.normalizeCartToken(cartToken);
         if (!automations.isValidPushEndpoint(endpoint) || !token) return res.status(400).json({ error: 'Missing endpoint or cartToken' });
+        const customerId = /^\d{1,20}$/.test(String(req.query.logged_in_customer_id || '')) ? String(req.query.logged_in_customer_id) : null;
         await getPool().query(
             'UPDATE subscriptions SET cart_token = $1, customer_id = COALESCE($2, customer_id), last_seen_at = NOW() WHERE endpoint = $3',
-            [token, customerId ? String(customerId).slice(0, 40) : null, endpoint]
+            [token, customerId, endpoint]
         );
         res.json({ success: true });
     } catch (error) {
@@ -368,7 +437,7 @@ app.get('/apps/push/config', async (req, res) => {
             res.json({ success: true, direct_prompt_enabled: false });
         }
     } catch (error) {
-        console.error('Config fetch error:', error);
+        console.error('Config fetch error:', error && error.message);
         res.status(500).json({ success: false, error: error.message });
     }
 });
@@ -620,7 +689,7 @@ app.get('/my-store/stats', async (req, res) => {
             entitlements: ent
         });
     } catch (e) {
-        console.error('Stats Error:', e);
+        console.error('Stats Error:', e && e.message);
         res.status(500).json({ error: e.message, subscribers: 0, campaigns: 0, totalImpressions: 0, totalRevenue: 0, recentCampaigns: [] });
     }
 });
@@ -836,6 +905,14 @@ app.post('/my-store/lead', async (req, res) => {
         const ent = await entitlements.get(getPool(), req.storeId);
         if (!ent.lead_popup_unlocked) return res.status(403).json({ success: false, error: 'Lead capture is not included in this plan.' });
         const db = getPool();
+        // Shared across instances: per shopper IP, per typed number/email, per store.
+        const rl = require('./rateLimit');
+        const typed = crypto.createHash('sha256').update(String(b.phone || '') + '|' + String(b.email || '')).digest('hex').slice(0, 24);
+        const ip = typeof b.client_ip === 'string' ? b.client_ip.slice(0, 64) : '';
+        const allowed = (!ip || await rl.allowShared(db, `lead:ip:${req.storeId}:${ip}`, { windowMs: 600000, max: 10 }))
+            && (await rl.allowShared(db, `lead:id:${req.storeId}:${typed}`, { windowMs: 3600000, max: 5 }))
+            && (await rl.allowShared(db, `lead:store:${req.storeId}`, { windowMs: 60000, max: 600 }));
+        if (!allowed) return res.status(429).set('Retry-After', '600').json({ success: false, error: 'Too many tries. Please wait a few minutes.' });
         // Consent wording and channels come from the saved popup, not from the browser.
         const settings = await popups.get(db, req.storeId);
         const lead = settings.lead;
@@ -845,10 +922,18 @@ app.post('/my-store/lead', async (req, res) => {
             consentText: lead.consent_text, consentChannels: lead.consent_channels, noticeVersion, preset: lead.preset, game: lead.game,
             endpoint: b.endpoint, customerId: b.customer_id, country: b.country || lead.country, page: b.page,
             ip: b.client_ip, userAgent: b.user_agent, eventTs: b.event_ts,
+            visitorProfileId: visitors.validVid(b.vid) ? await visitors.profileOf(db, req.storeId, b.vid) : null,
         });
+        if (visitors.validVid(b.vid)) {
+            // Typed details of someone else's contact stay a hint on this browser.
+            const link = r.weak ? visitors.setHint(db, req.storeId, b.vid, r.phone) : visitors.afterResolve(db, req.storeId, b.vid, r.id, 'popup_lead');
+            await Promise.resolve(link).catch((e) => console.error('Visitor link (lead) failed:', e.message));
+        }
         let reward = null;
         try { reward = await rewards.issue(db, req.storeId, lead, { profileId: r.id }); }
         catch (e) { console.error('Reward issue error:', e.message); }
+        // A code already given to that contact is not shown to another browser.
+        const showReward = reward && !(r.weak && reward.reused);
         // Webhook: phone/email go out only for channels the shopper agreed to.
         const customer = { profile_id: r.id, consent: { whatsapp: r.granted.includes('whatsapp'), sms: r.granted.includes('sms'), email: r.granted.includes('email') }, verified: false };
         if (r.phone && (customer.consent.whatsapp || customer.consent.sms)) customer.phone = r.phone;
@@ -858,8 +943,8 @@ app.post('/my-store/lead', async (req, res) => {
         webhooks.emit(db, req.storeId, 'lead.captured', data).catch((e) => console.error('Webhook emit error:', e.message));
         if (reward && !reward.reused) webhooks.emit(db, req.storeId, 'reward.claimed', data).catch((e) => console.error('Webhook emit error:', e.message));
         res.json({
-            success: true, contact_id: r.id, consented: r.granted,
-            reward: reward ? { code: reward.code, label: reward.label, type: reward.type, value: reward.value, prize_index: reward.prize_index, expires_at: reward.expires_at, reused: reward.reused } : null,
+            success: true, consented: r.granted,
+            reward: showReward ? { code: reward.code, label: reward.label, type: reward.type, value: reward.value, prize_index: reward.prize_index, expires_at: reward.expires_at, reused: reward.reused } : null,
         });
     } catch (e) { res.status(e.status || 500).json({ success: false, error: e.status ? e.message : 'Could not save' }); }
 });
@@ -949,8 +1034,119 @@ app.post('/webhooks/inbound/consent', async (req, res) => {
     } catch (e) { console.error('Inbound consent error:', e.message); res.status(500).json({ success: false, error: 'Could not save' }); }
 });
 app.post('/my-store/identify', async (req, res) => {
-    try { const r = await profiles.identify(getPool(), req.storeId, { endpoint: req.body && req.body.endpoint, customerId: req.body && req.body.customer_id }); res.json({ success: true, contact_id: r ? r.id : null }); }
+    try {
+        const b = req.body || {};
+        let r;
+        if (visitors.validVid(b.vid) && b.customer_id) {
+            r = await visitors.identify(getPool(), req.storeId, b.vid, { endpoint: b.endpoint, customerId: b.customer_id }, 'customer_login');
+        } else {
+            r = await profiles.identify(getPool(), req.storeId, { endpoint: b.endpoint, customerId: b.customer_id });
+            // No customer yet: a push subscription on this browser links the visitor's history.
+            if (visitors.validVid(b.vid) && b.endpoint) await visitors.pushLink(getPool(), req.storeId, b.vid, b.endpoint).catch((e) => console.error('Visitor push link failed:', e.message));
+        }
+        res.json({ success: true, contact_id: r ? r.id : null });
+    }
     catch (e) { res.status(e.status || 500).json({ success: false, error: 'Could not save' }); }
+});
+
+// Storefront and checkout events relayed by the Shopify app (Web Pixel), with its
+// app token. Checkout contact and login events from here may identify a visitor.
+app.post('/my-store/track', async (req, res) => {
+    try {
+        const source = req.body && req.body.source === 'server' ? 'server' : 'pixel';
+        const r = await visitors.ingest(getPool(), req.storeId, req.body, { source, userAgent: req.body && req.body.ua });
+        if (r.error) return res.status(400).json({ success: false, error: r.error });
+        res.json({ success: true, accepted: r.accepted, contact_id: r.profile_id || null });
+    } catch (e) { console.error('Track relay error:', e.message); res.status(500).json({ success: false, error: 'Could not save' }); }
+});
+
+// Contact page: storefront activity and how the shopper was identified.
+app.get('/my-store/contacts/:id/activity', async (req, res) => {
+    try {
+        const ent = await entitlements.get(getPool(), req.storeId);
+        const db = getPool();
+        const events = await visitors.timeline(db, req.storeId, req.params.id, { limit: req.query.limit, before: req.query.before });
+        const identity = await visitors.identityOf(db, req.storeId, req.params.id);
+        const id = await profiles.canonical(db, parseInt(req.params.id, 10) || 0);
+        identity.merges = id ? (await profiles.merges(db, req.storeId, id)).map((m) => (ent.contacts_unlocked ? m : Object.assign({}, m, { other: Object.assign(maskContact(m.other), { masked: undefined }) }))) : [];
+        res.json({ success: true, contacts_unlocked: ent.contacts_unlocked, events, identity });
+    } catch (e) { console.error('Contact activity error:', e.message); res.status(500).json({ success: false, error: 'Could not load activity' }); }
+});
+
+// Checkout connectors: the merchant picks their checkout, gets a webhook URL to paste there.
+const checkoutErr = (res, e, what) => { if (!e.status) console.error(what, e.message); res.status(e.status || 500).json(Object.assign({ success: false, error: e.status ? e.message : 'Something went wrong' }, e.code && e.status ? { code: e.code } : {})); };
+app.get('/my-store/checkouts/connectors', async (req, res) => {
+    try {
+        const providers = Object.keys(checkouts.PROVIDERS).map((k) => ({ id: k, name: checkouts.PROVIDERS[k].name, steps: checkouts.PROVIDERS[k].steps }));
+        res.json({ success: true, providers, fields: checkouts.FIELDS, connectors: await checkouts.list(getPool(), req.storeId), report: await checkouts.report(getPool(), req.storeId, { days: 30 }) });
+    } catch (e) { checkoutErr(res, e, 'Checkout connectors error:'); }
+});
+app.post('/my-store/checkouts/connectors', async (req, res) => {
+    try { res.json({ success: true, connector: await checkouts.connect(getPool(), req.storeId, String((req.body && req.body.provider) || '')) }); }
+    catch (e) { checkoutErr(res, e, 'Checkout connect error:'); }
+});
+// Customer data requests from Shopify (customers/data_request).
+app.get('/my-store/privacy/requests', async (req, res) => {
+    try { res.json({ success: true, requests: await privacy.list(getPool(), req.storeId) }); }
+    catch (e) { checkoutErr(res, e, 'Privacy requests error:'); }
+});
+app.get('/my-store/privacy/requests/:id/export', async (req, res) => {
+    try {
+        const r = await privacy.exportOf(getPool(), req.storeId, req.params.id);
+        res.setHeader('Content-Disposition', `attachment; filename="data-request-${r.request.id}.json"`);
+        res.json(r);
+    } catch (e) { checkoutErr(res, e, 'Privacy export error:'); }
+});
+app.post('/my-store/privacy/requests/:id/done', async (req, res) => {
+    try { res.json({ success: true, request: await privacy.done(getPool(), req.storeId, req.params.id) }); }
+    catch (e) { checkoutErr(res, e, 'Privacy request update error:'); }
+});
+app.patch('/my-store/checkouts/connectors/:provider', async (req, res) => {
+    try { res.json({ success: true, connector: await checkouts.update(getPool(), req.storeId, req.params.provider, req.body || {}) }); }
+    catch (e) { checkoutErr(res, e, 'Checkout connector update error:'); }
+});
+app.post('/my-store/checkouts/connectors/:provider/rotate', async (req, res) => {
+    try { res.json({ success: true, connector: await checkouts.rotate(getPool(), req.storeId, req.params.provider) }); }
+    catch (e) { checkoutErr(res, e, 'Checkout connector rotate error:'); }
+});
+app.delete('/my-store/checkouts/connectors/:provider', async (req, res) => {
+    try { res.json({ success: await checkouts.disconnect(getPool(), req.storeId, req.params.provider) }); }
+    catch (e) { checkoutErr(res, e, 'Checkout disconnect error:'); }
+});
+app.get('/my-store/checkouts/connectors/:provider/log', async (req, res) => {
+    try {
+        const ent = await entitlements.get(getPool(), req.storeId);
+        let rows = await checkouts.log(getPool(), req.storeId, req.params.provider, { limit: req.query.limit });
+        // Locked contacts: no raw payloads (they carry phone and email), masked contact columns.
+        if (!ent.contacts_unlocked) rows = rows.map((r) => Object.assign({}, r, maskContact({ phone: r.phone, email: r.email }), { payload: null, masked: true }));
+        res.json({ success: true, contacts_unlocked: ent.contacts_unlocked, events: rows });
+    } catch (e) { checkoutErr(res, e, 'Checkout log error:'); }
+});
+
+// Undo a merge: the two people become separate contacts again and are never
+// merged automatically after that.
+app.post('/my-store/contacts/:id/unmerge', async (req, res) => {
+    try {
+        const r = await profiles.unmerge(getPool(), req.storeId, req.body && req.body.merge_id, 'dashboard');
+        res.json({ success: true, contact_id: r.winner, restored_contact_id: r.loser });
+    } catch (e) {
+        if (!e.status) console.error('Unmerge error:', e.message);
+        res.status(e.status || 500).json({ success: false, error: e.status ? e.message : 'Could not undo the merge' });
+    }
+});
+
+// Anonymous visitors (not identified yet) and their events.
+app.get('/my-store/visitors', async (req, res) => {
+    try { res.json({ success: true, visitors: await visitors.anonymous(getPool(), req.storeId, { limit: req.query.limit, offset: req.query.offset }) }); }
+    catch (e) { console.error('Visitors API error:', e.message); res.status(500).json({ success: false, error: 'Could not load visitors' }); }
+});
+app.get('/my-store/visitors/:vid/events', async (req, res) => {
+    try { res.json({ success: true, events: await visitors.visitorEvents(getPool(), req.storeId, req.params.vid, { limit: req.query.limit }) }); }
+    catch (e) { console.error('Visitors API error:', e.message); res.status(500).json({ success: false, error: 'Could not load events' }); }
+});
+app.get('/my-store/identification', async (req, res) => {
+    try { res.json(Object.assign({ success: true }, await visitors.stats(getPool(), req.storeId, { days: req.query.days }))); }
+    catch (e) { console.error('Visitors API error:', e.message); res.status(500).json({ success: false, error: 'Could not load identification stats' }); }
 });
 
 // Ideas feed (see tips.js): ?surface=home|loading|creator|app, ?n=1..6
@@ -1063,43 +1259,17 @@ app.post('/my-store/campaign-test', async (req, res) => {
 /*                     ABANDONED CART WEBHOOK (New)                           */
 /* -------------------------------------------------------------------------- */
 app.post('/webhooks/shopify/checkouts', verifyShopifyWebhook, async (req, res) => {
-    // console.log('Checkout Hook Recieved'); // Debug
+    // The store comes from Shopify's signed header (brand.myshopify.com), never from
+    // the storefront domain, which is the brand's own domain on most stores.
     const shopDomain = req.headers['x-shopify-shop-domain'];
     if (!shopDomain) return res.status(200).send('No Shop Header');
-
-    const { id, updated_at, abandoned_checkout_url, customer, email, cart_token, token } = req.body;
-    await initCheckoutsTable();
-
+    const storeId = String(shopDomain).split('.')[0].toLowerCase();
     try {
-        const db = getPool();
-        // Resolve Store ID from Subscriptions (assuming domain matches)
-        // Note: This relies on at least one subscriber having visited from this domain.
-        // A better way is to query the 'stores' table if it has domains, but currently it seems sparse.
-        // We fallback to subscriptions lookup.
-        const subRes = await db.query('SELECT store_id FROM subscriptions WHERE store_domain = $1 LIMIT 1', [shopDomain]);
-
-        if (subRes.rows.length === 0) {
-            // Try to fuzzy match from stores table just in case
-            // console.log('No subscription found for domain', shopDomain);
-            return res.status(200).send('No Store Found');
-        }
-
-        const storeId = subRes.rows[0].store_id;
-
-        // Upsert Checkout
-        const activeToken = cart_token || token;
-        await db.query(`
-            INSERT INTO abandoned_checkouts 
-            (store_id, checkout_id, token, cart_url, email, updated_at)
-            VALUES ($1, $2, $3, $4, $5, $6)
-            ON CONFLICT (checkout_id) DO UPDATE SET 
-            updated_at = EXCLUDED.updated_at,
-            cart_url = EXCLUDED.cart_url,
-            email = EXCLUDED.email,
-            token = COALESCE(EXCLUDED.token, abandoned_checkouts.token)
-        `, [storeId, id.toString(), activeToken, abandoned_checkout_url, email || (customer ? customer.email : null), updated_at]);
-
-    } catch (e) { console.error('Checkout Hook Error', e); }
+        await checkouts.fromShopify(getPool(), storeId, req.body);
+    } catch (e) {
+        console.error('Checkout webhook error:', e.message);
+        return res.status(500).send('Error');   // Shopify retries
+    }
     res.status(200).send('OK');
 });
 
@@ -1337,9 +1507,16 @@ async function cronHandler(req, res) {
         catch (e) { console.error('Intent webhook error:', e.message); summary.intent = { error: e.message }; }
         try { summary.webhooks = await webhooks.deliverDue(getPool(), { limit: 200 }); }
         catch (e) { console.error('Webhook delivery error:', e.message); summary.webhooks = { error: e.message }; }
+        // Retention: events after 90 days, never-identified visitors after 180 (once an hour).
+        if (new Date().getUTCMinutes() < 5) {
+            try { summary.purge = await visitors.purge(getPool()); summary.purge.checkouts = await checkouts.purge(getPool()); summary.purge.other = await retention.purge(getPool()); }
+            catch (e) { console.error('Visitor purge error:', e.message); summary.purge = { error: e.message }; }
+            try { summary.merges_repaired = await retention.repairMerges(getPool()); }
+            catch (e) { console.error('Merge repair error:', e.message); }
+        }
         res.json({ success: true, summary });
     } catch (e) {
-        console.error('Cron Error', e);
+        console.error('Cron Error', e && e.message);
         res.status(500).json({ success: false, error: e.message });
     }
 }
@@ -1804,7 +1981,7 @@ app.post('/api/super/delete-store', auth.requireSuper, async (req, res) => {
         await db.query('DELETE FROM stores WHERE store_id = $1', [storeId]);
         res.json({ success: true });
     } catch (e) {
-        console.error("Delete Store Error:", e);
+        console.error("Delete Store Error:", e && e.message);
         res.status(500).json({ success: false, error: e.message });
     }
 });
@@ -1836,7 +2013,7 @@ app.get('/privacy', (req, res) => {
         </head>
         <body>
             <h1>Privacy Policy</h1>
-            <p class="update-date">Last updated: December 7, 2026</p>
+            <p class="update-date">Last updated: December 12, 2026</p>
 
             <p>Retner Smart Push ("we", "us", or "our") provides a web push notification service for Shopify merchants. This Privacy Policy describes how we collect, use, and handle your personal information when you use our app.</p>
 
@@ -1851,11 +2028,14 @@ app.get('/privacy', (req, res) => {
                 <li>If the merchant turns on order detection: completed-order events (order ID, total and products)</li>
             </ul>
             <p><strong>From shoppers who fill in the store's sign-up popup:</strong> the phone number or email you enter, and the channels you agreed to (for example WhatsApp or SMS). The consent box is never pre-ticked. We keep a record of each consent and withdrawal: when it happened, the exact words you were shown, the page, and a one-way hash of your IP address and browser.</p>
+            <p><strong>Browsing on the store (only after you allow analytics in the store's cookie banner, where the store shows one):</strong> a random visitor id kept in a first-party cookie, the pages and products you viewed, cart changes, checkout steps and the campaign that brought you (UTM tags, referrer). It stays anonymous until you identify yourself on that store (sign in, fill in the popup, or place an order); after that it is linked to your profile on that store. If you decline or withdraw analytics consent, the script stops and deletes its cookie and stored ids. Anonymous browsing data is deleted after 180 days.</p>
+            <p><strong>From the store's checkout:</strong> if the store uses a third-party checkout (for example GoKwik, Shopflo, FlexyPe, Shiprocket Checkout or Breeze), that checkout may send us the phone, email, cart and whether you opted in to WhatsApp, so the store can remind you about a checkout you did not finish. A phone number typed in the browser is never used on its own to decide who you are.</p>
             <p><strong>From the merchant's Shopify orders:</strong> when you place an order, the name, email and phone on it are linked to your profile on that store so the merchant sees one record per shopper. Being a customer does not by itself sign you up for marketing.</p>
 
             <h2>2. How We Use It</h2>
             <ul>
                 <li>Send the push notifications and reminders you opted into on that store (cart, viewed products, new arrivals).</li>
+                <li>Tell the store about a checkout you left unfinished. By default this goes only to shoppers who agreed to messages. A merchant may choose to include shoppers who did not opt in, only after confirming that they have their own lawful basis to message them; a channel you withdrew from is never used.</li>
                 <li>Give you the reward the popup offered (for example a discount code).</li>
                 <li>Send your contact details and shopping activity to the messaging tools the merchant connects (such as their WhatsApp, SMS or email platform), only for the channels you agreed to, so they can message you. A merchant can also choose to send events without any phone number or email.</li>
                 <li>Show the merchant analytics and their list of contacts.</li>
@@ -1865,15 +2045,24 @@ app.get('/privacy', (req, res) => {
             <h2>3. Sharing</h2>
             <p>We share data only with the merchant, with the tools the merchant connects as described above, and with service providers that host and run the app for us (hosting, database, push delivery services of your browser). We do not sell personal data.</p>
 
-            <h2>4. Your Choices and Rights</h2>
+            <h2>4. How Long We Keep It</h2>
+            <ul>
+                <li>Storefront events: 90 days. Visitors who never identified themselves: 180 days.</li>
+                <li>Third-party checkout records: 90 days; their raw webhook payloads: 30 days.</li>
+                <li>Copies of events sent to the merchant's connected tools: 30 days.</li>
+                <li>A contact's profile: while the merchant uses the app, until you ask for deletion, or until 48 hours after the merchant uninstalls it (then all of that store's data is deleted).</li>
+                <li>Consent records: kept as proof, with only a one-way hash of the phone or email after deletion.</li>
+            </ul>
+
+            <h2>5. Your Choices and Rights</h2>
             <ul>
                 <li><strong>Stop marketing messages:</strong> reply STOP on WhatsApp or SMS, use the unsubscribe link in an email, or visit <code>/apps/push/withdraw</code> on the store's website. Withdrawing is as easy as agreeing.</li>
                 <li><strong>Stop push notifications:</strong> block notifications for the store in your browser's site settings.</li>
-                <li><strong>Access, correction or deletion:</strong> contact the store, or us at the address below. When Shopify sends us a customer data deletion request, we delete that shopper's profile; the consent log keeps only a one-way hash of the phone or email as proof that consent was given or withdrawn.</li>
+                <li><strong>Access, correction or deletion:</strong> contact the store, or us at the address below. When Shopify sends us a customer data request, the merchant sees it in the app and can download the data we hold about you to send to you. When Shopify sends a deletion request, we delete that shopper's profile, browsing history, checkout records and the copies sent to connected tools; the consent log keeps only a one-way hash of the phone or email as proof that consent was given or withdrawn.</li>
             </ul>
             <p>If you are unhappy with how your data is handled, you can complain to the merchant, to us, or to the data protection authority in your country.</p>
 
-            <h2>5. Contact Us</h2>
+            <h2>6. Contact Us</h2>
             <p>If you have questions about this Privacy Policy, please contact us at: <strong>Koregrowtech@gmail.com</strong></p>
         </body>
         </html>

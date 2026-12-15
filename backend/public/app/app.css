@@ -11,7 +11,7 @@
 /* 2. Tokens */
 :root{
   --base:#FAFAF7;--surface:#FFFFFF;--sunk:#F3F2EC;--line:#ECEBE5;--line2:#DFDED7;
-  --ink:#202923;--ink2:#565E58;--ink3:#8B928D;--ink4:#B9BEBA;
+  --ink:#202923;--ink2:#565E58;--ink3:#666D68;--ink4:#B9BEBA;
   --kt:#E3F5EA;--k:#25B865;--kd:#0E7C45;
   --pt:#FFE7E2;--p:#FF8A7A;--pd:#E8335E;
   --mt:#FFF1CC;--m:#FFB21E;--md:#F25C0C;
@@ -62,27 +62,27 @@ h1 em,h2 em,h3 em{color:var(--kd);font-weight:400}
 .btn.line{background:transparent;border-color:rgba(255,255,255,.7);color:#fff}
 .btn.line:hover{background:rgba(255,255,255,.12);border-color:#fff}
 .btn.ghost{border-color:transparent;background:transparent}
-.btn.danger{color:var(--pd);border-color:#F6C9CF}
+.btn.danger{color:#C2183F;border-color:#F6C9CF}
 .btn.sm{height:32px;padding:0 14px;font-size:12.5px}
 .btn.lg{height:46px;font-size:14px}
 .btn.block{width:100%}
 .chip{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 12px;border-radius:999px;font-size:12.5px;font-weight:500;white-space:nowrap;background:var(--sunk);color:var(--ink2);vertical-align:middle}
 .chip.sm{height:22px;padding:0 9px;font-size:11.5px}
-.chip.ok{background:var(--k);color:#fff}
+.chip.ok{background:var(--kd);color:#fff}
 .chip.rec{background:var(--p);color:#fff}
 .chip.cv{background:var(--kt);border:1px solid var(--kd);color:var(--kd)}
 .chip.data{background:var(--mt);color:var(--ink)}
 .chip.out{border:1px solid var(--ink);background:#fff;color:var(--ink)}
-.chip.mute{background:var(--sunk);color:var(--ink4)}
+.chip.mute{background:var(--sunk);color:var(--ink3);box-shadow:inset 0 0 0 1px var(--line2)}
 .chip.warn{background:var(--mt);color:#9A5B00}
-.chip.bad{background:var(--pt);color:var(--pd)}
+.chip.bad{background:var(--pt);color:#C2183F}
 .chip.ghost{background:rgba(255,255,255,.2);color:#fff;border:1px solid rgba(255,255,255,.4)}
 .seg{display:inline-flex;background:#fff;border:1px solid var(--line);border-radius:999px;padding:3px;max-width:100%;overflow-x:auto;scrollbar-width:none}
 .seg::-webkit-scrollbar{display:none}
 .seg button{height:32px;padding:0 14px;border-radius:999px;font-size:13px;font-weight:500;color:var(--ink3);white-space:nowrap;flex:none}
 .seg button:hover{color:var(--ink)}
 .seg button.on,.seg button.active{background:var(--ink);color:#fff}
-.seg button span{opacity:.6;margin-left:5px}
+.seg button span{opacity:.85;margin-left:5px}
 .link{font-size:13px;font-weight:500;display:inline-flex;gap:6px;align-items:center;color:var(--ink)}
 .link:hover{color:var(--kd)}
 .dot{width:7px;height:7px;border-radius:50%;background:var(--k);display:inline-block}
@@ -844,4 +844,58 @@ input[type=range]{accent-color:var(--kd);width:100%}
 .wh-code{display:block;padding:10px 12px;border-radius:10px;background:var(--sunk);font-size:12.5px;line-height:1.6;word-break:break-all}
 #whSecret code{font-size:13px;padding:4px 8px;border-radius:8px;background:#fff}
 @media (max-width:720px){.wh-events{grid-template-columns:1fr}}
+.ck-row{display:flex;gap:8px;align-items:center}.ck-row .wh-code{flex:1}
+.ck-conn{padding:4px 24px 22px;border-top:1px solid var(--line)}.ck-conn:first-of-type{border-top:0}
+.ck-conn h4{display:flex;gap:8px;align-items:center;margin:16px 0 10px}
+.ck-steps{margin:10px 0 0;font-size:13px;color:var(--ink-2,#555);line-height:1.55}
+.ck-map{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px;margin-top:10px}
+.ck-pre{max-height:260px;overflow:auto;padding:10px 12px;border-radius:10px;background:var(--sunk);font-size:12px;line-height:1.5;white-space:pre-wrap;word-break:break-all}
+@media (max-width:720px){.ck-map{grid-template-columns:1fr}}
 .wh-acts{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;max-width:300px;margin-left:auto}
+
+.ck-aud{margin-top:14px;display:flex;flex-direction:column;gap:8px}
+.ck-aud>b{font-size:13px}
+.ck-aud-opt{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--line);border-radius:10px;cursor:pointer}
+.ck-aud-opt.on{border-color:var(--k);background:var(--kt)}
+.ck-aud-opt input{margin-top:3px}
+.ck-aud-opt>span{display:flex;flex-direction:column;gap:2px;font-size:13px}
+.ck-aud-t{font-weight:600}
+.ck-checks{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:6px}
+.ck-check{display:flex;gap:8px;align-items:flex-start;font-size:13px}
+.ck-check.ok{color:#1A7F4B}
+.ck-check.warn{color:#9A5B00}
+.ck-check span{color:inherit}
+
+/* Fixes from the UI test pass (contrast, keyboard, mobile) */
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.tbl tr.click:focus-visible{outline:2px solid var(--ink);outline-offset:-2px}
+.tbl tr.click:focus-visible td{background:#FCFCFA}
+#contactDetail:focus{outline:none}
+.c-search{width:280px}
+#contactsAnonHint{font-size:12.5px;align-self:center}
+.ck-aud{border:0;margin:14px 0 0;padding:0;min-width:0}
+.ck-aud>legend{font-size:13px;font-weight:600;padding:0;margin-bottom:8px}
+.ck-aud-opt .muted{color:var(--ink2)}
+.ck-aud-opt:focus-within{outline:2px solid var(--ink);outline-offset:1px}
+.ck-aud-ack{padding:12px;border:1px solid #F2C46B;background:var(--mt);border-radius:10px}
+.ck-ack{display:flex;gap:10px;align-items:flex-start;font-size:13px;line-height:1.45;cursor:pointer;color:var(--ink)}
+.ck-ack input{margin-top:3px;flex:none}
+.ck-aud-save{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.ck-aud-save small{font-size:12.5px}
+.ck-report{padding:0 24px 18px;overflow-x:auto}
+.ck-lbl{display:none}
+.ck-logt code{font-size:11.5px;word-break:break-all}
+.ck-log{overflow-x:auto}
+.pp-ch{border:0;padding:0;margin:0 0 12px;display:flex;flex-wrap:wrap;gap:8px 16px}
+.pp-ch legend{font-size:13px;font-weight:500;margin-bottom:6px;padding:0}
+@media (max-width:899px){
+  .c-search{width:100%}
+  .ck-report{padding:0 16px 16px}
+  .ck-report .tbl tr{grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:12px;margin-top:8px}
+  .ck-report .tbl td.ck-name{grid-column:1/-1;font-weight:600}
+  .ck-report .tbl td.r{text-align:left}
+  .ck-lbl{display:block;font-size:11.5px;color:var(--ink3)}
+  .ck-logt td.ck-id{grid-column:1/-1}
+  .ck-conn{padding:4px 16px 18px}
+  #contactTabs{max-width:100%}
+}
