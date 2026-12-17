@@ -84,6 +84,10 @@ function ensureTables(db) {
                 PRIMARY KEY (store_id, vid))`);
             // Hash of a phone a third-party checkout showed in the browser (weak: never identifies alone).
             await db.query('ALTER TABLE push_visitors ADD COLUMN IF NOT EXISTS contact_hint TEXT');
+            // Browser and operating system, for the Live activity list (visitor-insights.js).
+            await db.query('ALTER TABLE push_visitors ADD COLUMN IF NOT EXISTS browser TEXT');
+            await db.query('ALTER TABLE push_visitors ADD COLUMN IF NOT EXISTS os TEXT');
+            await db.query('CREATE INDEX IF NOT EXISTS push_visitors_identified_idx ON push_visitors (store_id, identified_at) WHERE identified_at IS NOT NULL');
             await db.query('CREATE INDEX IF NOT EXISTS push_visitors_hint_idx ON push_visitors (store_id, contact_hint) WHERE contact_hint IS NOT NULL');
             await db.query('CREATE INDEX IF NOT EXISTS push_visitors_anon_idx ON push_visitors (last_seen_at) WHERE identified_at IS NULL');
             await db.query('CREATE INDEX IF NOT EXISTS push_visitors_profile_idx ON push_visitors (store_id, profile_id)');
@@ -104,6 +108,7 @@ function ensureTables(db) {
             await db.query('CREATE INDEX IF NOT EXISTS push_events_vid_idx ON push_events (store_id, vid, ts DESC)');
             await db.query('CREATE INDEX IF NOT EXISTS push_events_profile_idx ON push_events (store_id, profile_id, ts DESC)');
             await db.query('CREATE INDEX IF NOT EXISTS push_events_received_idx ON push_events (received_at)');
+            await db.query('CREATE INDEX IF NOT EXISTS push_events_store_ts_idx ON push_events (store_id, ts)');
             await db.query(`CREATE TABLE IF NOT EXISTS push_identity_log (
                 id BIGSERIAL PRIMARY KEY,
                 store_id TEXT NOT NULL,
@@ -126,6 +131,19 @@ function deviceOf(ua) {
     if (/iPad|Tablet/i.test(u)) return 'tablet';
     if (/Mobi|Android|iPhone/i.test(u)) return 'mobile';
     return u ? 'desktop' : null;
+}
+
+// Browser and operating system from a User-Agent, as short names for lists.
+// In-app browsers (Instagram, Facebook) are named as such: that is where the visit happened.
+function clientOf(ua) {
+    const u = String(ua || '');
+    if (!u) return { browser: null, os: null };
+    const os = /Windows/i.test(u) ? 'Windows' : /iPhone|iPad|iPod/i.test(u) ? 'iOS' : /Android/i.test(u) ? 'Android'
+        : /Mac OS X|Macintosh/i.test(u) ? 'macOS' : /CrOS/i.test(u) ? 'ChromeOS' : /Linux/i.test(u) ? 'Linux' : 'Other';
+    const browser = /Instagram/i.test(u) ? 'Instagram' : /FBAN|FBAV|FB_IAB/i.test(u) ? 'Facebook' : /Edg(e|A|iOS)?\//i.test(u) ? 'Edge'
+        : /OPR\/|Opera/i.test(u) ? 'Opera' : /SamsungBrowser/i.test(u) ? 'Samsung Internet' : /UCBrowser/i.test(u) ? 'UC Browser'
+        : /Firefox|FxiOS/i.test(u) ? 'Firefox' : /Chrome|CriOS/i.test(u) ? 'Chrome' : /Safari/i.test(u) ? 'Safari' : 'Other';
+    return { browser, os };
 }
 
 // Client clocks are trusted to within 5 minutes; otherwise server time.
@@ -344,6 +362,13 @@ async function ingest(db, storeId, body, { source = 'script', userAgent, now = D
             [storeId, vid, cid, sid]);
     }
     let v = await visitor(db, storeId, vid);
+    // Browser and OS, once per visitor (visitors from before this existed get them on their next visit).
+    if (ua && !v.browser) {
+        try {
+            const c = clientOf(ua);
+            await db.query('UPDATE push_visitors SET browser = $3, os = $4 WHERE store_id = $1 AND vid = $2 AND browser IS NULL', [storeId, vid, c.browser, c.os]);
+        } catch (err) { console.error('Visitor browser update failed:', err.message); }
+    }
     // Lost cookie (Safari wipes script cookies after 7 days): Shopify's own
     // visitor id finds the earlier visitor and its profile.
     if (!v.profile_id && cid) {
@@ -488,6 +513,6 @@ async function purge(db, { now = new Date() } = {}) {
 module.exports = {
     fromCheckout, hintOf, setHint, visitorByHint, CHECKOUT_STEP_TYPES,
     EVENT_TYPES, METHODS, TRUSTED_SOURCES, EVENT_RETENTION_DAYS, ANON_RETENTION_DAYS,
-    ensureTables, validVid, isBot, ingest, identify, afterResolve, pushLink, vidOfOrder, link, profileOf, summary,
+    ensureTables, validVid, isBot, clientOf, ingest, identify, afterResolve, pushLink, vidOfOrder, link, profileOf, summary,
     timeline, identityOf, anonymous, visitorEvents, stats, purge,
 };

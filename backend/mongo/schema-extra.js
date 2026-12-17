@@ -20,6 +20,8 @@ module.exports = {
       identified_at: t('timestamp with time zone'),
       identified_by: t('text'),
       contact_hint: t('text'),
+      browser: t('text'),
+      os: t('text'),
     },
   },
   push_events: {

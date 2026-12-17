@@ -6,6 +6,8 @@ const num = (v) => (v === null || v === undefined ? null : L.toNum(v));
 const str = (v) => (v === null || v === undefined ? null : String(v));
 const EVENT_COLS = ['id', 'type', 'props', 'page_url', 'source', 'ts', 'vid'];
 const VISITOR_COLS = ['vid', 'first_seen_at', 'last_seen_at', 'sessions', 'first_source', 'device', 'identified_at', 'identified_by'];
+const INSIGHT_VISITOR_COLS = ['vid', 'profile_id', 'first_seen_at', 'last_seen_at', 'sessions', 'first_source', 'device', 'browser', 'os', 'identified_at', 'identified_by'];
+const PROFILE_COLS = ['id', 'first_name', 'last_name', 'phone', 'email', 'push_consent', 'sms_consent', 'whatsapp_consent', 'email_consent', 'orders_count', 'total_spent', 'currency', 'last_order_at', 'merged_into'];
 
 // Not identified: no profile, or only a push-subscription link.
 const ANON = { identified_at: null, $or: [{ profile_id: null }, { identified_by: 'push_link' }] };
@@ -173,6 +175,153 @@ module.exports = [
       const docs = await ctx.db.collection('push_visitors').find({ store_id: storeId, last_seen_at: { $gte: L.toDate(since) } }, { projection: { identified_by: 1, first_seen_at: 1, identified_at: 1 } })
         .sort({ last_seen_at: -1 }).limit(20000).toArray();
       return L.result(L.rows(docs, ['identified_by', 'first_seen_at', 'identified_at']));
+    }],
+
+  // ------------------------------------------------------------ insights (visitor-insights.js)
+  ['UPDATE push_visitors SET browser = $3, os = $4 WHERE store_id = $1 AND vid = $2 AND browser IS NULL', async ([storeId, vid, browser, os], ctx) => {
+    const r = await ctx.db.collection('push_visitors').updateOne({ store_id: storeId, vid: str(vid), browser: null }, { $set: { browser: str(browser), os: str(os) } });
+    return L.affected(r.matchedCount);
+  }],
+
+  ['SELECT id, first_name, last_name, phone, email, push_consent, sms_consent, whatsapp_consent, email_consent, orders_count, total_spent, currency, last_order_at, merged_into FROM push_profiles WHERE store_id = $1 AND id = ANY($2::int[])',
+    async ([storeId, ids], ctx) => {
+      const list = (Array.isArray(ids) ? ids : []).map(num).filter((n) => n !== null);
+      if (!list.length) return L.result([]);
+      const docs = await ctx.db.collection('push_profiles').find({ store_id: storeId, id: { $in: list } }).toArray();
+      return L.result(L.rows(docs, PROFILE_COLS));
+    }],
+
+  // Events and unique visitors per day / type / user type. Visitors are either
+  // identified or not, so the anonymous numbers are "everyone" minus "identified":
+  // the same grouping runs once for all events and once for identified visitors.
+  [`SELECT day, type, identified, COUNT(*)::int AS events, COUNT(DISTINCT vid)::int AS users FROM (
+        SELECT to_char(e.ts AT TIME ZONE $4, 'YYYY-MM-DD') AS day, e.type AS type, (v.identified_at IS NOT NULL) AS identified, e.vid AS vid
+        FROM push_events e LEFT JOIN push_visitors v ON v.store_id = e.store_id AND v.vid = e.vid
+        WHERE e.store_id = $1 AND e.ts >= $2 AND e.ts < $3) x
+     GROUP BY GROUPING SETS ((day, type, identified), (day, identified), (type, identified), (identified))`,
+    async ([storeId, since, until, tz], ctx) => {
+      const from = L.toDate(since), to = L.toDate(until);
+      const zone = typeof tz === 'string' && L.validTz(tz) ? tz : 'UTC';
+      // An event in the period means the visitor was seen in it (last_seen_at moves with every batch).
+      const known = await ctx.db.collection('push_visitors').find(
+        { store_id: storeId, identified_at: { $ne: null }, last_seen_at: { $gte: new Date(from.getTime() - 10 * L.MIN) } }, { projection: { _id: 0, vid: 1 } }).limit(50000).toArray();
+      const one = { $cond: [{ $eq: [{ $ifNull: ['$_id.v', null] }, null] }, 0, 1] };   // COUNT(DISTINCT vid) skips NULL
+      const sum = { events: { $sum: '$n' }, users: { $sum: one } };
+      const run = async (extra) => {
+        const out = await ctx.db.collection('push_events').aggregate([
+          { $match: Object.assign({ store_id: storeId, ts: { $gte: from, $lt: to } }, extra) },
+          { $group: { _id: { d: { $dateToString: { date: '$ts', format: '%Y-%m-%d', timezone: zone } }, t: '$type', v: '$vid' }, n: { $sum: 1 } } },
+          { $facet: {
+            dt: [{ $group: Object.assign({ _id: { d: '$_id.d', t: '$_id.t' } }, sum) }],
+            d: [{ $group: { _id: { d: '$_id.d', v: '$_id.v' }, n: { $sum: '$n' } } }, { $group: Object.assign({ _id: { d: '$_id.d' } }, sum) }],
+            t: [{ $group: { _id: { t: '$_id.t', v: '$_id.v' }, n: { $sum: '$n' } } }, { $group: Object.assign({ _id: { t: '$_id.t' } }, sum) }],
+            a: [{ $group: { _id: { v: '$_id.v' }, n: { $sum: '$n' } } }, { $group: Object.assign({ _id: {} }, sum) }],
+          } },
+        ], { allowDiskUse: true }).toArray();
+        const map = new Map();
+        const f = out[0] || {};
+        for (const k of ['dt', 'd', 't', 'a']) {
+          for (const r of f[k] || []) map.set(JSON.stringify([r._id.d === undefined ? null : r._id.d, r._id.t === undefined ? null : r._id.t]), { events: r.events, users: r.users });
+        }
+        return map;
+      };
+      const all = await run({});
+      const ident = known.length ? await run({ vid: { $in: known.map((k) => k.vid) } }) : new Map();
+      const rows = [];
+      for (const [key, total] of all) {
+        const [day, type] = JSON.parse(key);
+        const i = ident.get(key) || { events: 0, users: 0 };
+        if (i.events > 0) rows.push({ day, type, identified: true, events: i.events, users: i.users });
+        if (total.events - i.events > 0) rows.push({ day, type, identified: false, events: total.events - i.events, users: Math.max(0, total.users - i.users) });
+      }
+      return L.result(rows);
+    }],
+
+  [`SELECT COUNT(*)::int AS contacts, COUNT(p.phone)::int AS with_phone, COUNT(p.email)::int AS with_email,
+                    COUNT(*) FILTER (WHERE p.push_consent OR p.sms_consent OR p.whatsapp_consent OR p.email_consent)::int AS consented,
+                    COUNT(*) FILTER (WHERE p.whatsapp_consent)::int AS whatsapp, COUNT(*) FILTER (WHERE p.sms_consent)::int AS sms,
+                    COUNT(*) FILTER (WHERE p.email_consent)::int AS email, COUNT(*) FILTER (WHERE p.push_consent)::int AS push
+             FROM push_profiles p WHERE p.store_id = $1 AND p.merged_into IS NULL AND p.id IN (
+                SELECT v.profile_id FROM push_visitors v WHERE v.store_id = $1 AND v.identified_at IS NOT NULL AND v.last_seen_at >= $2 AND v.first_seen_at < $3)`,
+    async ([storeId, since, until], ctx) => {
+      const ids = (await ctx.db.collection('push_visitors').distinct('profile_id',
+        { store_id: storeId, identified_at: { $ne: null }, last_seen_at: { $gte: L.toDate(since) }, first_seen_at: { $lt: L.toDate(until) } })).filter((x) => x !== null && x !== undefined);
+      const out = { contacts: 0, with_phone: 0, with_email: 0, consented: 0, whatsapp: 0, sms: 0, email: 0, push: 0 };
+      if (!ids.length) return L.result([out]);
+      const cur = ctx.db.collection('push_profiles').find({ store_id: storeId, merged_into: null, id: { $in: ids } },
+        { projection: { _id: 0, phone: 1, email: 1, push_consent: 1, sms_consent: 1, whatsapp_consent: 1, email_consent: 1 } });
+      for await (const p of cur) {
+        out.contacts++;
+        if (p.phone !== null && p.phone !== undefined) out.with_phone++;
+        if (p.email !== null && p.email !== undefined) out.with_email++;
+        if (p.push_consent || p.sms_consent || p.whatsapp_consent || p.email_consent) out.consented++;
+        if (p.whatsapp_consent) out.whatsapp++;
+        if (p.sms_consent) out.sms++;
+        if (p.email_consent) out.email++;
+        if (p.push_consent) out.push++;
+      }
+      return L.result([out]);
+    }],
+
+  ['SELECT identified_by, COUNT(*)::int AS n FROM push_visitors WHERE store_id = $1 AND identified_at >= $2 AND identified_at < $3 GROUP BY identified_by',
+    async ([storeId, since, until], ctx) => {
+      const out = await ctx.db.collection('push_visitors').aggregate([
+        { $match: { store_id: storeId, identified_at: { $gte: L.toDate(since), $lt: L.toDate(until) } } },
+        { $group: { _id: { $ifNull: ['$identified_by', null] }, n: { $sum: 1 } } },
+      ]).toArray();
+      return L.result(out.map((r) => ({ identified_by: r._id, n: r.n })));
+    }],
+
+  ['SELECT first_source, device FROM push_visitors WHERE store_id = $1 AND last_seen_at >= $2 AND first_seen_at < $3 ORDER BY last_seen_at DESC LIMIT 20000',
+    async ([storeId, since, until], ctx) => {
+      const docs = await ctx.db.collection('push_visitors').find({ store_id: storeId, last_seen_at: { $gte: L.toDate(since) }, first_seen_at: { $lt: L.toDate(until) } },
+        { projection: { _id: 0, first_source: 1, device: 1 } }).sort({ last_seen_at: -1 }).limit(20000).toArray();
+      return L.result(L.rows(docs, ['first_source', 'device']));
+    }],
+
+  ['SELECT vid, profile_id, first_seen_at, last_seen_at, sessions, first_source, device, browser, os, identified_at, identified_by FROM push_visitors WHERE store_id = $1 AND last_seen_at >= $2 ORDER BY last_seen_at DESC LIMIT $3',
+    async ([storeId, since, limit], ctx) => {
+      const docs = await ctx.db.collection('push_visitors').find({ store_id: storeId, last_seen_at: { $gte: L.toDate(since) } }).sort({ last_seen_at: -1 }).limit(num(limit) || 100).toArray();
+      return L.result(L.rows(docs, INSIGHT_VISITOR_COLS));
+    }],
+
+  ['SELECT COUNT(*)::int AS active, COUNT(identified_at)::int AS identified FROM push_visitors WHERE store_id = $1 AND last_seen_at >= $2', async ([storeId, since], ctx) => {
+    const filter = { store_id: storeId, last_seen_at: { $gte: L.toDate(since) } };
+    const [active, identified] = await Promise.all([
+      ctx.db.collection('push_visitors').countDocuments(filter),
+      ctx.db.collection('push_visitors').countDocuments(Object.assign({ identified_at: { $ne: null } }, filter)),
+    ]);
+    return L.result([{ active, identified }]);
+  }],
+
+  // The latest event of each visitor in the list.
+  ['SELECT DISTINCT ON (vid) vid, type, props, page_url, ts FROM push_events WHERE store_id = $1 AND vid = ANY($2::text[]) ORDER BY vid, ts DESC', async ([storeId, vids], ctx) => {
+    const list = (Array.isArray(vids) ? vids : []).map(str).filter(Boolean);
+    if (!list.length) return L.result([]);
+    const out = await ctx.db.collection('push_events').aggregate([
+      { $match: { store_id: storeId, vid: { $in: list } } },
+      { $sort: { vid: 1, ts: -1 } },
+      { $group: { _id: '$vid', type: { $first: '$type' }, props: { $first: '$props' }, page_url: { $first: '$page_url' }, ts: { $first: '$ts' } } },
+    ], { allowDiskUse: true }).toArray();
+    return L.result(out.map((r) => ({ vid: r._id, type: r.type, props: r.props || {}, page_url: r.page_url === undefined ? null : r.page_url, ts: r.ts })));
+  }],
+
+  [`SELECT profile_id, vid, type, props, page_url, ts FROM push_events
+         WHERE store_id = $1 AND profile_id IS NOT NULL AND ts >= $2 AND ts < $3
+           AND type IN ('added_to_cart', 'removed_from_cart', 'checkout_started', 'contact_entered', 'address_entered', 'payment_selected', 'order_placed')
+         ORDER BY ts DESC LIMIT 20000`,
+    async ([storeId, since, until], ctx) => {
+      const docs = await ctx.db.collection('push_events').find({
+        store_id: storeId, profile_id: { $ne: null }, ts: { $gte: L.toDate(since), $lt: L.toDate(until) },
+        type: { $in: ['added_to_cart', 'removed_from_cart', 'checkout_started', 'contact_entered', 'address_entered', 'payment_selected', 'order_placed'] },
+      }).sort({ ts: -1 }).limit(20000).toArray();
+      return L.result(L.rows(docs, ['profile_id', 'vid', 'type', 'props', 'page_url', 'ts']));
+    }],
+
+  ['SELECT vid, profile_id, first_seen_at, last_seen_at, sessions, first_source, device, browser, os, identified_at, identified_by FROM push_visitors WHERE store_id = $1 AND identified_at >= $2 AND identified_at < $3 ORDER BY identified_at DESC LIMIT 20000',
+    async ([storeId, since, until], ctx) => {
+      const docs = await ctx.db.collection('push_visitors').find({ store_id: storeId, identified_at: { $gte: L.toDate(since), $lt: L.toDate(until) } }).sort({ identified_at: -1 }).limit(20000).toArray();
+      return L.result(L.rows(docs, INSIGHT_VISITOR_COLS));
     }],
 
   // ------------------------------------------------------------ retention and redact

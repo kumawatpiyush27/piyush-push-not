@@ -109,7 +109,7 @@ const INDEXES = {
   webhook_events: [[{ store_id: 1, created_at: -1 }]],
   webhook_deliveries: [[{ status: 1, next_attempt_at: 1 }], [{ destination_id: 1, created_at: -1 }], [{ store_id: 1, destination_id: 1, created_at: -1 }]],
   push_storefront_keys: [[{ store_id: 1 }]],
-  push_visitors: [[{ store_id: 1, vid: 1 }, { unique: true }], [{ store_id: 1, profile_id: 1 }], [{ store_id: 1, shopify_client_id: 1 }], [{ store_id: 1, last_seen_at: -1 }], [{ store_id: 1, contact_hint: 1 }, { sparse: true }], [{ identified_at: 1, last_seen_at: 1 }]],
+  push_visitors: [[{ store_id: 1, vid: 1 }, { unique: true }], [{ store_id: 1, profile_id: 1 }], [{ store_id: 1, shopify_client_id: 1 }], [{ store_id: 1, last_seen_at: -1 }], [{ store_id: 1, contact_hint: 1 }, { sparse: true }], [{ identified_at: 1, last_seen_at: 1 }], [{ store_id: 1, identified_at: -1 }]],
   // Events expire after 90 days (visitors.EVENT_RETENTION_DAYS), as the Postgres purge does.
   push_events: [[{ store_id: 1, vid: 1, ts: -1 }], [{ store_id: 1, ts: 1 }], [{ store_id: 1, 'props.cart_token': 1 }, { sparse: true }], [{ store_id: 1, profile_id: 1, ts: -1 }], [{ received_at: 1 }, { expireAfterSeconds: 90 * 86400 }]],
   checkout_connectors: [[{ secret: 1 }, { unique: true }], [{ store_id: 1, provider: 1 }, { unique: true }]],

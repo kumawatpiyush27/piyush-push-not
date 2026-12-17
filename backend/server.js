@@ -24,6 +24,7 @@ const rewards = require('./rewards');
 const webhooks = require('./webhooks');
 const intent = require('./intent');
 const visitors = require('./visitors');
+const insights = require('./visitor-insights');
 const checkouts = require('./checkouts');
 const withdrawPage = require('./withdraw');
 const privacy = require('./privacy');
@@ -1133,6 +1134,57 @@ app.post('/my-store/contacts/:id/unmerge', async (req, res) => {
         if (!e.status) console.error('Unmerge error:', e.message);
         res.status(e.status || 500).json({ success: false, error: e.status ? e.message : 'Could not undo the merge' });
     }
+});
+
+// Visitor insights (see visitor-insights.js): the Visitors, Live activity, High intent
+// and Identified users pages. Phone and email are masked below Growth, like Contacts.
+const insightErr = (res, e, what) => { console.error(what, e.message); res.status(500).json({ success: false, error: 'Could not load this page. Try again.' }); };
+const insightRange = (q) => ({ days: q.days, from: q.from, to: q.to, tz: q.tz });
+const maskUsers = (ent, list) => (ent.contacts_unlocked ? list : list.map(maskContact));
+app.get('/my-store/visitors/overview', async (req, res) => {
+    try { res.json(Object.assign({ success: true }, await insights.overview(getPool(), req.storeId, Object.assign(insightRange(req.query), { fresh: req.query.fresh === '1' })))); }
+    catch (e) { insightErr(res, e, 'Visitor overview error:'); }
+});
+app.get('/my-store/visitors/live', async (req, res) => {
+    try {
+        const db = getPool();
+        const ent = await entitlements.get(db, req.storeId);
+        const r = await insights.live(db, req.storeId, { minutes: req.query.minutes, limit: req.query.limit });
+        if (!ent.contacts_unlocked) r.visitors = r.visitors.map((v) => (v.contact ? Object.assign({}, v, { contact: maskContact(v.contact) }) : v));
+        res.json(Object.assign({ success: true, contacts_unlocked: ent.contacts_unlocked }, r));
+    } catch (e) { insightErr(res, e, 'Live visitors error:'); }
+});
+app.get('/my-store/visitors/high-intent', async (req, res) => {
+    try {
+        const db = getPool();
+        const ent = await entitlements.get(db, req.storeId);
+        const r = await insights.highIntent(db, req.storeId, Object.assign(insightRange(req.query), { sort: req.query.sort, limit: req.query.limit, offset: req.query.offset }));
+        r.users = maskUsers(ent, r.users);
+        res.json(Object.assign({ success: true, contacts_unlocked: ent.contacts_unlocked }, r));
+    } catch (e) { insightErr(res, e, 'High intent error:'); }
+});
+app.get('/my-store/visitors/identified', async (req, res) => {
+    try {
+        const db = getPool();
+        const ent = await entitlements.get(db, req.storeId);
+        const r = await insights.identified(db, req.storeId, Object.assign(insightRange(req.query),
+            { sort: req.query.sort, limit: req.query.limit, offset: req.query.offset, q: req.query.q, searchContact: ent.contacts_unlocked }));
+        r.users = maskUsers(ent, r.users);
+        res.json(Object.assign({ success: true, contacts_unlocked: ent.contacts_unlocked }, r));
+    } catch (e) { insightErr(res, e, 'Identified users error:'); }
+});
+// CSV of either list (Growth and above, like the contacts export).
+app.get(['/my-store/visitors/high-intent.csv', '/my-store/visitors/identified.csv'], async (req, res) => {
+    try {
+        const db = getPool();
+        const kind = req.path.indexOf('high-intent') !== -1 ? 'high-intent' : 'identified';
+        const ent = await entitlements.get(db, req.storeId);
+        if (!ent.contacts_unlocked) return res.status(403).json({ success: false, error: 'CSV export is part of the Growth plan ($29/month) and above.', locked: 'contacts' });
+        const opts = Object.assign(insightRange(req.query), { sort: req.query.sort, q: req.query.q, searchContact: true, all: true });
+        const r = kind === 'high-intent' ? await insights.highIntent(db, req.storeId, opts) : await insights.identified(db, req.storeId, opts);
+        res.set('Content-Type', 'text/csv; charset=utf-8'); res.set('Content-Disposition', `attachment; filename="${kind}-users-${req.storeId}.csv"`);
+        res.send(insights.csv(kind, r.users));
+    } catch (e) { console.error('Visitor csv error:', e.message); res.status(500).send('error'); }
 });
 
 // Anonymous visitors (not identified yet) and their events.
