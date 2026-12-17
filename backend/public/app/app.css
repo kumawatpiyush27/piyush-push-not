@@ -27,7 +27,11 @@
 
 /* 3. Base */
 *{box-sizing:border-box}
-html,body{margin:0;background:var(--base);color:var(--ink);font-family:var(--sans);font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+html,body{margin:0;background:var(--base);color:var(--ink);font-family:var(--sans);font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased}
+/* Sideways overflow is cut on the page itself. Not `hidden` on body: that makes body a
+   scroll box, and then the sticky sidebar and top bar scroll away with the page. */
+html{overflow-x:hidden}
+body{overflow-x:clip}
 h1,h2,h3,h4,p{margin:0}
 a{color:inherit;text-decoration:none}
 button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;padding:0}

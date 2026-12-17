@@ -107,6 +107,13 @@
     VIEWS.forEach(function (v) { $('view-' + v).classList.toggle('on', v === name); });
     var navKey = name === 'creator' ? 'campaigns' : name;
     document.querySelectorAll('#topnav [data-view]').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-view') === navKey); });
+    // The sidebar list scrolls on short screens: keep the current page's entry in sight.
+    var nav = $('topnav'), cur = nav && nav.querySelector('button.active');
+    if (cur && nav.clientHeight) {
+      var at = cur.offsetTop - nav.offsetTop;
+      if (at < nav.scrollTop) nav.scrollTop = Math.max(0, at - 8);
+      else if (at + cur.offsetHeight > nav.scrollTop + nav.clientHeight) nav.scrollTop = at + cur.offsetHeight - nav.clientHeight + 8;
+    }
     document.querySelectorAll('#bnav button').forEach(function (b) {
       var g = b.getAttribute('data-group');
       b.classList.toggle('active', g ? BNAV_GROUP[name] === g : (b.getAttribute('data-view') === navKey && !b.classList.contains('plus')));
