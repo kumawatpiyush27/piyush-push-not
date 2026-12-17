@@ -89,6 +89,20 @@ test('pick on a real store, recordEvent dedupe', async () => {
   assert.equal(recent.rows[0].tip_id, tipId);
 });
 
+test('several hand-made items can be saved (no seed_key each)', async () => {
+  const d = await mongo.getDb();
+  const a = await tips.adminSave(db, { kind: 'tip', title: '__mtest_hand one', body: 'a' });
+  const b = await tips.adminSave(db, { kind: 'tip', title: '__mtest_hand two', body: 'b' });
+  const c = await tips.adminSave(db, { kind: 'idea', title: '__mtest_hand three', body: 'c' });
+  assert.ok(a.id > 0 && b.id > a.id && c.id > b.id);
+  const docs = await d.collection('merchant_tips').find({ title: /^__mtest_hand/ }).toArray();
+  assert.equal(docs.length, 3);
+  assert.ok(docs.every((x) => !('seed_key' in x)), 'hand-made items carry no seed_key field');
+  const list = await tips.adminList(db);
+  assert.equal(list.filter((t) => /^__mtest_hand/.test(t.title)).length, 3);
+  await d.collection('merchant_tips').deleteMany({ title: /^__mtest_hand/ });
+});
+
 test('admin list / save / active', async () => {
   const d = await mongo.getDb();
   const saved = await tips.adminSave(db, { kind: 'idea', title: '__mtest_new tip', body: 'b', cta_label: 'Go', cta_view: 'creator', cta_params: '{"type":"flash"}', conditions: { no_campaign: true }, season_from: '2027-01-01', season_to: '2027-01-31', priority: 7 });

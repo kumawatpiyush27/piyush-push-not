@@ -1,0 +1,140 @@
+/* Master admin (/master-admin). Built on the store dashboard's stylesheet
+ * (/app/app.css: tokens, shell, cards, buttons, chips, tables, modal, toast);
+ * only what that sheet does not have lives here. */
+
+.page{max-width:1480px;padding:32px 32px 72px}
+.top{padding:0 32px}
+
+/* Sidebar: who is signed in, neutral count badges, log out */
+.ma-who{display:flex;gap:10px;align-items:center;padding:10px;border-radius:14px;background:#fff;border:1px solid var(--line);margin-bottom:18px}
+.ma-who .nm{min-width:0}
+.ma-who b{font-size:13px;font-weight:600;display:block;line-height:1.2}
+.ma-who small{font-size:11.5px;color:var(--ink3);display:block}
+.nav .b.n{background:var(--sunk);color:var(--ink3)}
+.ma-out{display:flex;align-items:center;gap:11px;padding:10px;border-radius:10px;color:var(--ink2);font-weight:500;margin-top:12px;width:100%;text-align:left}
+.ma-out:hover{background:rgba(32,41,35,.05);color:var(--ink)}
+.ma-out svg{color:var(--ink3)}
+
+/* Top bar */
+.ma-updated{margin-left:auto;font-size:12.5px;color:var(--ink3);white-space:nowrap}
+#refreshBtn.spin svg{animation:ma-spin .8s linear infinite}
+@keyframes ma-spin{to{transform:rotate(360deg)}}
+
+/* KPI cards */
+.kpi .n small{font-family:var(--sans);font-size:14px;color:var(--ink3);letter-spacing:0;margin-left:6px}
+
+/* Toolbar above the list */
+.ma-search{width:270px}
+.ma-search input::-webkit-search-cancel-button{display:none}
+select.ma-sel{width:auto;min-height:38px;height:38px;border-radius:999px;padding:0 36px 0 14px;font-size:13px}
+
+/* Store list: one grid shared by the header row and every store row */
+.ma-grid{display:grid;grid-template-columns:minmax(190px,1.5fr) 184px 116px 136px 186px 104px;gap:14px;padding:14px 24px;align-items:center}
+.ma-head{padding-top:10px;padding-bottom:10px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);background:#FCFCFA;font-size:12px;color:var(--ink3);font-weight:500;white-space:nowrap}
+.ma-row{border-bottom:1px solid var(--line);transition:background .15s}
+.ma-row:last-child{border-bottom:0}
+.ma-row:hover{background:#FCFCFA}
+.ma-row.dirty{background:#FFFBEA}
+.ma-row>div{min-width:0}
+.ma-store{display:flex;align-items:center;gap:12px}
+.ma-store .av{width:38px;height:38px;border-radius:12px;font-size:12px}
+.ma-store>div{min-width:0}
+.ma-store b{font-weight:500;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ma-store small{color:var(--ink3);font-size:12.5px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ma-in{width:100%;height:36px;min-height:36px;border:1px solid var(--line2);border-radius:12px;background:#fff;padding:0 12px;font-size:13.5px;outline:0;transition:border-color .15s,box-shadow .15s}
+.ma-in:focus{border-color:var(--kd);box-shadow:0 0 0 4px var(--kt)}
+.ma-in::placeholder{color:var(--ink4)}
+select.ma-in{appearance:none;-webkit-appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238B928D' stroke-width='2'%3E%3Cpath d='M7 10l5 5 5-5'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 11px center;padding-right:30px;font-weight:500}
+.ma-under{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:7px;font-size:12px;color:var(--ink3);line-height:1.3}
+.ma-under .chip svg{width:12px;height:12px}
+.ma-lockbtn{font-size:12px;font-weight:500;color:var(--kd);text-decoration:underline;text-underline-offset:2px}
+.ma-lockbtn:hover{color:#0B6A3B}
+.ma-used b{font-family:var(--serif);font-weight:400;font-size:20px;line-height:1.1;display:block}
+.ma-used span{color:var(--ink3);font-size:12.5px;display:block;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ma-used .bar2{width:100%;max-width:120px;margin-top:7px}
+.ma-used .bar2 i.warn{background:var(--m)}
+.ma-used .bar2 i.over{background:var(--pd)}
+.ma-trial small{font-size:12px;color:var(--ink3);margin-left:7px;white-space:nowrap}
+.ma-trial .acts{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+.ma-trial .btn.sm,.ma-act .btn.sm{height:30px;padding:0 12px;font-size:12px}
+.ma-act{display:flex;align-items:center;justify-content:flex-end;gap:6px}
+.ma-del{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;color:var(--ink3);flex:none}
+.ma-del:hover{background:var(--pt);color:#C2183F}
+.ma-del svg{width:15px;height:15px}
+.btn.warnline{color:#9A5B00;border-color:#F3DFA4}
+.btn.del{background:#C2183F;border-color:#C2183F;color:#fff}
+.btn.del:hover{background:#A51436;border-color:#A51436}
+
+/* Requests and tips tables */
+.ma-scroll{overflow-x:auto}
+.ma-req{min-width:860px}
+.ma-req td:first-child{min-width:230px}
+.ma-req .tt b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px}
+.ma-req .tt .av{width:36px;height:36px;border-radius:11px}
+.ma-req td small{white-space:nowrap}
+.ma-req td.note small{white-space:normal;min-width:180px}
+.ma-tips{min-width:840px;table-layout:fixed}
+.ma-tips th:nth-child(1){width:132px}.ma-tips th:nth-child(3){width:21%}
+.ma-tips th:nth-child(4),.ma-tips th:nth-child(5),.ma-tips th:nth-child(6){width:84px}
+.ma-tips th:nth-child(7){width:190px}
+.ma-tips th,.ma-tips td{padding-left:14px;padding-right:14px}
+.ma-tips th:first-child,.ma-tips td:first-child{padding-left:24px}
+.ma-tips th:last-child,.ma-tips td:last-child{padding-right:24px}
+.ma-tips td.when small{overflow-wrap:anywhere}
+.ma-tips td small,.ma-req td small{color:var(--ink3);font-size:12.5px;display:block}
+.ma-tips .ttl b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ma-tips .ttl small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ma-tips tr.off td{color:var(--ink3)}
+.ma-tips tr.off .ttl b{color:var(--ink3)}
+.ma-tips td.acts,.ma-req td.acts{white-space:nowrap;text-align:right}
+.ma-tips td.acts .btn,.ma-req td.acts .btn{vertical-align:middle}
+.ma-tips td.acts .btn+.btn,.ma-req td.acts .btn+.btn{margin-left:6px}
+.tbl .r{font-variant-numeric:tabular-nums}
+
+/* Tip editor */
+.modal{overflow:auto}
+.ma-form{max-width:780px;text-align:left;padding:26px 28px 22px;margin:auto}
+.ma-form-hd{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px}
+.ma-form-hd h2{margin:0}
+.ma-fgrid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:14px}
+.ma-fgrid .c2{grid-column:span 2}.ma-fgrid .c3{grid-column:span 3}.ma-fgrid .c6{grid-column:span 6}.ma-fgrid .c7{grid-column:span 7}.ma-fgrid .c12{grid-column:span 12}
+.ma-mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px}
+.ma-form-ft{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
+.ma-type{text-align:left;margin:14px 0 0}
+.ma-type label{display:block;font-weight:400;color:var(--ink2)}
+.ma-type label b{font-weight:600;color:var(--ink)}
+.modal-ic svg{width:28px;height:28px}
+
+/* Medium screens: each store takes two lines, cells carry their own label */
+@media (max-width:1399px){
+  .kpi .n{font-size:30px}
+  .ma-head{display:none}
+  .ma-grid.ma-row{grid-template-columns:repeat(3,minmax(0,1fr)) auto;grid-template-areas:"store store plan act" "allow used trial trial";align-items:start;row-gap:16px;padding:18px 24px}
+  .ma-row .ma-store{grid-area:store}.ma-row .ma-plan{grid-area:plan}.ma-row .ma-act{grid-area:act;padding-top:3px}
+  .ma-row .ma-allow{grid-area:allow}.ma-row .ma-used{grid-area:used}.ma-row .ma-trial{grid-area:trial}
+  .ma-row [data-l]::before{content:attr(data-l);display:block;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink3);font-weight:500;margin-bottom:6px}
+  .ma-allow .ma-in{max-width:160px}
+}
+@media (max-width:899px){
+  .page{padding:22px 16px 60px}
+  .top{padding:0 16px}
+  .ma-updated{display:none}
+  #refreshBtn{margin-left:auto}
+  .ma-search{width:100%}
+  .hd .r select.ma-sel{flex:1}
+  .ma-fgrid .c2,.ma-fgrid .c3{grid-column:span 6}
+  .ma-fgrid .c6,.ma-fgrid .c7{grid-column:span 12}
+  .ma-form{padding:22px 18px 18px;border-radius:22px}
+  /* the dashboard sheet turns .tbl rows into stacked blocks on phones; these two scroll instead */
+  .ma-req,.ma-tips{min-width:0}
+  .ma-req td.acts,.ma-tips td.acts{text-align:left;grid-column:1/-1}
+  .ma-tips td.r{display:none}
+  .ma-tips td.ttl,.ma-tips td.when,.ma-req td.full{grid-column:1/-1}
+}
+@media (max-width:640px){
+  .ma-grid.ma-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"store store" "plan plan" "allow used" "trial trial" "act act";padding:16px}
+  .ma-row .ma-act{justify-content:flex-start}
+  .ma-allow .ma-in{max-width:none}
+  .kpi{padding:16px}
+  .kpi .n{font-size:24px;margin:12px 0 6px}
+}

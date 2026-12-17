@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Master admin · Retner SmartPush</title>
+  <link rel="icon" href="/app/assets/app-icon.png">
+  <meta name="theme-color" content="#FAFAF7">
+  <link rel="preload" href="/app/assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/app/assets/fonts/Newsreader-Variable.woff2" as="font" type="font/woff2" crossorigin>
+  <!-- Same design system as the store dashboard (tokens, shell, cards, buttons). -->
+  <link rel="stylesheet" href="/app/app.css?v=29">
+  <link rel="stylesheet" href="/master/master.css?v=1">
+  <script src="/app/ui.js?v=3" defer></script>
+  <script src="/master/master.js?v=1" defer></script>
+</head>
+<body>
+  <!-- LOGIN -->
+  <div id="login" class="lg-wrap hidden">
+    <form class="lg-card" id="loginForm" autocomplete="on">
+      <div class="brand" data-logo><b>retner</b><em>SmartPush</em></div>
+      <h1>Master <em>admin.</em></h1>
+      <p>For the Retner team. Sign in to manage stores, plans and the ideas feed.</p>
+      <div class="field"><label for="adminPass">Admin password</label><input class="input" type="password" id="adminPass" placeholder="••••••••••••" autocomplete="current-password" required></div>
+      <button class="btn k lg block" type="submit" id="loginBtn">Sign in</button>
+      <div class="lg-error hidden" id="loginError" role="alert"></div>
+    </form>
+  </div>
+
+  <!-- APP -->
+  <div id="app" class="app">
+    <aside class="side" id="side" aria-label="Main navigation">
+      <div class="brand" data-logo><b>retner</b><em>SmartPush</em></div>
+      <div class="ma-who"><span class="av">MA</span><span class="nm"><b>Master admin</b><small>Retner team only</small></span></div>
+      <nav class="nav" id="nav">
+        <div class="grp"><i style="background:var(--k)"></i>Stores</div>
+        <button type="button" data-view="stores"><span data-i="users"></span>Stores &amp; plans<span class="b n hidden" id="navStores"></span></button>
+        <button type="button" data-view="requests"><span data-i="bill"></span>Plan requests<span class="b hidden" id="navRequests"></span></button>
+        <div class="grp"><i style="background:var(--m)"></i>Content</div>
+        <button type="button" data-view="tips"><span data-i="spark"></span>Tips &amp; ideas<span class="b n hidden" id="navTips"></span></button>
+      </nav>
+      <button type="button" class="ma-out" id="logoutBtn"><span data-i="out"></span>Log out</button>
+    </aside>
+    <div class="scrim hidden" id="scrim"></div>
+
+    <div class="main">
+      <header class="top">
+        <button type="button" class="ib mb" id="menuBtn" aria-label="Open menu"><span data-i="menu"></span></button>
+        <div class="crumb"><span>Master admin</span><span data-i="chev" data-s="13"></span><b id="crumbView">Stores &amp; plans</b></div>
+        <span class="ma-updated" id="updated"></span>
+        <button type="button" class="ib" id="refreshBtn" aria-label="Refresh" title="Refresh"><span data-i="refresh"></span></button>
+        <div class="me" title="Master admin">MA</div>
+      </header>
+
+      <main class="page">
+        <!-- STORES -->
+        <section class="view" id="view-stores">
+          <div class="hello">
+            <div><h1>Stores &amp; <em>plans.</em></h1><p>Every store on SmartPush: its plan, what it sent this month, its free trial and how it is billed.</p></div>
+          </div>
+          <section class="grid g4" id="storeKpis"></section>
+          <section class="card clip mt">
+            <div class="hd">
+              <div class="seg" id="storeFilter" role="tablist" aria-label="Filter stores"></div>
+              <div class="r">
+                <label class="inp ma-search"><span data-i="search" data-s="15"></span><input id="storeSearch" type="search" placeholder="Search store, name or email" aria-label="Search stores"></label>
+                <select class="input ma-sel" id="storeSort" aria-label="Sort stores">
+                  <option value="new">Newest first</option>
+                  <option value="used">Most sent this month</option>
+                  <option value="trial">Trial ending soonest</option>
+                  <option value="name">Name A–Z</option>
+                </select>
+              </div>
+            </div>
+            <div class="ma-head ma-grid" aria-hidden="true">
+              <span>Store</span><span>Plan &amp; billing</span><span>Allowance / month</span><span>Sent this month</span><span>Free trial</span><span></span>
+            </div>
+            <div id="storeList"></div>
+            <div class="pager" id="storeFoot"></div>
+          </section>
+          <div class="note mt"><span data-i="info"></span><div><b>How plans work here.</b> A plan you save stays until you change it: uninstalls and Shopify billing messages leave it alone, and only a higher plan approved in Shopify replaces it. Stores that pay through Shopify get their plan from Shopify. Allowance raises the plan's monthly impressions (bigger only); leave it blank for the plan's own number.</div></div>
+        </section>
+
+        <!-- PLAN REQUESTS -->
+        <section class="view" id="view-requests">
+          <div class="hello">
+            <div><h1>Plan <em>requests.</em></h1><p>From the old email flow, before Shopify billing: a merchant asked for a bigger plan. Setting it here also locks that plan for the store.</p></div>
+          </div>
+          <section class="card clip">
+            <div class="ma-scroll">
+              <table class="tbl ma-req">
+                <thead><tr><th>Store</th><th>Current limit</th><th>Requested plan</th><th>Note</th><th>Requested</th><th></th></tr></thead>
+                <tbody id="requestTable"></tbody>
+              </table>
+            </div>
+            <div id="requestEmpty"></div>
+          </section>
+        </section>
+
+        <!-- TIPS & IDEAS -->
+        <section class="view" id="view-tips">
+          <div class="hello">
+            <div><h1>Tips &amp; <em>ideas.</em></h1><p>Shown in the dashboard and the Shopify app: “Ideas for you”, the loading line and campaign templates. Changes apply at once, no deploy.</p></div>
+            <div class="r"><button class="btn k" type="button" id="tipNew"><span data-i="plus"></span>New item</button></div>
+          </div>
+          <section class="card clip">
+            <div class="hd"><div class="seg" id="tipFilter" role="tablist" aria-label="Filter items"></div><div class="r"><select class="input ma-sel" id="tipKind" aria-label="Filter by kind"><option value="">All kinds</option></select></div></div>
+            <div class="ma-scroll">
+              <table class="tbl ma-tips">
+                <thead><tr><th>Kind</th><th>Title</th><th>Shows when</th><th class="r">Shown</th><th class="r">Clicked</th><th class="r">Wanted</th><th></th></tr></thead>
+                <tbody id="tipTable"></tbody>
+              </table>
+            </div>
+            <div id="tipEmpty"></div>
+          </section>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Tip editor -->
+  <div class="modal hidden" id="tipModal" role="dialog" aria-modal="true" aria-labelledby="tipEditorTitle">
+    <form class="modal-card ma-form" id="tipForm">
+      <div class="ma-form-hd"><h2 id="tipEditorTitle">New item</h2><button type="button" class="ib" id="tipClose" aria-label="Close"><span data-i="x"></span></button></div>
+      <input type="hidden" id="tip_id">
+      <div class="ma-fgrid">
+        <div class="f c3"><label for="tip_kind">Kind</label><select class="input" id="tip_kind"></select></div>
+        <div class="f c7"><label for="tip_title">Title</label><input class="input" id="tip_title" maxlength="120" required></div>
+        <div class="f c2"><label for="tip_priority">Priority <span>1–10</span></label><input class="input" type="number" id="tip_priority" min="1" max="10" value="5"></div>
+        <div class="f c12"><label for="tip_body">Body <span>for templates: “Title · Message” preview text</span></label><textarea class="input" id="tip_body" rows="2" maxlength="600"></textarea></div>
+        <div class="f c3"><label for="tip_cta_label">Button label</label><input class="input" id="tip_cta_label" maxlength="60"></div>
+        <div class="f c3"><label for="tip_cta_view">Button opens</label><select class="input" id="tip_cta_view"></select></div>
+        <div class="f c6"><label for="tip_cta_params">Button params <span>JSON</span></label><input class="input ma-mono" id="tip_cta_params" placeholder='{"title":"Weekend sale 🎉","msg":"20% off till Sunday","btn":"Shop now","type":"flash"}'></div>
+        <div class="f c3"><label for="tip_day_min">Day from</label><input class="input" type="number" id="tip_day_min" placeholder="0"></div>
+        <div class="f c3"><label for="tip_day_max">Day to</label><input class="input" type="number" id="tip_day_max" placeholder="blank = always"></div>
+        <div class="f c3"><label for="tip_season_from">Season from</label><input class="input" type="date" id="tip_season_from"></div>
+        <div class="f c3"><label for="tip_season_to">Season to</label><input class="input" type="date" id="tip_season_to"></div>
+        <div class="f c12"><label for="tip_conditions">Conditions <span>JSON</span></label><input class="input ma-mono" id="tip_conditions" placeholder='{"no_campaign":true,"automation_off":"welcome","subscribers_gte":50}'></div>
+      </div>
+      <div class="lg-error hidden" id="tipError" role="alert"></div>
+      <div class="ma-form-ft"><button type="button" class="btn o" id="tipCancel">Cancel</button><button type="submit" class="btn k" id="tipSave">Save item</button></div>
+    </form>
+  </div>
+
+  <!-- Confirm box (filled by master.js) -->
+  <div class="modal hidden" id="confirmModal" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+    <div class="modal-card">
+      <div class="modal-ic" id="confirmIc"></div>
+      <h2 id="confirmTitle"></h2>
+      <div class="modal-body" id="confirmBody"></div>
+      <div class="field hidden ma-type" id="confirmTypeWrap"><label for="confirmType" id="confirmTypeLbl"></label><input class="input" id="confirmType" autocomplete="off" spellcheck="false"></div>
+      <div class="modal-actions"><button type="button" class="btn k lg" id="confirmOk"></button><button type="button" class="btn ghost" id="confirmCancel">Cancel</button></div>
+    </div>
+  </div>
+
+  <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

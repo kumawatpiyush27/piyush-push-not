@@ -112,7 +112,14 @@ module.exports = [
   // adminSave(): insert
   [`INSERT INTO merchant_tips (kind, title, body, cta_label, cta_view, cta_params, day_min, day_max, conditions, season_from, season_to, priority, active) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
     async (params, ctx) => {
+      // Items made in the master admin have no seed_key. Postgres allows many NULLs under
+      // UNIQUE; Mongo's unique index counts an explicit null as a value, so a second
+      // hand-made item was refused (E11000). They carry no seed_key field at all instead
+      // (the index is sparse); the first line also repairs items saved before this fix.
+      const coll = ctx.db.collection(TIPS);
+      await coll.updateMany({ seed_key: null }, { $unset: { seed_key: '' } });
       const row = await L.insert(ctx, TIPS, values(SAVE_COLS, params));
+      await coll.updateOne({ id: row.id }, { $unset: { seed_key: '' } });
       return L.result([row]);
     }],
 
