@@ -106,7 +106,7 @@ const CHECKS = {
   },
   detailsSql: async (db, s) => (await db.query('SELECT store_name, logo_url, store_email, direct_prompt_enabled FROM stores WHERE store_id = $1', [s])).rows,
   adminSql: async (db) => {
-    const a = await db.query(`SELECT id, store_id, store_name, created_at, store_email, monthly_limit, plan_key, trial_started_at, trial_ends_at, trial_extended_at, plan_prompts, billing_subscription_id, billing_status, billing_interval, billing_period_end, billing_test FROM stores ORDER BY created_at DESC`);
+    const a = await db.query(`SELECT id, store_id, store_name, created_at, store_email, monthly_limit, plan_key, trial_started_at, trial_ends_at, trial_extended_at, plan_prompts, billing_subscription_id, billing_status, billing_interval, billing_period_end, billing_test, plan_manual FROM stores ORDER BY created_at DESC`);
     const b = await db.query(`SELECT store_id, status, COUNT(*)::int AS n FROM push_carts GROUP BY store_id, status ORDER BY store_id`);
     return { stores: byKey(a.rows, 'id'), carts: b.rows };
   },

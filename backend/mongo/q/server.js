@@ -210,9 +210,9 @@ module.exports = [
   }],
 
   // ---- super admin
-  [`SELECT id, store_id, store_name, created_at, store_email, monthly_limit, plan_key, trial_started_at, trial_ends_at, trial_extended_at, plan_prompts, billing_subscription_id, billing_status, billing_interval, billing_period_end, billing_test FROM stores ORDER BY created_at DESC`, async (_, ctx) => {
+  [`SELECT id, store_id, store_name, created_at, store_email, monthly_limit, plan_key, trial_started_at, trial_ends_at, trial_extended_at, plan_prompts, billing_subscription_id, billing_status, billing_interval, billing_period_end, billing_test, plan_manual FROM stores ORDER BY created_at DESC`, async (_, ctx) => {
     const docs = await ctx.db.collection('stores').find({}).sort({ created_at: -1 }).toArray();
-    return L.result(L.rows(docs, ['id', 'store_id', 'store_name', 'created_at', 'store_email', 'monthly_limit', 'plan_key', 'trial_started_at', 'trial_ends_at', 'trial_extended_at', 'plan_prompts', 'billing_subscription_id', 'billing_status', 'billing_interval', 'billing_period_end', 'billing_test']));
+    return L.result(L.rows(docs, ['id', 'store_id', 'store_name', 'created_at', 'store_email', 'monthly_limit', 'plan_key', 'trial_started_at', 'trial_ends_at', 'trial_extended_at', 'plan_prompts', 'billing_subscription_id', 'billing_status', 'billing_interval', 'billing_period_end', 'billing_test', 'plan_manual']));
   }],
   ['SELECT 1 FROM stores WHERE store_id = $1', async ([storeId], ctx) => {
     const doc = await ctx.db.collection('stores').findOne({ store_id: storeId }, { projection: { _id: 1 } });

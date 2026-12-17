@@ -400,11 +400,13 @@ app.post('/apps/push/withdraw', async (req, res) => {
 // Same withdraw page for the Shopify app's proxy route (/apps/push/withdraw on the
 // storefront): the app verifies Shopify's proxy signature with its own secret and
 // relays here with the app token, so this backend needs no copy of that secret.
-app.get('/my-store/withdraw', (req, res) => {
+// These two sit above app.use('/my-store', auth.requireStore), so they name the
+// check themselves; without it req.fromApp was never set and every call got 403.
+app.get('/my-store/withdraw', auth.requireStore, (req, res) => {
     if (!req.fromApp) return res.status(403).send('forbidden');
     res.set('Content-Type', 'application/liquid').send(withdrawPage.formHtml());
 });
-app.post('/my-store/withdraw', async (req, res) => {
+app.post('/my-store/withdraw', auth.requireStore, async (req, res) => {
     if (!req.fromApp) return res.status(403).send('forbidden');
     const f = withdrawPage.parseForm(req.body);
     res.set('Content-Type', 'application/liquid');
@@ -1245,6 +1247,8 @@ app.post('/my-store/select-plan', async (req, res) => {
         if (plan.price > 0 || before.billing) {
             return res.status(409).json({ success: false, needs_billing: true, billing_url: plans.billingUrl(req.storeId, plan.key, interval), error: plan.price > 0 ? 'Paid plans are approved through Shopify. Opening the approval screen…' : 'Your subscription is cancelled from the Shopify app. Opening it…' });
         }
+        // A plan the team set from the master admin is changed by the team only.
+        if (before.plan.manual && before.plan.key !== plan.key) return res.status(409).json({ success: false, managed: true, error: 'Your plan was set up by our team, so it cannot be changed here. Write to ' + plans.contactEmail() + ' and we will change it.' });
         await entitlements.setPlan(db, req.storeId, plan.key);
         await ensurePlanRequests(db);
         await db.query(`UPDATE plan_requests SET status = 'dismissed', resolved_at = NOW() WHERE store_id = $1 AND status = 'pending'`, [req.storeId]);
@@ -1262,7 +1266,9 @@ app.post('/my-store/billing-sync', async (req, res) => {
         const db = getPool();
         const r = await entitlements.syncBilling(db, req.storeId, req.body || {});
         const ent = await entitlements.get(db, req.storeId);
-        console.log(`Billing sync ${req.storeId}: ${String((req.body || {}).status || 'NONE')} → ${r.plan}${r.changed ? ' (changed)' : ''}${r.ignored ? ' (ignored: other subscription)' : ''} [${(req.body || {}).reason || ''}]`);
+        console.log(`Billing sync ${req.storeId}: ${String((req.body || {}).status || 'NONE')} → ${r.plan}${r.changed ? ' (changed)' : ''}${r.kept ? ' (kept: plan set by the team)' : ''}${r.ignored ? ' (ignored)' : ''} [${(req.body || {}).reason || ''}]`);
+        // The merchant picked Free in the app while on a plan the team set: say so instead of pretending it worked.
+        if (r.refused) return res.status(409).json({ success: false, managed: true, plan: ent.plan, entitlements: ent, changed: false, error: 'Your plan was set up by our team, so it cannot be changed here. Write to ' + plans.contactEmail() + ' and we will change it.' });
         res.json({ success: true, plan: ent.plan, entitlements: ent, changed: r.changed });
     } catch (e) { console.error('Billing sync error:', e.message); res.status(e.status || 500).json({ success: false, error: e.status ? e.message : 'Could not sync billing' }); }
 });
@@ -1825,10 +1831,11 @@ app.get('/master-admin', (req, res) => {
                     : '<button class="btn btn-outline-secondary" data-act="trial" data-trial="restart" data-store="' + id + '">Restart 7 days</button>';
                 const billCell = b ? '<span class="badge ' + (b.status === 'ACTIVE' ? 'text-bg-primary' : 'text-bg-secondary') + '">Shopify · ' + escapeHtml(b.interval || 'monthly') + (b.test ? ' · test' : '') + '</span>' + (b.period_end ? '<br><small class="text-muted">next charge ' + fmtDate(b.period_end) + '</small>' : '')
                     : (s.plan.price ? '<span class="badge text-bg-warning">manual / invoice</span>' : '<span class="text-muted">none</span>');
+                const lockNote = s.plan.manual ? '<small class="text-success d-block">set by you · stays until you change it</small>' : '';
                 const opts = planList.map(p => '<option value="' + p.key + '"' + (p.key === s.plan.key ? ' selected' : '') + '>' + escapeHtml(p.name) + (p.price ? ' · $' + p.price : '') + '</option>').join('');
                 return '<tr>' +
                     '<td><strong>' + escapeHtml(s.store_name || s.store_id) + '</strong><br><small class="text-muted">' + id + (s.store_email ? ' · ' + escapeHtml(s.store_email) : '') + '</small><br><small class="text-muted">joined ' + fmtDate(s.created_at) + '</small></td>' +
-                    '<td><div class="input-group input-group-sm" style="width:200px"><select class="form-select" id="plan-' + id + '">' + opts + '</select><button class="btn btn-outline-success" data-act="set-plan" data-store="' + id + '">Set</button></div>' + (s.plan.selected ? '' : '<small class="text-warning">not picked yet (derived)</small>') + '</td>' +
+                    '<td><div class="input-group input-group-sm" style="width:200px"><select class="form-select" id="plan-' + id + '">' + opts + '</select><button class="btn btn-outline-success" data-act="set-plan" data-store="' + id + '">Set</button></div>' + (s.plan.selected ? '' : '<small class="text-warning">not picked yet (derived)</small>') + lockNote + '</td>' +
                     '<td><input type="number" class="form-control form-control-sm" style="width:130px" id="limit-' + id + '" value="' + (s.plan.custom_limit && u.limit ? u.limit : '') + '" placeholder="' + fmtNum(s.plan.limit) + '"><small class="text-muted">blank = plan default</small></td>' +
                     '<td><strong>' + fmtNum(u.used) + '</strong> / ' + fmtNum(u.limit) + '<div class="progress mt-1" style="height:5px;width:120px"><div class="progress-bar ' + (pct >= 100 ? 'bg-danger' : pct >= 80 ? 'bg-warning' : '') + '" style="width:' + pct + '%"></div></div></td>' +
                     '<td>' + trialCell + '<div class="btn-group btn-group-sm mt-1 d-flex">' + trialBtns + '</div></td>' +
@@ -1856,7 +1863,7 @@ app.get('/master-admin', (req, res) => {
             const plan_key = document.getElementById('plan-' + id).value;
             const monthly_limit = document.getElementById('limit-' + id).value;
             const s = storesData.find(x => x.store_id === id);
-            if (s && s.billing && s.billing.status === 'ACTIVE' && plan_key !== s.plan.key && !confirm('This store pays through Shopify (' + s.plan.name + '). Changing the plan here does not change the Shopify charge, and the next billing webhook can set it back. Continue?')) return;
+            if (s && s.billing && s.billing.status === 'ACTIVE' && plan_key !== s.plan.key && !confirm('This store pays through Shopify (' + s.plan.name + '). Changing the plan here does not change the Shopify charge. The plan you set stays until you change it; only a higher plan approved in Shopify replaces it. Continue?')) return;
             if (await superPost('/set-plan', { store_id: id, plan_key, monthly_limit })) loadStores();
         }
         async function setTrial(id, action) {
@@ -1893,7 +1900,7 @@ app.get('/api/super/stores', auth.requireSuper, async (req, res) => {
         await entitlements.ensureColumns(db);
         // Never return password hashes.
         const { rows } = await db.query(`SELECT id, store_id, store_name, created_at, store_email, monthly_limit, plan_key, trial_started_at, trial_ends_at, trial_extended_at, plan_prompts,
-                                                billing_subscription_id, billing_status, billing_interval, billing_period_end, billing_test
+                                                billing_subscription_id, billing_status, billing_interval, billing_period_end, billing_test, plan_manual
                                          FROM stores ORDER BY created_at DESC`);
         const stores = [];
         for (const row of rows) {
@@ -1931,7 +1938,8 @@ app.post('/api/super/set-plan', auth.requireSuper, async (req, res) => {
         const db = getPool();
         const found = await db.query('SELECT 1 FROM stores WHERE store_id = $1', [storeId]);
         if (!found.rowCount) return res.status(404).json({ success: false, error: 'Store not found' });
-        await entitlements.setPlan(db, storeId, plan.key);
+        // Marked as set by the team: billing syncs from the Shopify app leave it alone (Free is the normal state, no mark).
+        await entitlements.setPlan(db, storeId, plan.key, { manual: plan.price !== 0 });
         if (custom !== null && plan.limit !== null && custom > plan.limit) await db.query('UPDATE stores SET monthly_limit = $2 WHERE store_id = $1', [storeId, custom]);
         res.json({ success: true, plan: plan.key, monthly_limit: custom !== null && plan.limit !== null && custom > plan.limit ? custom : plan.limit });
     } catch (e) {
@@ -1997,7 +2005,7 @@ app.post('/api/super/plan-requests/:id/resolve', auth.requireSuper, async (req, 
         if (!rows.length) return res.status(404).json({ success: false, error: 'Request not found or already resolved' });
         if (limit && limit > 0) {
             // The requested plan becomes the store's plan; the limit is kept for older readers.
-            if (plans.byKey(rows[0].plan)) await entitlements.setPlan(db, rows[0].store_id, rows[0].plan);
+            if (plans.byKey(rows[0].plan)) await entitlements.setPlan(db, rows[0].store_id, rows[0].plan, { manual: plans.byKey(rows[0].plan).price !== 0 });
             await db.query('UPDATE stores SET monthly_limit = $1 WHERE store_id = $2', [limit, rows[0].store_id]);
         }
         await db.query(`UPDATE plan_requests SET status = $2, resolved_at = NOW() WHERE id = $1`, [id, limit && limit > 0 ? 'done' : 'dismissed']);

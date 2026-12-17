@@ -126,7 +126,7 @@ function entitlements(row, usage, now) {
     const periodKey = u.period_start ? new Date(u.period_start).toISOString().slice(0, 10) : null;
     const selected = !!(row && byKey(row.plan_key));
     return {
-        plan: { key: plan.key, name: plan.name, price: plan.price, currency: plan.currency, limit: plan.limit, unlimited: plan.limit === null, segments: plan.segments, branding: !!plan.branding, lead_popup: !!plan.lead_popup, contacts_full: !!plan.contacts_full, api: !!plan.api, custom_limit: limit !== null && limit !== plan.limit, selected },
+        plan: { key: plan.key, name: plan.name, price: plan.price, currency: plan.currency, limit: plan.limit, unlimited: plan.limit === null, segments: plan.segments, branding: !!plan.branding, lead_popup: !!plan.lead_popup, contacts_full: !!plan.contacts_full, api: !!plan.api, custom_limit: limit !== null && limit !== plan.limit, selected, manual: !!(row && row.plan_manual === true && plan.price > 0) },
         can_remove_branding: trial.active || !plan.branding,
         plan_selected: selected,
         trial,

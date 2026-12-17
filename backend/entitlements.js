@@ -19,13 +19,14 @@ function ensureColumns(db) {
             ADD COLUMN IF NOT EXISTS billing_interval TEXT,
             ADD COLUMN IF NOT EXISTS billing_period_end TIMESTAMPTZ,
             ADD COLUMN IF NOT EXISTS billing_test BOOLEAN,
-            ADD COLUMN IF NOT EXISTS billing_updated_at TIMESTAMPTZ`)
+            ADD COLUMN IF NOT EXISTS billing_updated_at TIMESTAMPTZ,
+            ADD COLUMN IF NOT EXISTS plan_manual BOOLEAN`)
             .catch((e) => { columnsReady = null; throw e; });
     }
     return columnsReady;
 }
 
-const ROW_COLS = 'store_id, monthly_limit, plan_key, trial_started_at, trial_ends_at, trial_extended_at, plan_prompts, created_at, billing_subscription_id, billing_status, billing_interval, billing_period_end, billing_test';
+const ROW_COLS = 'store_id, monthly_limit, plan_key, trial_started_at, trial_ends_at, trial_extended_at, plan_prompts, created_at, billing_subscription_id, billing_status, billing_interval, billing_period_end, billing_test, plan_manual';
 
 // The store row with its trial started: the first read after this feature
 // shipped starts the 7-day trial, so every store (old or new) gets it once.
@@ -71,44 +72,63 @@ async function dismissPrompt(db, storeId, key) {
     return get(db, storeId);
 }
 
-// Puts a store on a plan (merchant's own choice after the trial, or the super
-// admin); monthly_limit is kept in step for older readers.
-async function setPlan(db, storeId, planKey) {
+// Puts a store on a plan (merchant's own choice after the trial, Shopify
+// Billing, or the super admin); monthly_limit is kept in step for older readers.
+// opts.manual: the team set it from the master admin. Such a plan stays until
+// the team changes it (see syncBilling); every other caller clears the mark.
+async function setPlan(db, storeId, planKey, opts) {
     const p = plans.byKey(planKey);
     if (!p) throw Object.assign(new Error('Unknown plan'), { status: 400 });
     await ensureColumns(db);
-    await db.query('UPDATE stores SET plan_key = $2, monthly_limit = $3 WHERE store_id = $1', [storeId, p.key, p.limit === null ? plans.UNLIMITED_SENTINEL : p.limit]);
+    await db.query('UPDATE stores SET plan_key = $2, monthly_limit = $3, plan_manual = $4 WHERE store_id = $1',
+        [storeId, p.key, p.limit === null ? plans.UNLIMITED_SENTINEL : p.limit, !!(opts && opts.manual)]);
     return p;
 }
 
 // What Shopify Billing says about the store, from the app (approval return,
-// APP_SUBSCRIPTIONS_UPDATE webhook, uninstall). ACTIVE with a known plan sets
-// that plan; anything else about the current subscription drops to Free.
-// Returns { changed, plan }.
+// APP_SUBSCRIPTIONS_UPDATE webhook, plan page visit, uninstall). ACTIVE with a
+// known plan sets that plan; anything else about the current subscription
+// drops to Free. Two cases are left alone:
+//  - a plan the team set from the master admin (plan_manual): Shopify never
+//    lowers it, only a higher plan approved in Shopify replaces it;
+//  - a paid plan on a store that was never billed through Shopify (given by
+//    hand before plan_manual existed): an uninstall or a stray webhook keeps
+//    it, the merchant choosing Free still applies.
+// Returns { changed, plan, ignored?, kept?, refused? }.
 async function syncBilling(db, storeId, b) {
     await ensureColumns(db);
     const status = String((b && b.status) || 'NONE').toUpperCase();
-    const { rows } = await db.query('SELECT plan_key, billing_subscription_id FROM stores WHERE store_id = $1', [storeId]);
+    const { rows } = await db.query('SELECT plan_key, billing_subscription_id, plan_manual FROM stores WHERE store_id = $1', [storeId]);
     if (!rows[0]) throw Object.assign(new Error('Store not found'), { status: 404 });
     const cur = rows[0];
     const subId = (b && b.subscription_id) || null;
+    const curPlan = plans.planForStore({ plan_key: cur.plan_key });
+    const wasPaid = curPlan.price > 0;
+    const manual = cur.plan_manual === true && wasPaid;
     if (status === 'ACTIVE' && b.plan && plans.byKey(b.plan) && plans.byKey(b.plan).price > 0) {
-        await setPlan(db, storeId, b.plan);
+        // The charge is recorded either way; a plan set by the team is only replaced by an equal or higher one.
+        const keep = manual && plans.PLANS.indexOf(curPlan) > plans.PLANS.indexOf(plans.byKey(b.plan));
+        if (!keep) await setPlan(db, storeId, b.plan);
         // The webhook payload carries no `test` flag: keep what the approval return stored.
         await db.query(`UPDATE stores SET billing_subscription_id = $2, billing_status = 'ACTIVE', billing_interval = COALESCE($3, billing_interval, 'monthly'), billing_period_end = COALESCE($4, billing_period_end), billing_test = COALESCE($5, billing_test), billing_updated_at = NOW() WHERE store_id = $1`,
             [storeId, subId, b.interval ? (b.interval === 'yearly' ? 'yearly' : 'monthly') : null, b.current_period_end ? new Date(b.current_period_end) : null, b.test === undefined || b.test === null ? null : !!b.test]);
-        return { changed: cur.plan_key !== b.plan, plan: b.plan };
+        return keep ? { changed: false, plan: cur.plan_key, kept: 'manual' } : { changed: cur.plan_key !== b.plan, plan: b.plan };
     }
     // Not active. Only act when it is about the subscription we know (or we know none / the app says there is none).
-    const explicit = !!(b && b.force); // the merchant picked Free, or the app was uninstalled
+    const pickedFree = !!(b && b.force) && b.reason !== 'uninstalled'; // the merchant chose Free in the app
     const aboutCurrent = !subId || !cur.billing_subscription_id || subId === cur.billing_subscription_id || status === 'NONE';
     if (!aboutCurrent) return { changed: false, plan: cur.plan_key, ignored: true };
-    // Nothing was ever billed through Shopify and nobody asked for Free: a plan the
-    // team set by hand (e.g. Custom) must survive a routine "no subscription" sync.
-    if (status === 'NONE' && !cur.billing_subscription_id && !explicit) return { changed: false, plan: cur.plan_key, ignored: true };
-    const wasPaid = !!(plans.byKey(cur.plan_key) && plans.byKey(cur.plan_key).price > 0 || cur.plan_key === 'scale' || cur.plan_key === 'custom');
-    if (wasPaid || explicit) await setPlan(db, storeId, 'free');
-    await db.query(`UPDATE stores SET billing_subscription_id = NULL, billing_status = $2, billing_interval = NULL, billing_period_end = NULL, billing_updated_at = NOW() WHERE store_id = $1`, [storeId, status]);
+    const clearBilling = () => db.query(`UPDATE stores SET billing_subscription_id = NULL, billing_status = $2, billing_interval = NULL, billing_period_end = NULL, billing_updated_at = NOW() WHERE store_id = $1`, [storeId, status]);
+    // Set by the team: the Shopify subscription (if there was one) is gone, the plan stays.
+    if (manual) {
+        if (cur.billing_subscription_id) await clearBilling();
+        return { changed: false, plan: cur.plan_key, kept: 'manual', refused: pickedFree };
+    }
+    // Nothing was ever billed through Shopify and the merchant did not ask for Free:
+    // whatever plan the store has was given by hand, so there is nothing to take back.
+    if (!cur.billing_subscription_id && !pickedFree) return { changed: false, plan: cur.plan_key, ignored: true };
+    if (wasPaid || pickedFree || (b && b.force)) await setPlan(db, storeId, 'free');
+    await clearBilling();
     return { changed: wasPaid, plan: 'free' };
 }
 

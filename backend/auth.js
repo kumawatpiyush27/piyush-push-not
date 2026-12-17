@@ -63,8 +63,11 @@ function bearer(req) {
     return h.startsWith('Bearer ') ? h.slice(7).trim() : null;
 }
 
+// Only the app's own server-to-server token (role "app", 2 minutes). The
+// dashboard login link carries role "admin" and reaches the merchant's
+// browser, so it must not open app-only routes such as /my-store/billing-sync.
 function isAppToken(token) {
-    try { verifySsoToken(token); return true; } catch { return false; }
+    try { return verifySsoToken(token).role === 'app'; } catch { return false; }
 }
 
 // Store id from a dashboard session token, or — for server-to-server calls
