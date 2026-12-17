@@ -26,6 +26,9 @@ const EVENT_TYPES = [
     'popup_shown', 'popup_closed', 'popup_submitted',
     'push_prompted', 'push_subscribed', 'push_clicked',
     'customer_logged_in',
+    // Micro-behaviour from the storefront script, read by personas.js: one report per
+    // page view (time, scroll, time per section) and single moments (props.kind).
+    'page_engaged', 'signal',
 ];
 // Sources that may identify a shopper. The proxy-signed storefront script may
 // not: a visitor could otherwise claim any phone number. Identification from

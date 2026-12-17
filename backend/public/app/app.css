@@ -959,6 +959,66 @@ a.vz-prod:hover{border-color:var(--ink4)}
 .vz-clip{display:inline-block;max-width:240px;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom}
 .vz-dates{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--ink3)}
 .vz-dates em{font-style:normal}
+/* personas (js/visitors.js) */
+.pz-chip{display:inline-flex;vertical-align:middle}
+.pz-row{align-items:flex-start}
+.pz-row .t small{white-space:normal;line-height:1.45}
+.pz-row.sel,.pz-row.sel:hover{background:var(--kt)}
+.pz-row:focus-visible,.pz-stage:focus-visible,.pz-reason:focus-visible{outline:2px solid var(--ink);outline-offset:-2px}
+.pz-bar{display:block;height:5px;border-radius:99px;background:var(--sunk);margin-top:9px;overflow:hidden}
+.pz-bar i{display:block;height:100%;border-radius:99px;background:var(--kd)}
+.pz-n{text-align:right;flex:none;min-width:64px}
+.pz-n b{display:block;font-size:20px;font-weight:500;line-height:1.1;font-family:var(--serif,inherit)}
+.pz-n small{color:var(--ink3);font-size:12px;white-space:nowrap}
+.pz-kpi-t{font-size:22px;line-height:1.2;display:block}
+.pz-none{color:var(--ink3);font-size:13px;margin:0}
+.pz-none.pad{padding:4px 24px 22px}
+.pz-stages{padding:0 16px 14px;display:flex;flex-direction:column;gap:2px}
+.pz-stage{display:grid;grid-template-columns:30px 132px minmax(0,1fr) 44px;gap:12px;align-items:center;padding:8px;border:0;background:none;border-radius:12px;font:inherit;color:inherit;text-align:left;cursor:pointer;width:100%}
+.pz-stage:hover:not(:disabled){background:#FCFCFA}
+.pz-stage:disabled{cursor:default;opacity:.55}
+.pz-stage.sel,.pz-reason.sel{background:var(--kt)}
+.pz-stage .l{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pz-stage .pz-bar{margin-top:0}
+.pz-stage b{text-align:right;font-weight:500}
+.pz-reasons{display:flex;flex-direction:column}
+.pz-reason{display:flex;gap:12px;align-items:center;padding:12px 24px;border:0;border-top:1px solid var(--line);background:none;font:inherit;color:inherit;text-align:left;cursor:pointer;width:100%;min-width:0}
+.pz-reason:hover{background:#FCFCFA}
+.pz-reason.sel:hover{background:var(--kt)}
+.pz-reason .t{flex:1;min-width:0}
+.pz-reason .t b{display:block;font-weight:500;font-size:13.5px}
+.pz-reason .t small{display:block;color:var(--ink3);font-size:12.5px;line-height:1.45}
+.pz-user{align-items:flex-start}
+.pz-user .t small{white-space:normal}
+.pz-chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.pz-detail{border-top:1px solid var(--line);background:#FCFCFA}
+.pz-detail:focus{outline:none}
+.pz-two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}
+.pz-two>div{min-width:0}
+.pz-two>div+div{border-left:1px solid var(--line)}
+.pz-box{padding:0 24px 18px;display:flex;flex-direction:column;gap:12px}
+.pz-sum{display:flex;gap:12px;align-items:center}
+.pz-sum b{display:block;font-weight:500;font-size:14px;line-height:1.35}
+.pz-sum small{color:var(--ink3);font-size:12.5px}
+.pz-focus{margin:0;font-size:13px;color:var(--ink2)}
+.pz-focus a{color:inherit;text-decoration:underline;text-underline-offset:2px}
+.pz-p{border:1px solid var(--line);border-radius:16px;padding:12px 14px;background:#fff}
+.pz-ph{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.pz-ph b{font-weight:500;font-size:13.5px;flex:1;min-width:120px}
+.pz-p ul{margin:8px 0 0;padding-left:18px;font-size:13px;color:var(--ink2);display:flex;flex-direction:column;gap:3px}
+.pz-act{display:flex;gap:8px;align-items:flex-start;margin:10px 0 0;font-size:12.5px;color:var(--kd);line-height:1.45}
+.pz-act svg{flex:none;margin-top:2px}
+.pz-foot{display:flex;gap:8px;align-items:flex-start;color:var(--ink3);font-size:12.5px;line-height:1.5;margin:16px 4px 0}
+.pz-foot svg{flex:none;margin-top:2px}
+@media (max-width:899px){
+  .pz-two{grid-template-columns:minmax(0,1fr)}
+  .pz-two>div+div{border-left:0}
+  .pz-box{padding:0 16px 16px}
+  .pz-reason{padding:12px 16px}
+  .pz-none.pad{padding:4px 16px 18px}
+  .pz-stage{grid-template-columns:30px minmax(0,104px) minmax(0,1fr) 36px;gap:8px}
+  .pz-n{min-width:52px}
+}
 .feed-tools input[type=date]{height:34px;border:1px solid var(--line2);border-radius:999px;padding:0 10px;background:#fff;font-size:12.5px;color:var(--ink)}
 .feed-tools .inp{height:34px}
 @media (max-width:1100px){

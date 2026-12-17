@@ -22,6 +22,11 @@ module.exports = {
       contact_hint: t('text'),
       browser: t('text'),
       os: t('text'),
+      persona: t('text'),
+      persona_tags: t('ARRAY'),
+      personas: t('jsonb'),
+      persona_at: t('timestamp with time zone'),
+      persona_final: t('boolean'),
     },
   },
   push_events: {

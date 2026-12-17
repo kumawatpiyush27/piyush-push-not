@@ -9,6 +9,7 @@ const mergeScenarios = require('./merge-scenarios');
 const checkoutScenarios = require('./checkout-scenarios');
 const fixScenarios = require('./fix-scenarios');
 const insightScenarios = require('./insights-scenarios');
+const personaScenarios = require('./persona-scenarios');
 
 const url = process.env.PG_TEST_URL;
 let dbName = '';
@@ -56,6 +57,7 @@ if (enabled) {
     checkoutScenarios(test, env, 'pgc');
     fixScenarios(test, env, 'pgf');
     insightScenarios(test, env, 'pgi');
+    personaScenarios(test, env, 'pgp');
 } else {
     test('postgres identity scenarios (set PG_TEST_URL to run)', { skip: true }, () => {});
 }

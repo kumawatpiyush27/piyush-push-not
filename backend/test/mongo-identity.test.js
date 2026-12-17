@@ -12,6 +12,7 @@ const mergeScenarios = require('./merge-scenarios');
 const checkoutScenarios = require('./checkout-scenarios');
 const fixScenarios = require('./fix-scenarios');
 const insightScenarios = require('./insights-scenarios');
+const personaScenarios = require('./persona-scenarios');
 
 const PREFIX = '__mtest_identity';
 const COLLECTIONS = ['push_profiles', 'push_profile_events', 'consent_events', 'subscriptions', 'push_orders', 'webhook_intent_log', 'abandoned_checkouts',
@@ -53,3 +54,4 @@ mergeScenarios(test, env, PREFIX + 'm');
 checkoutScenarios(test, env, PREFIX + 'c');
 fixScenarios(test, env, PREFIX + 'f');
 insightScenarios(test, env, PREFIX + 'i');
+personaScenarios(test, env, PREFIX + 'p');

@@ -14,11 +14,14 @@ const ev = (type, props, extra) => Object.assign({ id: crypto.randomUUID(), type
 const viewed = (n) => ev('product_viewed', { product_id: String(n), title: 'Product ' + n, price: 499, image: 'https://cdn.example/p' + n + '.jpg' });
 const cart = (n, value) => ev('added_to_cart', { product_id: String(n), title: 'Product ' + n, price: 499, quantity: 1, cart_value: value, currency: 'INR', item_count: 1 });
 
+// Browsing happened two seconds before checkout, so "the last event" never depends on two events sharing a millisecond.
+const earlier = (e) => Object.assign(e, { ts: new Date(Date.now() - 2000).toISOString() });
+
 // One anonymous visitor who browsed, one shopper who carted and gave a phone at checkout.
 async function seed(db, store) {
     const anon = vid(), known = vid();
     await visitors.ingest(db, store, { vid: anon, sid: 'a1', context: { referrer: 'https://www.google.com/search?q=strips' }, events: [ev('page_viewed'), ev('page_viewed'), viewed(1), cart(1, 499)] }, { userAgent: DESKTOP });
-    await visitors.ingest(db, store, { vid: known, sid: 'k1', context: { utm_source: 'Meta', utm_campaign: 'diwali' }, events: [ev('page_viewed'), viewed(1), viewed(2), cart(2, 998)] }, { userAgent: IPHONE });
+    await visitors.ingest(db, store, { vid: known, sid: 'k1', context: { utm_source: 'Meta', utm_campaign: 'diwali' }, events: [ev('page_viewed'), viewed(1), viewed(2), cart(2, 998)].map(earlier) }, { userAgent: IPHONE });
     const r = await visitors.ingest(db, store, { vid: known, sid: 'k1', events: [ev('checkout_started', { cart_value: 998, currency: 'INR', item_count: 1 }), ev('contact_entered', { phone: '9876533333', email: 'asha@example.com', first_name: 'Asha', last_name: 'Rao' })] }, { source: 'pixel', userAgent: IPHONE });
     assert.ok(r.profile_id, 'the checkout contact identified the shopper');
     return { anon, known, profileId: r.profile_id };

@@ -114,6 +114,8 @@ function eventBrief(e) {
         price: p.price !== undefined && p.price !== null ? Number(p.price) : null,
         cart_value: p.cart_value !== undefined && p.cart_value !== null ? Number(p.cart_value) : null,
         currency: p.currency || null,
+        kind: e.type === 'signal' && p.kind ? String(p.kind).slice(0, 40) : null,
+        active_ms: e.type === 'page_engaged' && p.active_ms !== undefined ? Number(p.active_ms) || 0 : null,
     };
 }
 
@@ -387,4 +389,4 @@ function csv(kind, rows) {
     return [cols.join(',')].concat(rows.map((r) => line(r).map(cell).join(','))).join('\n');
 }
 
-module.exports = { rangeOf, overview, live, highIntent, identified, csv, sourceLabel, WINDOWS, MAX_ROWS, _cache: cache };
+module.exports = { rangeOf, overview, live, highIntent, identified, csv, sourceLabel, profilesById, contactOf, WINDOWS, MAX_ROWS, _cache: cache };

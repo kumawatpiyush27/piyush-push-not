@@ -25,6 +25,7 @@ const webhooks = require('./webhooks');
 const intent = require('./intent');
 const visitors = require('./visitors');
 const insights = require('./visitor-insights');
+const personaStore = require('./persona-store');
 const checkouts = require('./checkouts');
 const withdrawPage = require('./withdraw');
 const privacy = require('./privacy');
@@ -1152,6 +1153,7 @@ app.get('/my-store/visitors/live', async (req, res) => {
         const db = getPool();
         const ent = await entitlements.get(db, req.storeId);
         const r = await insights.live(db, req.storeId, { minutes: req.query.minutes, limit: req.query.limit });
+        await personaStore.attach(db, req.storeId, r.visitors).catch((e) => console.error('Persona attach error:', e.message));
         if (!ent.contacts_unlocked) r.visitors = r.visitors.map((v) => (v.contact ? Object.assign({}, v, { contact: maskContact(v.contact) }) : v));
         res.json(Object.assign({ success: true, contacts_unlocked: ent.contacts_unlocked }, r));
     } catch (e) { insightErr(res, e, 'Live visitors error:'); }
@@ -1161,6 +1163,7 @@ app.get('/my-store/visitors/high-intent', async (req, res) => {
         const db = getPool();
         const ent = await entitlements.get(db, req.storeId);
         const r = await insights.highIntent(db, req.storeId, Object.assign(insightRange(req.query), { sort: req.query.sort, limit: req.query.limit, offset: req.query.offset }));
+        await personaStore.attach(db, req.storeId, r.users).catch((e) => console.error('Persona attach error:', e.message));
         r.users = maskUsers(ent, r.users);
         res.json(Object.assign({ success: true, contacts_unlocked: ent.contacts_unlocked }, r));
     } catch (e) { insightErr(res, e, 'High intent error:'); }
@@ -1171,9 +1174,26 @@ app.get('/my-store/visitors/identified', async (req, res) => {
         const ent = await entitlements.get(db, req.storeId);
         const r = await insights.identified(db, req.storeId, Object.assign(insightRange(req.query),
             { sort: req.query.sort, limit: req.query.limit, offset: req.query.offset, q: req.query.q, searchContact: ent.contacts_unlocked }));
+        await personaStore.attach(db, req.storeId, r.users).catch((e) => console.error('Persona attach error:', e.message));
         r.users = maskUsers(ent, r.users);
         res.json(Object.assign({ success: true, contacts_unlocked: ent.contacts_unlocked }, r));
     } catch (e) { insightErr(res, e, 'Identified users error:'); }
+});
+// Personas (see personas.js, persona-store.js): what visitors of the period read as,
+// where they stopped and the likely reason, with the visitors behind one persona.
+app.get('/my-store/visitors/personas', async (req, res) => {
+    try {
+        const db = getPool();
+        const ent = await entitlements.get(db, req.storeId);
+        const r = await personaStore.overview(db, req.storeId, Object.assign(insightRange(req.query), { persona: req.query.persona, limit: req.query.limit, offset: req.query.offset }));
+        if (!ent.contacts_unlocked) r.users = r.users.map((v) => (v.contact ? Object.assign({}, v, { contact: maskContact(v.contact) }) : v));
+        res.json(Object.assign({ success: true, contacts_unlocked: ent.contacts_unlocked }, r));
+    } catch (e) { insightErr(res, e, 'Personas error:'); }
+});
+// One visitor's estimate, worked out now (the saved one can be a few minutes old).
+app.get('/my-store/visitors/:vid/persona', async (req, res) => {
+    try { res.json({ success: true, persona: await personaStore.forVisitor(getPool(), req.storeId, req.params.vid) }); }
+    catch (e) { insightErr(res, e, 'Visitor persona error:'); }
 });
 // CSV of either list (Growth and above, like the contacts export).
 app.get(['/my-store/visitors/high-intent.csv', '/my-store/visitors/identified.csv'], async (req, res) => {
@@ -1563,6 +1583,9 @@ async function cronHandler(req, res) {
         // Outgoing webhooks: a failure here must not hide the automations result.
         try { summary.intent = await intent.run(getPool()); }
         catch (e) { console.error('Intent webhook error:', e.message); summary.intent = { error: e.message }; }
+        // Personas: visitors with new events, and visits that ended since the last run.
+        try { summary.personas = await personaStore.run(getPool()); }
+        catch (e) { console.error('Persona run error:', e.message); summary.personas = { error: e.message }; }
         try { summary.webhooks = await webhooks.deliverDue(getPool(), { limit: 200 }); }
         catch (e) { console.error('Webhook delivery error:', e.message); summary.webhooks = { error: e.message }; }
         // Retention: events after 90 days, never-identified visitors after 180 (once an hour).
