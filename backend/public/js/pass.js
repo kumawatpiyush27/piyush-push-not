@@ -1,11 +1,13 @@
 /* Shopper login (Retner Pass): shoppers log in on the storefront with a one-time code.
- * RetnerLogin.mount(el, { api, toast })
+ * Two dashboard pages share this file: "Shopper login" (switches, code channels, numbers) and
+ * "Shopper popup" (which popup shoppers see, the welcome back screen, when it opens).
+ * RetnerLogin.mount(el, { api, toast, page: 'login' | 'popup' })
  * Settings and numbers come from GET/PUT /my-store/pass/settings (pass.js on the server).
  * Which channels can send codes is decided by the Retner team (master admin → OTP providers).
  */
 (function () {
   'use strict';
-  var S = { el: null, api: null, toast: null, data: null, form: null, saving: false, days: 30, view: 'phone' };
+  var S = { el: null, api: null, toast: null, data: null, form: null, saving: false, days: 30, view: 'phone', page: 'login', screen: 'login' };
   var U = function () { return window.RUI; };
   var esc = function (s) { return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   var num = function (n) { return (Number(n) || 0).toLocaleString('en-IN'); };
@@ -42,6 +44,25 @@
         '.side ul{list-style:none;margin:0;padding:0;display:grid;gap:8px;font-size:14.5px;line-height:1.4}.side li{display:flex;gap:9px;align-items:flex-start;overflow-wrap:anywhere}' +
         '.side li::before{content:"✓";flex:none;width:20px;height:20px;border-radius:50%;background:rgba(255,255,255,.24);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700}' +
         '.d-corner{align-items:flex-end;justify-content:flex-end;padding:24px}.d-corner .card{max-width:380px}' +
+        // "offer": a frosted card with the logo and a headline, and the form on a white card inside it.
+        '.d-offer .card{max-width:440px;padding:0 14px 14px;border-radius:28px;background:linear-gradient(180deg,rgba(52,54,62,.68),rgba(52,54,62,.46));-webkit-backdrop-filter:blur(24px) saturate(1.5);backdrop-filter:blur(24px) saturate(1.5);border:1px solid rgba(255,255,255,.42);box-shadow:0 30px 80px rgba(15,23,42,.4),inset 0 1px 0 rgba(255,255,255,.3)}' +
+        '@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.d-offer .card{background:#5b5d66}}' +
+        '.hero{padding:30px 16px 24px;text-align:center;color:#fff}.hero .logo{margin:0 auto 20px;max-width:200px;max-height:84px}.wm{font-size:26px;line-height:1.15;font-weight:800;letter-spacing:-.01em;overflow-wrap:anywhere}.hero .wm{margin-bottom:18px}' +
+        '.hero h3{margin:0;font-size:29px;line-height:1.16;font-weight:800;letter-spacing:-.01em;color:#fff;overflow-wrap:anywhere;text-shadow:0 1px 2px rgba(0,0,0,.18)}.hero p{margin:10px 0 0;font-size:17px;line-height:1.4;color:rgba(255,255,255,.95);text-shadow:0 1px 2px rgba(0,0,0,.18)}' +
+        '.d-offer .main{background:#fff;border-radius:18px;padding:22px 22px 14px}.d-offer .x{top:14px;right:14px;width:34px;height:34px;background:rgba(255,255,255,.6);border:1px solid rgba(255,255,255,.55);color:#374151;font-size:20px}.d-offer .x:hover{background:rgba(255,255,255,.85)}' +
+        '.d-offer select,.d-offer input[type=tel],.d-offer input[type=text],.d-offer .btn{border-radius:10px}.d-offer .row{gap:0}.d-offer .row select{width:86px;border-right:0;border-radius:10px 0 0 10px;background:var(--soft)}.d-offer .row input{border-radius:0 10px 10px 0;background:var(--soft)}' +
+        '.lab{display:none}.d-offer .lab{display:block;margin:14px 0 6px;font-size:11.5px;line-height:1.3;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)}.d-offer .lab b{color:var(--bad);font-weight:400}.d-offer .lab+.name,.d-offer .lab+.row{margin-top:0}' +
+        // "perks": the logo, a welcome line and the benefits on the left, the form on the right.
+        '.d-perks .card{max-width:860px;display:grid;grid-template-columns:minmax(0,1.06fr) minmax(0,1fr);border-radius:14px}' +
+        '.d-perks .side{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;min-height:400px;padding:34px 30px 20px;text-align:center;color:#0b0f19;background:linear-gradient(180deg,#a7abb1 0%,#dce1e8 46%,#e9edf3 100%)}' +
+        '.d-perks .side .logo{margin:0;max-width:210px;max-height:118px}.d-perks .side .wm{font-size:30px}.d-perks .side h3{font-size:23px;line-height:1.36;font-weight:700}' +
+        '.perk{margin-top:auto;width:100%;display:flex;align-items:center;gap:10px;min-height:50px;padding:8px 12px;border-radius:8px;background:rgba(17,24,39,.13);font-size:16.5px;line-height:1.3;font-weight:600;color:#0b0f19}' +
+        '.perk i{flex:none;width:32px;height:32px;border-radius:50%;background:var(--brand);color:var(--onbrand);display:flex;align-items:center;justify-content:center;font-size:15px;font-style:normal;font-weight:700}.perk span{flex:1;min-width:0;padding-right:42px;overflow-wrap:anywhere}' +
+        '.dots{display:flex;gap:6px;justify-content:center}.dots i{width:7px;height:7px;border-radius:50%;border:1px solid rgba(17,24,39,.4)}.dots i.on{background:#fff;border-color:#fff}' +
+        '.d-perks .main{display:flex;flex-direction:column;justify-content:center;padding:40px 30px 20px}.d-perks .x{top:10px;right:10px;width:30px;height:30px;font-size:18px;background:#fff;color:#111827;box-shadow:0 1px 5px rgba(0,0,0,.28)}' +
+        '.d-perks select,.d-perks input[type=tel],.d-perks input[type=text],.d-perks .btn{border-radius:8px}.d-perks form{display:flex;flex-direction:column}.d-perks form>.check{order:3}.d-perks form>.foot{order:4}' +
+        // In both, the logo sits outside the form, so the form starts with a centred heading.
+        '.d-offer form>.mark,.d-offer form>.logo,.d-perks form>.mark,.d-perks form>.logo{display:none}.d-offer form>h2,.d-offer form>h2+p,.d-perks form>h2,.d-perks form>h2+p{text-align:center}.d-perks form>h2{font-size:24px;margin-bottom:8px}.d-offer .err:empty,.d-perks .err:empty{min-height:0;margin-top:0}' +
         '.x{position:absolute;top:10px;right:10px;z-index:2;width:36px;height:36px;padding:0;border:0;background:transparent;border-radius:50%;cursor:pointer;color:var(--mut);font-size:22px;line-height:1;font-family:inherit}.x:hover{background:var(--soft)}' +
         '.mark{width:44px;height:44px;border-radius:12px;background:var(--soft);display:flex;align-items:center;justify-content:center;color:var(--mut);margin-bottom:14px}' +
         '.logo{display:block;max-width:170px;max-height:46px;width:auto;height:auto;object-fit:contain;margin-bottom:14px}' +
@@ -49,18 +70,22 @@
         '.row{display:flex;gap:8px;margin-top:18px}select,input[type=tel],input[type=text]{height:50px;border:1.5px solid var(--line);border-radius:12px;background:var(--field);color:var(--ink);font-size:16px;font-family:inherit;padding:0 12px;outline:none;min-width:0}' +
         'option{color:#111827;background:#fff}input::placeholder{color:var(--dim);opacity:1}' +
         'select{flex:none;width:92px;padding-right:4px}input[type=tel],input[type=text]{flex:1;width:100%}select:focus,input:focus{border-color:var(--link);box-shadow:0 0 0 3px color-mix(in srgb,var(--link) 22%,transparent)}' +
+        '.name{margin-top:18px}.name~.row{margin-top:10px}' +
         '.code{letter-spacing:.5em;text-align:center;font-size:24px!important;font-weight:600;padding-left:.5em!important;margin-top:18px}' +
         '.check{display:flex;gap:10px;align-items:flex-start;margin-top:14px;font-size:13px;line-height:1.45;color:var(--mut);cursor:pointer}.check input{width:18px;height:18px;margin:1px 0 0;flex:none;accent-color:var(--link)}' +
         '.btn{display:block;width:100%;height:50px;margin-top:16px;border:0;border-radius:12px;background:var(--a);color:var(--on);font-size:16px;font-weight:600;font-family:inherit;cursor:pointer}.btn[disabled]{opacity:.55;cursor:default}' +
         '.err{min-height:20px;margin-top:10px;font-size:13px;line-height:1.4;color:var(--bad)}' +
         '.links{display:flex;flex-wrap:wrap;gap:6px 16px;justify-content:center;margin-top:12px;font-size:14px;color:var(--dim)}.link{border:0;background:none;padding:6px 2px;font:inherit;color:var(--link);font-weight:600;cursor:pointer;text-decoration:underline;text-underline-offset:3px}.link[disabled]{color:var(--dim);text-decoration:none;cursor:default;font-weight:400}' +
-        '.foot{margin-top:14px;text-align:center;font-size:11.5px;color:var(--dim)}.ok{width:56px;height:56px;border-radius:50%;background:#dcfce7;color:#15803d;display:flex;align-items:center;justify-content:center;font-size:28px;margin:6px auto 14px}.center{text-align:center}' +
+        '.foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:4px 14px;margin-top:14px;font-size:11.5px;color:var(--dim)}.foot.two{justify-content:space-between}.foot a{color:inherit;text-decoration:none}.foot a:hover{text-decoration:underline}.foot b{font-weight:700;color:var(--mut)}.ok{width:56px;height:56px;border-radius:50%;background:#dcfce7;color:#15803d;display:flex;align-items:center;justify-content:center;font-size:28px;margin:6px auto 14px}.center{text-align:center}' +
         '.html{color:var(--ink);overflow-wrap:anywhere}.html img{max-width:100%;height:auto}.html a{color:var(--link)}.html h1,.html h3,.html h4{margin:0 0 6px;line-height:1.25;color:var(--ink)}.slot{display:block}.slot>form>h2:first-child{margin-top:16px}';
     // Added on top of POP_CSS on small screens: the popup becomes a sheet at the bottom.
-    var POP_CSS_PHONE = '.shade{align-items:flex-end;justify-content:center;padding:0}.card,.d-split .card,.d-corner .card{max-width:none;max-height:92vh;border-radius:22px 22px 0 0}.main{padding-bottom:max(18px,env(safe-area-inset-bottom))}' +
+    var POP_CSS_PHONE = '.shade{align-items:flex-end;justify-content:center;padding:0}.card,.d-split .card,.d-corner .card,.d-offer .card,.d-perks .card{max-width:none;max-height:92vh;border-radius:22px 22px 0 0}.main{padding-bottom:max(18px,env(safe-area-inset-bottom))}' +
         '.d-glass .card,.d-midnight .card{border-width:1px 0 0}' +
-        '.d-split .card{display:block}.d-split .side{min-height:0;height:128px;padding:16px 20px}.d-split .side ul{display:none}.d-split .side h3{font-size:19px}.d-split .x{background:rgba(255,255,255,.9);color:#111827}';
-    var POP_DESIGNS = ' classic glass midnight split corner ', POP_BACKDROPS = ' blur dim clear ';
+        '.d-split .card{display:block}.d-split .side{min-height:0;height:128px;padding:16px 20px}.d-split .side ul{display:none}.d-split .side h3{font-size:19px}.d-split .x{background:rgba(255,255,255,.9);color:#111827}' +
+        '.d-offer .card{padding:0 10px 10px;border-width:1px 0 0}.hero{padding:22px 44px 16px}.hero .logo{max-height:56px;margin-bottom:12px}.hero .wm{font-size:21px;margin-bottom:10px}.hero h3{font-size:23px}.hero p{font-size:15px;margin-top:6px}.d-offer .main{padding:18px 16px max(12px,env(safe-area-inset-bottom))}' +
+        '.d-perks .card{display:block}.d-perks .side{min-height:0;gap:10px;padding:18px 44px 14px}.d-perks .side .logo{max-height:50px}.d-perks .side .wm{font-size:21px}.d-perks .side h3{font-size:17px}.perk{margin-top:2px;min-height:40px;padding:5px 10px;font-size:14px}.perk i{width:26px;height:26px;font-size:13px}.perk span{padding-right:36px}' +
+        '.d-perks .main{display:block;padding:20px 20px max(16px,env(safe-area-inset-bottom))}';
+    var POP_DESIGNS = ' classic glass midnight split corner offer perks ', POP_BACKDROPS = ' blur dim clear ';
     // The merchant's own HTML is rebuilt from this allow-list; everything in POP_DROP is removed with its content.
     var POP_TAGS = ' div span p h1 h2 h3 h4 h5 h6 a img br hr ul ol li b strong i em u s small sup sub mark section header footer figure figcaption blockquote table thead tbody tr td th center ';
     var POP_DROP = ' script iframe frame object embed template noscript textarea select option button input form svg math link meta base title head audio video source canvas dialog ';
@@ -125,11 +150,17 @@
         return { el: out, slot: slot };
     }
     // The frame of the popup: backdrop, card, picture side (split) and the close button.
-    // c: { design, backdrop, accent, title, image, side_title, perks }
+    // c: { design, backdrop, accent, title, logo, brand_name, image, side_title, side_text, perks }
     function popShell(c) {
         var design = POP_DESIGNS.indexOf(' ' + c.design + ' ') !== -1 ? c.design : 'classic', backdrop = POP_BACKDROPS.indexOf(' ' + c.backdrop + ' ') !== -1 ? c.backdrop : 'blur';
         var mk = function (tag, cls) { var el = document.createElement(tag); if (cls) el.className = cls; return el; };
         var shade = mk('div', 'shade d-' + design + ' b-' + backdrop), card = mk('div', 'card'), main = mk('div', 'main'), x = mk('button', 'x'), side, pic, el, list, i;
+        // The logo, or the brand name in its place.
+        var brand = function (to) {
+            var logo = popSafeUrl(c.logo, false), b;
+            if (logo) { b = mk('img', 'logo'); b.alt = c.brand_name || ''; b.src = logo; to.appendChild(b); }
+            else if (c.brand_name) { b = mk('div', 'wm'); b.textContent = c.brand_name; to.appendChild(b); }
+        };
         shade.style.cssText = popVars(c.accent, design);
         card.setAttribute('role', 'dialog'); card.setAttribute('aria-modal', 'true'); card.setAttribute('aria-label', c.title || 'Log in');
         x.type = 'button'; x.setAttribute('aria-label', 'Close'); x.textContent = '×';
@@ -140,9 +171,51 @@
             list = (c.perks || []).filter(function (p) { return !!p; }).slice(0, 3);
             if (list.length) { el = mk('ul'); for (i = 0; i < list.length; i++) el.appendChild(mk('li')).textContent = list[i]; side.appendChild(el); }
             card.appendChild(side);
+        } else if (design === 'offer') {
+            side = mk('div', 'hero'); brand(side);
+            if (c.side_title) { el = mk('h3'); el.textContent = c.side_title; side.appendChild(el); }
+            if (c.side_text) { el = mk('p'); el.textContent = c.side_text; side.appendChild(el); }
+            card.appendChild(side);
+        } else if (design === 'perks') {
+            side = mk('div', 'side'); brand(side);
+            if (c.side_title) { el = mk('h3'); el.textContent = c.side_title; side.appendChild(el); }
+            list = (c.perks || []).filter(function (p) { return !!p; }).slice(0, 3);
+            if (list.length) popPerks(side, list, shade);
+            card.appendChild(side);
         }
         card.appendChild(main); card.appendChild(x); shade.appendChild(card);
         return { shade: shade, card: card, main: main, x: x, design: design };
+    }
+    // The benefits of "perks": one line at a time, changing every few seconds, with a dot for each.
+    function popPerks(side, list, shade) {
+        var pill = document.createElement('div'), tick = document.createElement('i'), text = document.createElement('span'), dots = null, n = 0, i, timer;
+        pill.className = 'perk'; tick.textContent = '✓'; text.textContent = list[0];
+        pill.appendChild(tick); pill.appendChild(text); side.appendChild(pill);
+        if (list.length < 2) return;
+        dots = document.createElement('div'); dots.className = 'dots';
+        for (i = 0; i < list.length; i++) dots.appendChild(document.createElement('i')).className = i ? '' : 'on';
+        side.appendChild(dots);
+        timer = setInterval(function () {
+            if (!shade.isConnected) { clearInterval(timer); return; }   // the popup was closed
+            n = (n + 1) % list.length;
+            text.textContent = list[n];
+            for (i = 0; i < dots.children.length; i++) dots.children[i].className = i === n ? 'on' : '';
+        }, 2600);
+    }
+    // The line under the form: "Secured by Retner", and the store's terms and privacy pages when asked for.
+    function popFoot(c) {
+        var f = document.createElement('div'), s, a;
+        f.className = 'foot' + (c && c.policies ? ' two' : '');
+        if (c && c.policies) {
+            s = document.createElement('span');
+            a = document.createElement('a'); a.href = '/policies/terms-of-service'; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = 'T&C'; s.appendChild(a);
+            s.appendChild(document.createTextNode(' | '));
+            a = document.createElement('a'); a.href = '/policies/privacy-policy'; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = 'Privacy'; s.appendChild(a);
+            f.appendChild(s);
+        }
+        s = document.createElement('span'); s.appendChild(document.createTextNode('Secured by ')); s.appendChild(document.createElement('b')).textContent = 'Retner';
+        f.appendChild(s);
+        return f;
     }
     // Logo (or the icon), heading and one line of text.
     function popHead(c, icon, title, text) {
@@ -158,16 +231,14 @@
   function kpi(ic, tint, label, value, sub) {
     return '<div class="card kpi"><div class="h">' + U().tile(ic, tint, 36, 'sm') + label + '</div><div class="n num">' + value + '</div><div class="s">' + sub + '</div></div>';
   }
-  function onAccent(hex) {
-    var n = parseInt(String(hex || '').replace('#', ''), 16);
-    if (isNaN(n)) return '#fff';
-    return (((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000) > 160 ? '#111827' : '#fff';
-  }
   function sw(id, on, label) { return '<label class="switch"><input type="checkbox" data-f="' + id + '"' + (on ? ' checked' : '') + ' aria-label="' + esc(label) + '"><span></span></label>'; }
   function sel(id, options, value) {
     return '<select class="input" data-f="' + id + '">' + options.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (String(o[0]) === String(value) ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select>';
   }
   function row(title, text, control) { return '<div class="srow"><div><h4>' + title + '</h4><p>' + text + '</p></div><div class="ctl">' + control + '</div></div>'; }
+  function saveBar() {
+    return '<div class="sfoot"><span class="chip ok hidden" data-el="saved">Saved ✓</span><button class="btn o" type="button" data-act="discard">Discard</button><button class="btn k" type="button" data-act="save"' + (S.saving ? ' disabled' : '') + '>' + (S.saving ? 'Saving…' : 'Save changes') + '</button></div>';
+  }
 
   function status(d) {
     if (!d.unlocked) return U().chip('Needs the Growth plan', 'warn');
@@ -188,7 +259,7 @@
         ? '<div class="note warn mt-s">' + U().i('clock', 16) + '<div><b>Test mode: only the Retner test number can log in.</b> WhatsApp and SMS are not connected for login codes yet, so other shoppers see “Login codes cannot be sent right now”. Use this to try the login on your store; it works for everyone once a code channel is connected.</div></div>'
         : '<div class="note warn mt-s">' + U().i('clock', 16) + '<div><b>Codes cannot be sent yet.</b> The Retner team is still connecting WhatsApp and SMS for login codes. Until then the login stays hidden on your store, even when it is turned on here.</div></div>';
     }
-    if (d.settings.enabled && !d.settings.replace_icon) {
+    if (d.settings.enabled && !d.settings.replace_icon && !d.settings.auto_show) {
       out += '<div class="note mt-s">' + U().i('ucheck', 16) + '<div><b>Login is on, but nothing on your store opens it yet.</b> Turn on <b>Replace the account icon</b> below, or link any menu item or button in your theme to <code>#retner-pass</code>.</div></div>';
     }
     var sh = d.shopify || {};
@@ -199,17 +270,22 @@
     return out;
   }
 
-  var DESIGNS = [['classic', 'Classic', 'A clean white card'], ['glass', 'Glass', 'A see-through frosted card'], ['midnight', 'Midnight', 'A dark frosted card'], ['split', 'Split', 'Your picture on one side'], ['corner', 'Corner', 'A small card in the corner']];
+  // The ready-made popups. "custom" is not a design of its own: it is the merchant's own HTML inside the chosen one.
+  var DESIGNS = [['classic', 'Classic', 'A clean white card'], ['offer', 'Offer', 'Logo and headline on frosted glass, form on a white card'], ['perks', 'Benefits', 'Welcome line and changing benefits beside the form'],
+    ['glass', 'Glass', 'A see-through frosted card'], ['midnight', 'Midnight', 'A dark frosted card'], ['split', 'Split', 'Your picture on one side'], ['corner', 'Corner', 'A small card in the corner']];
+  var SIDE = { split: 1, offer: 1, perks: 1 };
   var BACKDROPS = [['blur', 'Frosted glass (your store, blurred)'], ['dim', 'Dark'], ['clear', 'Clear (store stays visible)']];
   var EXAMPLE_HTML = '<div style="text-align:center">\n  <p style="font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase">Members only</p>\n  <h2>Welcome to {{brand}}</h2>\n  <p>Log in with your mobile number to track orders and check out faster.</p>\n</div>\n\n{{form}}\n\n' +
     '<p style="text-align:center;font-size:12px;margin-top:10px">By continuing you agree to our <a href="/policies/terms-of-service">Terms</a> and <a href="/policies/privacy-policy">Privacy Policy</a>.</p>';
   var EXAMPLE_CSS = '.card { border-radius: 28px; }\n.btn { border-radius: 999px; text-transform: uppercase; letter-spacing: .06em; }\nh2 { font-family: Georgia, serif; }';
+  function designName(key) { var d = DESIGNS.filter(function (x) { return x[0] === key; })[0]; return d ? d[1] : 'Classic'; }
 
   function tiles(f) {
-    return '<div class="ps-tiles" role="radiogroup" aria-label="Popup design">' + DESIGNS.map(function (d) {
-      var on = f.design === d[0];
-      return '<button type="button" class="ps-tile' + (on ? ' on' : '') + '" role="radio" aria-checked="' + on + '" data-design="' + d[0] + '"><span class="ps-th t-' + d[0] + '"><i></i></span><b>' + d[1] + '</b><small>' + d[2] + '</small></button>';
-    }).join('') + '</div>';
+    var one = function (key, name, text, on) {
+      return '<button type="button" class="ps-tile' + (on ? ' on' : '') + '" role="radio" aria-checked="' + on + '" data-design="' + key + '"><span class="ps-th t-' + key + '"><i></i></span><b>' + name + '</b><small>' + text + '</small></button>';
+    };
+    return '<div class="ps-tiles" role="radiogroup" aria-label="Popup">' + DESIGNS.map(function (d) { return one(d[0], d[1], d[2], f.design === d[0]); }).join('') +
+      one('custom', 'Your own HTML', f.custom_html ? 'In use, inside ' + designName(f.design) : 'Write the popup yourself', !!f.custom_html) + '</div>';
   }
   function urlField(id, value, placeholder) {
     var bad = value && !popSafeUrl(value, false);
@@ -224,14 +300,23 @@
 
   // What the storefront script receives, built from the form (same names as storefrontConfig in pass.js).
   function popConfig(f) {
-    return { design: f.design, backdrop: f.backdrop, accent: f.accent, title: f.title, subtitle: f.subtitle, brand_name: f.brand_name || 'your store', logo: f.logo_url, image: f.image_url, side_title: f.side_title, perks: f.perks, html: f.custom_html, css: f.custom_css };
+    return { design: f.design, backdrop: f.backdrop, accent: f.accent, title: f.title, subtitle: f.subtitle, brand_name: f.brand_name || '', logo: f.logo_url, image: f.image_url, side_title: f.side_title, side_text: f.side_text,
+      perks: f.perks, policies: !!f.policy_links, html: f.custom_html, css: f.custom_css };
   }
   function iconNode(size) { var d = document.createElement('div'); d.innerHTML = icon(size); return d.firstChild; }
-  function previewFields(f) {
+  var SAMPLE_NUMBER = '+91 ••••••1209';
+  // The fields of one screen, drawn like the storefront script draws them (nothing here can be typed into).
+  function previewFields(f, c, screen) {
     var d = document.createElement('div');
-    d.innerHTML = '<div class="row"><select tabindex="-1" aria-hidden="true"><option>+91 IN</option></select><input type="tel" tabindex="-1" placeholder="Mobile number" aria-hidden="true"></div>' +
-      (f.consent_show ? '<label class="check"><input type="checkbox" tabindex="-1"' + (f.consent_checked ? ' checked' : '') + '><span>' + esc(f.consent_text) + '</span></label>' : '') +
-      '<div class="err"></div><button class="btn" type="button" tabindex="-1">Continue</button><div class="foot">Secured by Retner</div>';
+    if (screen === 'welcome') {
+      d.innerHTML = '<div class="err"></div><button class="btn" type="button" tabindex="-1">Continue as ' + SAMPLE_NUMBER + '</button><div class="links"><button class="link" type="button" tabindex="-1">Use another number</button></div>';
+    } else {
+      d.innerHTML = (f.ask_name ? '<div class="lab">Name <b>*</b></div><input class="name" type="text" tabindex="-1" placeholder="Your name" aria-hidden="true">' : '') +
+        '<div class="lab">Phone <b>*</b></div><div class="row"><select tabindex="-1" aria-hidden="true"><option>+91 IN</option></select><input type="tel" tabindex="-1" placeholder="Mobile number" aria-hidden="true"></div>' +
+        (f.consent_show ? '<label class="check"><input type="checkbox" tabindex="-1"' + (f.consent_checked ? ' checked' : '') + '><span>' + esc(f.consent_text) + '</span></label>' : '') +
+        '<div class="err"></div><button class="btn" type="button" tabindex="-1">' + esc(f.button_text || 'Continue') + '</button>';
+    }
+    d.appendChild(popFoot(c));
     return d;
   }
   // Draws the real popup (same CSS and builders as the storefront script) over a pretend store page.
@@ -251,35 +336,55 @@
     var css = document.createElement('style');
     css.textContent = POP_CSS + (phone ? POP_CSS_PHONE : '') + ':host{display:block;position:absolute;inset:0}.shade{position:absolute;z-index:1}.shade::before,.card{animation:none}.card{max-height:96%}';
     root.appendChild(css);
-    var c = popConfig(f);
+    var c = popConfig(f), welcome = S.screen === 'welcome';
     if (c.css) { var own = document.createElement('style'); own.textContent = popSafeCss(c.css); root.appendChild(own); }
-    var shell = popShell(c), fields = previewFields(f);
-    if (c.html) { var built = popSafeHtml(c.html, { brand: c.brand_name, title: c.title, subtitle: c.subtitle }); built.slot.appendChild(fields); shell.main.appendChild(built.el); }
-    else { shell.main.appendChild(popHead(c, iconNode(26), c.title, c.subtitle)); shell.main.appendChild(fields); }
+    var shell = popShell(c), fields = previewFields(f, c, welcome ? 'welcome' : 'login'), form = document.createElement('form');
+    var title = welcome ? (f.welcome_title || 'Welcome back') + ((f.welcome_guest || '').trim() ? ', ' + f.welcome_guest.trim() : '') : c.title, text = welcome ? 'Log in again with the number you used last time.' : c.subtitle;
+    // The storefront puts the heading and the fields in one <form>; the designs style it by that.
+    if (c.html) {
+      if (welcome) form.appendChild(document.createElement('h2')).textContent = title;
+      while (fields.firstChild) form.appendChild(fields.firstChild);
+      var built = popSafeHtml(c.html, { brand: c.brand_name || 'your store', title: c.title, subtitle: c.subtitle }); built.slot.appendChild(form); shell.main.appendChild(built.el);
+    } else {
+      form.appendChild(popHead(c, iconNode(26), title, text));
+      while (fields.firstChild) form.appendChild(fields.firstChild);
+      shell.main.appendChild(form);
+    }
     root.appendChild(shell.shade);
   }
-  function preview() {
+  function preview(withScreens) {
     var seg = function (v, label) { return '<button type="button" data-act="view-' + v + '" class="' + ((S.view === 'desktop') === (v === 'desktop') ? 'on' : '') + '">' + label + '</button>'; };
+    var scr = function (v, label) { return '<button type="button" data-act="screen-' + v + '" class="' + ((S.screen === 'welcome') === (v === 'welcome') ? 'on' : '') + '">' + label + '</button>'; };
     return '<div class="ps-prevhead"><h4>Preview</h4><div class="seg">' + seg('phone', 'Phone') + seg('desktop', 'Desktop') + '</div></div>' +
+      (withScreens ? '<div class="seg ps-screens">' + scr('login', 'New shopper') + scr('welcome', 'Welcome back') + '</div>' : '') +
       '<div class="ps-stage" aria-hidden="true"><div class="ps-frame"><div class="ps-fake"><div class="ps-fbar"><b></b><i></i><i></i><i></i><span>' + (S.form.replace_icon ? icon(22) : U().i('ucheck', 20)) + '</span></div>' +
       '<div class="ps-fhero"></div><div class="ps-fgrid"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div><div class="ps-host" inert></div></div></div>' +
-      '<p class="ps-hint">This is the first screen. The code screen and your account page use the same colours.</p>';
+      '<p class="ps-hint">' + (S.screen === 'welcome' && withScreens ? (S.form.welcome_back ? 'What a returning shopper sees. Their first name is used when we know it. Only the last four digits of their number are shown.' : 'Turn on “Welcome back” to show this to returning shoppers.')
+        : 'This is the first screen. The code screen and your account page use the same colours.') + '</p>';
   }
 
-  function render() {
+  function pct(part, whole) { return whole > 0 ? Math.round(part * 100 / whole) + '%' : '0%'; }
+
+  // ------------------------------------------------------------ page: Shopper login
+  function renderLogin() {
     var d = S.data, f = S.form, st = d.stats || {}, live = d.channels_live || {};
     var by = st.by_channel || {};
     var sentBits = [by.whatsapp ? 'WhatsApp ' + num(by.whatsapp) : '', by.sms ? 'SMS ' + num(by.sms) : '', by.email ? 'Email ' + num(by.email) : ''].filter(Boolean);
     var chanChips = U().chip('WhatsApp ' + (live.whatsapp ? 'connected' : 'not connected'), live.whatsapp ? 'cv' : 'mute') + ' ' + U().chip('SMS ' + (live.sms ? 'connected' : 'not connected'), live.sms ? 'cv' : 'mute') +
       ' ' + U().chip('Email ' + (live.email ? 'connected' : 'not connected'), live.email ? 'cv' : 'mute');
-    var perks = (f.perks || []).concat(['', '', '']).slice(0, 3);
-    var keepY = window.scrollY;
-    S.el.innerHTML =
-      '<div class="hello"><div><h1>Shopper <em>login.</em></h1><p>Shoppers tap the account icon, enter their mobile number and a 6-digit code. No passwords. Every login is a verified phone number in your contacts.</p></div><div class="r">' + status(d) + '</div></div>' +
+    var seenN = Number(st.popup_views) || 0, logins = Number(st.logins) || 0;
+    return '<div class="hello"><div><h1>Shopper <em>login.</em></h1><p>Shoppers tap the account icon, enter their mobile number and a 6-digit code. No passwords. Every login is a verified phone number in your contacts.</p></div><div class="r">' + status(d) + '</div></div>' +
       notes(d) +
-      '<div class="grid g4 mt">' +
-        kpi('medal', 'tg', 'Logins · last ' + st.days + ' days', num(st.logins), st.logins ? num(st.shoppers) + ' different shoppers' : 'No logins in this period yet') +
-        kpi('phone', 'tg', 'Shoppers logged in', num(st.shoppers), 'Each one is a verified mobile number') +
+      '<div class="ps-h mt"><h3>Who logged in · last ' + st.days + ' days</h3><p>How many shoppers saw the login popup, how many logged in, and how many came back.</p></div>' +
+      '<div class="grid g4 mt-s">' +
+        kpi('phone', 'tg', 'Saw the login popup', num(seenN), seenN ? 'Counted once a day for each shopper' : 'Nobody has seen it in this period yet') +
+        kpi('medal', 'tg', 'Logged in', num(logins), logins ? (seenN ? pct(Math.min(logins, seenN), seenN) + ' of those who saw the popup' : num(st.shoppers) + ' different shoppers') : 'No logins in this period yet') +
+        kpi('bag', 'tp', 'Did not log in', num(st.not_logged_in), seenN ? 'Saw the popup and left without a login' : 'Shoppers who see the popup and leave') +
+        kpi('bottle', 'tm', 'Came back', num(st.returned), st.return_visits ? num(st.return_visits) + ' return visits by logged-in shoppers' : 'Logged-in shoppers who opened your store again') +
+      '</div>' +
+      '<div class="grid g4 mt-s">' +
+        kpi('phone', 'tg', 'Different shoppers', num(st.shoppers), 'Each one is a verified mobile number') +
+        kpi('medal', 'tm', 'Welcome back logins', num(st.back_logins), st.welcome_views ? '“Welcome back” was shown ' + num(st.welcome_views) + ' times' : 'Logins from the “Welcome back” screen') +
         kpi('plane', 'tm', 'Codes sent', num(st.codes_sent), sentBits.length ? sentBits.join(' · ') : (st.codes_failed ? num(st.codes_failed) + ' could not be sent' : 'WhatsApp, SMS and email codes')) +
         kpi('ticket', 'tp', 'Emails verified', num(st.emails_verified), 'Confirmed with a code on the account page') +
       '</div>' +
@@ -295,34 +400,71 @@
           row('Tick the box by default', 'Leave off unless your legal advice says a pre-ticked box is fine in your market.', sw('consent_checked', f.consent_checked, 'Tick the box by default')) : '') +
         row('After login', 'Where the shopper goes once the code is right.', sel('after_login', [['account', 'Open the account page'], ['stay', 'Stay on the same page']], f.after_login)) +
         row('Keep shoppers logged in for', 'After this they enter a new code.', sel('session_days', [[7, '7 days'], [30, '30 days'], [60, '60 days'], [90, '90 days']], f.session_days)) +
-      '</div>' +
-      '<div class="card mt"><div class="ps-sec"><h3>Popup design</h3><p>Pick a look, then make it yours. The preview on the right changes as you go.</p></div>' +
-        '<div class="ps-pick">' + tiles(f) + '</div>' +
-        row('Behind the popup', 'What shoppers see around the popup while it is open.', sel('backdrop', BACKDROPS, f.backdrop)) +
-        row('Button colour', 'The Continue button and highlights in the popup and on the account page.', '<div class="ps-inline"><input type="color" class="ps-color" data-f="accent" value="' + esc(f.accent) + '" aria-label="Button colour"><span class="mono">' + esc(f.accent) + '</span></div>') +
-        row('Your logo', 'Shown above the title in place of the icon. Optional.', urlField('logo_url', f.logo_url, 'https://cdn.shopify.com/…/logo.png')) +
-        row('Title', f.custom_html ? 'Your own HTML is in use: this shows only where it says <code>{{title}}</code>.' : 'The heading of the login popup.', '<input class="input" data-f="title" maxlength="60" value="' + esc(f.title) + '">') +
-        row('Text under the title', f.custom_html ? 'Your own HTML is in use: this shows only where it says <code>{{subtitle}}</code>.' : 'One short line that says what happens next.', '<input class="input" data-f="subtitle" maxlength="140" value="' + esc(f.subtitle) + '">') +
-        (f.design === 'split' ?
-          row('Picture', 'Fills one side of the popup (the top on phones). Without a picture that side uses your button colour.', urlField('image_url', f.image_url, 'https://cdn.shopify.com/…/login.jpg')) +
-          row('Words on the picture', 'A headline and up to three short lines. Leave any of them empty to hide it.',
-            '<input class="input" data-f="side_title" maxlength="60" value="' + esc(f.side_title) + '" placeholder="Headline">' +
-            perks.map(function (p, n) { return '<input class="input mt-s" data-perk="' + n + '" maxlength="60" value="' + esc(p) + '" placeholder="Line ' + (n + 1) + '">'; }).join('')) : '') +
-        '<div class="ps-sec ps-adv"><h3>Your own HTML and CSS</h3><p>For full control. Both are optional and work with every design.</p></div>' +
-        '<div class="srow ps-wide"><div><h4>Your own HTML</h4><p>Takes the place of the icon, title and text. Write <code>{{form}}</code> where the number field and button should go; <code>{{brand}}</code>, <code>{{title}}</code> and <code>{{subtitle}}</code> are filled in for you. ' +
-          'Text, pictures (https), links and <code>&lt;style&gt;</code> are kept. Scripts, forms and embedded frames are removed, because this popup handles phone numbers and login codes.</p></div>' +
-          '<div class="ctl">' + codeBox('custom_html', f.custom_html, 6000, '<h2>Welcome to {{brand}}</h2>\n{{form}}') + '</div></div>' +
-        '<div class="srow ps-wide"><div><h4>Your own CSS</h4><p>Added after ours, so your rules win. Useful names: <code>.card</code> the popup, <code>.main</code> the form side, <code>.side</code> the picture side, <code>h2</code>, <code>p</code>, <code>input</code>, <code>.btn</code> the button, <code>.foot</code>.</p></div>' +
-          '<div class="ctl">' + codeBox('custom_css', f.custom_css, 6000, '.btn { border-radius: 999px; }') + '</div></div>' +
-        '<div class="sfoot"><span class="chip ok hidden" data-el="saved">Saved ✓</span><button class="btn o" type="button" data-act="discard">Discard</button><button class="btn k" type="button" data-act="save"' + (S.saving ? ' disabled' : '') + '>' + (S.saving ? 'Saving…' : 'Save changes') + '</button></div>' +
-      '</div>' +
+        saveBar() +
+      '</div></div>' +
+      '<div class="ps-right"><div class="card ps-side"><h4>The popup shoppers see</h4>' +
+        '<div class="ps-now"><span class="ps-th t-' + (f.custom_html ? 'custom' : esc(f.design)) + '"><i></i></span><div><b>' + esc(designName(f.design)) + (f.custom_html ? ' · your own HTML' : '') + '</b>' +
+        '<small>' + (f.welcome_back ? 'Welcome back is on' : 'Welcome back is off') + ' · ' + (f.auto_show ? 'opens by itself' : 'opens on a tap') + '</small></div></div>' +
+        '<button class="btn o ps-wideb" type="button" data-view="passpopup">Choose the popup</button></div>' +
         '<div class="card ps-side mt"><h4>Good to know</h4><ul class="ps-list">' +
           '<li>The account page lives at <code>/apps/push/account</code> on your store: profile, addresses and recent orders.</li>' +
           '<li>A code works once, for 5 minutes, with 5 tries. Sending is limited per number and per network.</li>' +
           '<li>New shoppers are created as customers in Shopify with the tag <code>Retner Pass</code>.</li>' +
-          '<li>Changes can take up to 5 minutes to show on the store.</li></ul></div></div>' +
-      '<div class="ps-right"><div class="card ps-side">' + preview() +
-      '</div></div>';
+          '<li>Changes can take up to 5 minutes to show on the store.</li></ul></div></div></div>';
+  }
+
+  // ------------------------------------------------------------ page: Shopper popup
+  function renderPopup() {
+    var d = S.data, f = S.form;
+    var perks = (f.perks || []).concat(['', '', '']).slice(0, 3);
+    var side = !!SIDE[f.design];
+    var note = '';
+    if (!d.unlocked) note = '<div class="note warn">' + U().i('lock', 16) + '<div><b>Shopper login is part of Growth.</b> You can set the popup up now; it shows on your store after you upgrade. <button class="link" type="button" data-view="plan">See plans</button></div></div>';
+    else if (!f.enabled) note = '<div class="note">' + U().i('info', 16) + '<div><b>Shopper login is off.</b> This popup shows on your store once you turn the login on. <button class="link" type="button" data-view="pass">Open Shopper login</button></div></div>';
+    return '<div class="hello"><div><h1>Shopper <em>popup.</em></h1><p>Choose the popup shoppers see when they log in, what returning shoppers see, and when it opens.</p></div><div class="r">' + status(d) + '</div></div>' +
+      note +
+      '<div class="ps-cols mt"><div><div class="card">' +
+        '<div class="ps-sec"><h3>Choose a popup</h3><p>Pick a ready-made popup, then make it yours. The preview changes as you go.</p></div>' +
+        '<div class="ps-pick">' + tiles(f) + (f.custom_html ? '<p class="ps-hint">Your own HTML is in use, so the title and text of the ready-made popup are replaced by it. Clear it below to go back.</p>' : '') + '</div>' +
+        (side ? row('Headline', f.design === 'offer' ? 'The big line above the form, for example “You’ve got 10% off”. Only promise an offer you really give.' : 'The line next to the form, for example “Welcome! Log in for the best deals”.',
+            '<input class="input" data-f="side_title" maxlength="60" value="' + esc(f.side_title) + '" placeholder="Headline">') : '') +
+        (f.design === 'offer' ? row('Line under the headline', 'One short line, for example “To claim, log in now”.', '<input class="input" data-f="side_text" maxlength="90" value="' + esc(f.side_text) + '">') : '') +
+        (f.design === 'split' || f.design === 'perks' ? row(f.design === 'perks' ? 'Benefits' : 'Lines on the picture', f.design === 'perks' ? 'Up to three, shown one at a time, for example “Free shipping”. Leave a line empty to hide it.' : 'Up to three short lines. Leave any of them empty to hide it.',
+            perks.map(function (p, n) { return '<input class="input' + (n ? ' mt-s' : '') + '" data-perk="' + n + '" maxlength="60" value="' + esc(p) + '" placeholder="Line ' + (n + 1) + '">'; }).join('')) : '') +
+        (f.design === 'split' ? row('Picture', 'Fills one side of the popup (the top on phones). Without a picture that side uses your button colour.', urlField('image_url', f.image_url, 'https://cdn.shopify.com/…/login.jpg')) : '') +
+        row('Your logo', side && f.design !== 'split' ? 'Shown above the headline. Without a logo your brand name is shown.' : 'Shown above the title in place of the icon. Optional.', urlField('logo_url', f.logo_url, 'https://cdn.shopify.com/…/logo.png')) +
+        row('Title', f.custom_html ? 'Your own HTML is in use: this shows only where it says <code>{{title}}</code>.' : 'The heading above the number field.', '<input class="input" data-f="title" maxlength="60" value="' + esc(f.title) + '">') +
+        row('Text under the title', f.custom_html ? 'Your own HTML is in use: this shows only where it says <code>{{subtitle}}</code>.' : 'One short line that says what happens next. Leave empty to hide it.', '<input class="input" data-f="subtitle" maxlength="140" value="' + esc(f.subtitle) + '">') +
+        row('Button text', 'The button under the number, for example Continue or Submit.', '<input class="input" data-f="button_text" maxlength="24" value="' + esc(f.button_text) + '">') +
+        row('Button colour', 'The button and highlights in the popup and on the account page.', '<div class="ps-inline"><input type="color" class="ps-color" data-f="accent" value="' + esc(f.accent) + '" aria-label="Button colour"><span class="mono">' + esc(f.accent) + '</span></div>') +
+        row('Behind the popup', 'What shoppers see around the popup while it is open.', sel('backdrop', BACKDROPS, f.backdrop)) +
+        row('Ask for the name', 'Adds a name field above the number. The name is saved on the contact and on the Shopify customer.', sw('ask_name', f.ask_name, 'Ask for the name')) +
+        row('Terms and privacy links', 'Shows “T&amp;C | Privacy” under the form. They open your store’s own policy pages, so add those in Shopify admin → Settings → Policies first.', sw('policy_links', f.policy_links, 'Terms and privacy links')) +
+      '</div>' +
+      '<div class="card mt"><div class="ps-sec"><h3>Returning shoppers</h3><p>What a shopper sees when they have logged in on the same phone or computer before.</p></div>' +
+        row('Welcome back', 'They see “Welcome back”, their name and one button, <b>Continue as ' + SAMPLE_NUMBER + '</b>, with <b>Use another number</b> under it. Only the last four digits are shown. When their login has ended it opens by itself on every visit, so they can log in again with one tap; while they are still logged in it greets them once a day.',
+          sw('welcome_back', f.welcome_back, 'Welcome back')) +
+        (f.welcome_back ? row('Heading', 'The first name is added when we know it: “Welcome back, Asha”.', '<input class="input" data-f="welcome_title" maxlength="40" value="' + esc(f.welcome_title) + '">') +
+          row('When we do not know the name', 'Used in place of the name: “Welcome back, valued customer”. Leave empty to show only the heading.', '<input class="input" data-f="welcome_guest" maxlength="40" value="' + esc(f.welcome_guest || '') + '" placeholder="valued customer">') : '') +
+      '</div>' +
+      '<div class="card mt"><div class="ps-sec"><h3>When it opens</h3><p>The popup always opens when a shopper taps the account icon or a link to <code>#retner-pass</code>.</p></div>' +
+        row('Open it by itself', 'Shows the popup to shoppers who are not logged in, without a tap. It waits while the notification or lead popup is open.', sw('auto_show', f.auto_show, 'Open it by itself')) +
+        (f.auto_show ? row('Wait before it opens', 'Counted from when the page opens.', sel('auto_delay', [[0, 'Open right away'], [3, '3 seconds'], [5, '5 seconds'], [10, '10 seconds'], [20, '20 seconds'], [30, '30 seconds']], f.auto_delay)) +
+          row('If they close it', 'When it may open by itself again for the same shopper.', sel('auto_days', [[1, 'The next day'], [3, 'After 3 days'], [7, 'After 7 days'], [14, 'After 14 days'], [30, 'After 30 days']], f.auto_days)) : '') +
+      '</div>' +
+      '<div class="card mt" id="ps-own"><div class="ps-sec"><h3>Your own HTML and CSS</h3><p>For full control. Both are optional and work with every popup above.</p></div>' +
+        '<div class="srow ps-wide"><div><h4>Your own HTML</h4><p>Takes the place of the icon, title and text. Write <code>{{form}}</code> where the number field and button should go; <code>{{brand}}</code>, <code>{{title}}</code> and <code>{{subtitle}}</code> are filled in for you. ' +
+          'Text, pictures (https), links and <code>&lt;style&gt;</code> are kept. Scripts, forms and embedded frames are removed, because this popup handles phone numbers and login codes.</p></div>' +
+          '<div class="ctl">' + codeBox('custom_html', f.custom_html, 6000, '<h2>Welcome to {{brand}}</h2>\n{{form}}') + '</div></div>' +
+        '<div class="srow ps-wide"><div><h4>Your own CSS</h4><p>Added after ours, so your rules win. Useful names: <code>.card</code> the popup, <code>.main</code> the form side, <code>.side</code> and <code>.hero</code> the headline side, <code>h2</code>, <code>p</code>, <code>input</code>, <code>.btn</code> the button, <code>.foot</code>.</p></div>' +
+          '<div class="ctl">' + codeBox('custom_css', f.custom_css, 6000, '.btn { border-radius: 999px; }') + '</div></div>' +
+      '</div></div>' +
+      '<div class="ps-right"><div class="card ps-side">' + preview(true) + saveBar() + '</div></div></div>';
+  }
+
+  function render() {
+    var keepY = window.scrollY;
+    S.el.innerHTML = S.page === 'popup' ? renderPopup() : renderLogin();
     paintPreview();
     if (keepY) window.scrollTo(0, keepY);
   }
@@ -333,7 +475,7 @@
       var k = el.getAttribute('data-f');
       if (el.type === 'checkbox') f[k] = el.checked;
       else if (k === 'channels') f[k] = el.value.split(',');
-      else if (k === 'session_days') f[k] = parseInt(el.value, 10);
+      else if (k === 'session_days' || k === 'auto_delay' || k === 'auto_days') f[k] = parseInt(el.value, 10);
       else f[k] = el.value;
     });
     var lines = S.el.querySelectorAll('[data-perk]');
@@ -341,10 +483,13 @@
     return f;
   }
 
+  function heading() { return S.page === 'popup' ? '<h1>Shopper <em>popup.</em></h1>' : '<h1>Shopper <em>login.</em></h1>'; }
   function load() {
-    S.el.innerHTML = '<div class="hello"><div><h1>Shopper <em>login.</em></h1><p>Loading…</p></div></div><div class="grid g4">' + [1, 2, 3, 4].map(function () { return '<div class="card kpi"><span class="skel">Loading data</span><div class="n"><span class="skel">0000</span></div><span class="skel">loading</span></div>'; }).join('') + '</div>';
+    var el = S.el;
+    el.innerHTML = '<div class="hello"><div>' + heading() + '<p>Loading…</p></div></div><div class="grid g4">' + [1, 2, 3, 4].map(function () { return '<div class="card kpi"><span class="skel">Loading data</span><div class="n"><span class="skel">0000</span></div><span class="skel">loading</span></div>'; }).join('') + '</div>';
     S.api('/my-store/pass/settings?days=' + S.days).then(function (r) {
-      if (!r.ok || !r.data.success) { S.el.innerHTML = '<div class="hello"><div><h1>Shopper <em>login.</em></h1></div></div>' + U().empty('', 'Could not load the login settings', esc(r.data.error || 'Please refresh the page.')); return; }
+      if (S.el !== el) return;   // the other page was opened meanwhile
+      if (!r.ok || !r.data.success) { el.innerHTML = '<div class="hello"><div>' + heading() + '</div></div>' + U().empty('', 'Could not load the login settings', esc(r.data.error || 'Please refresh the page.')); return; }
       S.data = r.data; S.form = JSON.parse(JSON.stringify(r.data.settings));
       render();
     });
@@ -364,19 +509,34 @@
       S.data = r.data; S.form = JSON.parse(JSON.stringify(r.data.settings));
       render();
       var chip = S.el.querySelector('[data-el="saved"]'); if (chip) { chip.classList.remove('hidden'); setTimeout(function () { chip.classList.add('hidden'); }, 2500); }
-      if (S.toast) S.toast(r.data.settings.enabled ? (r.data.running ? (r.data.test_only ? 'Saved. Login is on in test mode: only the test number can log in.' : 'Saved. Login is live on your store.') : 'Saved. Login will show once a code channel is connected.') : 'Saved. Login is off.');
+      if (S.toast) S.toast(S.page === 'popup' ? 'Saved. The popup changes on your store within 5 minutes.'
+        : r.data.settings.enabled ? (r.data.running ? (r.data.test_only ? 'Saved. Login is on in test mode: only the test number can log in.' : 'Saved. Login is live on your store.') : 'Saved. Login will show once a code channel is connected.') : 'Saved. Login is off.');
     });
   }
 
   function onClick(e) {
     var t = e.target.closest ? e.target.closest('[data-design]') : null;
-    if (t && S.el.contains(t) && S.data) { readForm(); S.form.design = t.getAttribute('data-design'); render(); var again = S.el.querySelector('[data-design="' + S.form.design + '"]'); if (again) again.focus(); return; }
+    if (t && S.el.contains(t) && S.data) {
+      readForm();
+      var key = t.getAttribute('data-design');
+      if (key === 'custom') {
+        // "Your own HTML" starts from the example; the box is further down the page.
+        if (!S.form.custom_html) S.form.custom_html = EXAMPLE_HTML;
+        render();
+        var box = S.el.querySelector('#ps-own'); if (box && box.scrollIntoView) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        return;
+      }
+      S.form.design = key; render();
+      var again = S.el.querySelector('[data-design="' + key + '"]'); if (again) again.focus();
+      return;
+    }
     var b = e.target.closest ? e.target.closest('[data-act]') : null;
     if (!b || !S.el.contains(b)) return;
     var act = b.getAttribute('data-act');
     if (act === 'save') save();
     if (act === 'discard') { S.form = JSON.parse(JSON.stringify(S.data.settings)); render(); }
     if (act === 'view-phone' || act === 'view-desktop') { readForm(); S.view = act === 'view-desktop' ? 'desktop' : 'phone'; render(); }
+    if (act === 'screen-login' || act === 'screen-welcome') { readForm(); S.screen = act === 'screen-welcome' ? 'welcome' : 'login'; render(); }
     if (act === 'example-custom_html') { readForm(); S.form.custom_html = EXAMPLE_HTML; render(); }
     if (act === 'example-custom_css') { readForm(); S.form.custom_css = EXAMPLE_CSS; render(); }
     if (act === 'clear-custom_html') { readForm(); S.form.custom_html = ''; render(); }
@@ -385,8 +545,10 @@
   // Switches, lists and the colour change what the page shows (consent rows, preview): redraw, keeping what was typed.
   function onChange(e) {
     if (!e.target.getAttribute || !S.data) return;
-    if (!e.target.getAttribute('data-f') && !e.target.hasAttribute('data-perk')) return;
+    var k = e.target.getAttribute('data-f');
+    if (!k && !e.target.hasAttribute('data-perk')) return;
     readForm();
+    if (k === 'welcome_back') S.screen = S.form.welcome_back ? 'welcome' : 'login';   // show what was just switched on
     if (e.target.type === 'checkbox' || e.target.type === 'color' || e.target.tagName === 'SELECT') render();
   }
   // Typing: only the preview is redrawn, so the field keeps its cursor.
@@ -407,13 +569,16 @@
   var resizing = null;
   window.addEventListener('resize', function () { if (resizing) clearTimeout(resizing); resizing = setTimeout(function () { resizing = null; paintPreview(); }, 120); });
 
+  // opts.page: 'login' (switches, the code channels and the numbers) or 'popup' (the look of the popup and when it opens).
   window.RetnerLogin = {
     mount: function (el, opts) {
       if (S.el !== el) {
         if (S.el) { S.el.removeEventListener('click', onClick); S.el.removeEventListener('change', onChange); S.el.removeEventListener('input', onInput); }
         el.addEventListener('click', onClick); el.addEventListener('change', onChange); el.addEventListener('input', onInput);
       }
-      S.el = el; S.api = opts.api; S.toast = opts.toast || null;
+      S.el = el; S.api = opts.api; S.toast = opts.toast || null; S.page = opts.page === 'popup' ? 'popup' : 'login';
+      if (S.page !== 'popup') S.screen = 'login';
+      S.data = null; S.form = null;
       load();
     },
   };

@@ -1057,7 +1057,7 @@ a.vz-prod:hover{border-color:var(--ink4)}
 .ps-sec{padding:20px 24px 4px}.ps-sec h3{font-weight:500;font-size:17px}.ps-sec p{font-size:13px;color:var(--ink3);margin-top:3px}
 .ps-adv{border-top:1px solid var(--line);padding-top:20px}
 .ps-pick{padding:14px 24px 20px}
-.ps-tiles{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.ps-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
 .ps-tile{display:flex;flex-direction:column;gap:6px;padding:8px;border:1.5px solid var(--line);border-radius:14px;background:#fff;text-align:left;cursor:pointer;min-width:0}
 .ps-tile:hover{border-color:var(--line2)}
 .ps-tile.on{border-color:var(--kd);box-shadow:0 0 0 3px var(--kt)}
@@ -1068,6 +1068,14 @@ a.vz-prod:hover{border-color:var(--ink4)}
 .ps-th.t-midnight i{background:rgba(17,24,39,.86)}
 .ps-th.t-split i{width:64px;background:linear-gradient(90deg,#ff7a59 50%,#fff 50%)}
 .ps-th.t-corner i{left:auto;top:auto;right:7px;bottom:7px;transform:none;width:30px;height:30px}
+.ps-th.t-offer i{width:38px;height:46px;border-radius:9px;background:linear-gradient(180deg,rgba(52,54,62,.72) 46%,#fff 46%);box-shadow:0 0 0 3px rgba(52,54,62,.72),0 4px 10px rgba(17,24,39,.22)}
+.ps-th.t-perks i{width:66px;background:linear-gradient(90deg,#c9ced6 52%,#fff 52%)}
+.ps-th.t-custom{background:#111827}.ps-th.t-custom i{background:none;box-shadow:none;width:auto;height:auto}.ps-th.t-custom i::after{content:"</>";font:600 15px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:#fff;font-style:normal}
+.ps-h h3{font-weight:500;font-size:17px}.ps-h p{font-size:13px;color:var(--ink3);margin-top:3px}
+.ps-now{display:flex;align-items:center;gap:12px;margin-bottom:14px}.ps-now .ps-th{width:84px;flex:none}.ps-now b{display:block;font-weight:500}.ps-now small{display:block;font-size:12px;color:var(--ink3);margin-top:2px}
+.ps-wideb{width:100%;justify-content:center}
+.ps-screens{margin-bottom:12px}
+.ps-side .sfoot{padding:14px 0 0;margin-top:14px}
 .ps-hint{font-size:12px;color:var(--ink3);margin-top:6px}.ps-hint.bad{color:var(--pd)}
 .srow.ps-wide{grid-template-columns:minmax(0,1fr);gap:12px}.srow.ps-wide .ctl{max-width:none}
 .ps-code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px;line-height:1.5;min-height:170px;white-space:pre;overflow:auto;tab-size:2}

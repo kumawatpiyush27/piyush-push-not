@@ -43,9 +43,15 @@ function mount(app, { getPool, auth, entitlements }) {
         const b = req.body || {};
         try {
             const r = await pass.verifyLogin(getPool(), req.storeId, { phone: str(b.phone, 30), country: str(b.country, 2), code: str(b.code, 6), vid: str(b.vid, 40),
-                consent: b.consent === true, ip: str(b.client_ip, 64), userAgent: str(b.user_agent, 300), page: str(b.page, 300) });
+                consent: b.consent === true, name: str(b.name, 80), back: b.back === true, ip: str(b.client_ip, 64), userAgent: str(b.user_agent, 300), page: str(b.page, 300) });
             res.json(Object.assign({ success: true }, r));
         } catch (e) { sendError(res, e, 'We could not check the code. Please try again.'); }
+    });
+    // Counts for the dashboard: the popup was shown, a shopper came back (no personal data).
+    app.post('/my-store/pass/event', appOnly, async (req, res) => {
+        const b = req.body || {};
+        try { res.json(Object.assign({ success: true }, await pass.countEvent(getPool(), req.storeId, { kind: str(b.kind, 12), token: str(b.token, 60), ip: str(b.client_ip, 64) }))); }
+        catch (e) { sendError(res, e); }
     });
     // Who is logged in (for the account page and for the app's Shopify lookups).
     app.post('/my-store/pass/session', appOnly, async (req, res) => {

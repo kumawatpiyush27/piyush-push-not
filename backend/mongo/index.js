@@ -102,6 +102,7 @@ const INDEXES = {
   pass_otps: [[{ expires_at: 1 }], [{ store_id: 1, target: 1 }]],
   pass_sessions: [[{ store_id: 1, profile_id: 1 }], [{ expires_at: 1 }]],
   pass_events: [[{ store_id: 1, at: -1 }], [{ store_id: 1, profile_id: 1, kind: 1 }]],
+  pass_daily: [[{ store_id: 1, day: 1 }]],
   privacy_requests: [[{ store_id: 1, received_at: -1 }]],
   lead_rewards: [[{ store_id: 1, profile_id: 1, created_at: -1 }], [{ store_id: 1, status: 1 }], [{ store_id: 1, code: 1 }], [{ profile_id: 1 }]],
   merchant_tips: [[{ seed_key: 1 }, { unique: true, sparse: true }], [{ active: 1, priority: -1 }]],

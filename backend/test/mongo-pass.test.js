@@ -43,11 +43,11 @@ async function login(store, phone, extra) {
 async function cleanup() {
     const d = await mongo.getDb();
     const re = { $regex: '^' + PREFIX };
-    for (const c of ['pass_otps', 'pass_sessions', 'pass_events', 'push_profiles', 'push_profile_events', 'consent_events', 'push_visitors', 'push_events', 'push_identity_log', 'push_merge_log', 'webhook_events']) {
+    for (const c of ['pass_otps', 'pass_sessions', 'pass_events', 'pass_daily', 'push_profiles', 'push_profile_events', 'consent_events', 'push_visitors', 'push_events', 'push_identity_log', 'push_merge_log', 'webhook_events']) {
         await d.collection(c).deleteMany({ store_id: re });
     }
     await d.collection('push_system_state').deleteMany({ _id: { $regex: '^pass:(shopify:)?' + PREFIX } });
-    await d.collection('rate_counters').deleteMany({ key: { $regex: '^pass:(ip|to|store):' + PREFIX } });
+    await d.collection('rate_counters').deleteMany({ key: { $regex: '^pass:(ip|to|store|ev):' + PREFIX } });
 }
 
 test.before(async () => {
@@ -303,6 +303,63 @@ test('numbers for the dashboard', async () => {
     assert.equal(st.daily.length, 7);
     assert.equal(st.daily[6].logins, 3);
     assert.equal((await pass.stats(pool, S('nobody'), {})).logins, 0);
+});
+
+test('who saw the popup, who logged in, who did not, and who came back', async () => {
+    const s = S('funnel'); const a = phoneNo(), b = phoneNo();
+    await on(s, { welcome_back: true });
+    // Five shoppers saw the popup today, one of them the "Welcome back" screen; two logged in.
+    for (let i = 0; i < 4; i++) assert.equal((await pass.countEvent(pool, s, { kind: 'view', ip: '198.51.100.' + i })).counted, true);
+    await pass.countEvent(pool, s, { kind: 'wb_view', ip: '198.51.100.9' });
+    const first = await login(s, a);
+    await login(s, b, { back: true });
+    await rejects(() => pass.countEvent(pool, s, { kind: 'drop table' }), 400);
+
+    let st = await pass.stats(pool, s, { days: 30 });
+    assert.equal(st.popup_views, 5);
+    assert.equal(st.welcome_views, 1);
+    assert.equal(st.logins, 2);
+    assert.equal(st.not_logged_in, 3);
+    assert.equal(st.back_logins, 1);
+    assert.equal(st.returned, 1, 'the welcome back login is a shopper who came back');
+    assert.equal(st.daily[st.daily.length - 1].views, 5);
+
+    // The first shopper opens the store again the next day, still logged in.
+    await mdb.collection('pass_sessions').updateMany({ store_id: s }, { $set: { created_at: new Date(Date.now() - 26 * 3600000), last_seen_at: new Date(Date.now() - 26 * 3600000) } });
+    await pass.countEvent(pool, s, { kind: 'return', token: first.token, ip: '198.51.100.20' });
+    await new Promise((done) => setTimeout(done, 200));   // the login is marked as used again in the background
+    st = await pass.stats(pool, s, { days: 30 });
+    assert.equal(st.return_visits, 1);
+    assert.equal(st.returned, 2);
+    const row = await mdb.collection('pass_daily').findOne({ store_id: s, kind: 'view' });
+    assert.deepEqual(Object.keys(row).sort(), ['_id', 'day', 'kind', 'n', 'store_id'], 'only a count is kept');
+
+    // One network cannot run the numbers up.
+    let counted = 0;
+    for (let i = 0; i < 70; i++) if ((await pass.countEvent(pool, s, { kind: 'view', ip: '198.51.100.77' })).counted) counted++;
+    assert.equal(counted, 60);
+});
+
+test('the name typed in the popup is saved only when the merchant asks for it, and never replaces a name', async () => {
+    const s = S('name'); const phone = phoneNo(), other = phoneNo();
+    await on(s);
+    let r = await login(s, phone, { name: 'Asha Rao' });
+    assert.equal(r.profile.first_name, '', 'the name field is off');
+    await on(s, { ask_name: true });
+    r = await login(s, other, { name: '  Asha   Rao Kumar ' });
+    assert.equal(r.profile.first_name, 'Asha');
+    assert.equal(r.profile.last_name, 'Rao Kumar');
+    await cool(s, other);
+    r = await login(s, other, { name: 'Someone Else' });
+    assert.equal(r.profile.first_name, 'Asha', 'a saved name stays');
+});
+
+test('the reviewer number can be typed without the plus sign or the country code', async () => {
+    let v = await providers.saveTest(pool, { phone: '98765 43210', code: '112233' });
+    assert.equal(v.test.phone, '+919876543210');
+    v = await providers.saveTest(pool, { phone: '919876543211', code: '112233' });
+    assert.equal(v.test.phone, '+919876543211');
+    await providers.saveTest(pool, { phone: '' });
 });
 
 test('Shopify access state is kept per store', async () => {

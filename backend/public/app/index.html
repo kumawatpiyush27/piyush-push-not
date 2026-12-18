@@ -10,7 +10,7 @@
   <link rel="preload" href="/app/assets/fonts/Newsreader-Variable.woff2" as="font" type="font/woff2" crossorigin>
   <!-- Font Awesome: small glyphs inside the media picker (media.js) only -->
   <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
-  <link rel="stylesheet" href="/app/app.css?v=31">
+  <link rel="stylesheet" href="/app/app.css?v=32">
   <script>window.__RETNER_STORE__ = "__RETNER_STORE_JSON__";</script>
   <script src="/app/ui.js?v=3" defer></script>
   <script src="/js/automations.js?v=5" defer></script>
@@ -19,8 +19,8 @@
   <script src="/js/visitors.js?v=2" defer></script>
   <script src="/js/campaign-preview.js?v=3" defer></script>
   <script src="/js/campaigns.js?v=3" defer></script>
-  <script src="/js/pass.js?v=1" defer></script>
-  <script src="/app/app.js?v=35" defer></script>
+  <script src="/js/pass.js?v=2" defer></script>
+  <script src="/app/app.js?v=36" defer></script>
 </head>
 <body>
   <!-- LOGIN -->
@@ -62,6 +62,7 @@
         <button type="button" data-view="automations"><span data-i="zap"></span>Automations<span class="b hidden" id="autoOffBadge"></span></button>
         <button type="button" data-view="popups"><span data-i="win"></span>Popups</button>
         <button type="button" data-view="pass"><span data-i="lock"></span>Shopper login</button>
+        <button type="button" data-view="passpopup"><span data-i="spark"></span>Shopper popup</button>
         <button type="button" data-view="integrations"><span data-i="layers"></span>Integrations</button>
         <div class="grp"><i style="background:var(--k)"></i>Audience</div>
         <button type="button" data-view="subscribers"><span data-i="users"></span>Subscribers</button>
@@ -357,6 +358,7 @@
         <section class="view" id="view-identified"><div id="identified-root"></div></section>
         <section class="view" id="view-automations"><div id="automations-root"></div></section>
         <section class="view" id="view-pass"><div id="pass-root"></div></section>
+        <section class="view" id="view-passpopup"><div id="passpopup-root"></div></section>
 
         <!-- SETTINGS -->
         <section class="view" id="view-settings">

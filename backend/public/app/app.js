@@ -91,11 +91,11 @@
   }
 
   // ------------------------------------------------------------ router + shell
-  var VIEWS = ['home', 'campaigns', 'creator', 'subscribers', 'segments', 'contacts', 'popups', 'integrations', 'analytics', 'visitors', 'live', 'personas', 'intent', 'identified', 'automations', 'pass', 'plan', 'settings'];
-  var ALIAS = { dashboard: 'home', login: 'pass', 'shopper-login': 'pass', otp: 'pass', overview: 'home', campaign: 'creator', history: 'campaigns', 'automation-editor': 'automations', audiences: 'segments', upgrade: 'plan', billing: 'plan', usage: 'plan', webhooks: 'integrations', 'live-activity': 'live', persona: 'personas', 'shopper-personas': 'personas', 'high-intent': 'intent', 'identified-users': 'identified' };
-  var TITLE = { home: 'Overview', campaigns: 'Campaigns', creator: 'New campaign', automations: 'Automations', popups: 'Popups', pass: 'Shopper login', integrations: 'Integrations', subscribers: 'Subscribers', segments: 'Segments', contacts: 'Contacts', analytics: 'Analytics', visitors: 'Visitor overview', live: 'Live activity', personas: 'Personas', intent: 'High-intent users', identified: 'Identified users', plan: 'Plan & billing', settings: 'Settings' };
-  var GROUP = { campaigns: 'Engage', creator: 'Campaigns', automations: 'Engage', popups: 'Engage', pass: 'Engage', integrations: 'Engage', subscribers: 'Audience', segments: 'Audience', contacts: 'Audience', analytics: 'Insights', visitors: 'Visitors', live: 'Visitors', personas: 'Visitors', intent: 'Visitors', identified: 'Visitors', plan: 'Account', settings: 'Account' };
-  var BNAV_GROUP = { subscribers: 'audience', segments: 'audience', contacts: 'audience', automations: 'more', popups: 'more', pass: 'more', integrations: 'more', analytics: 'more', visitors: 'more', live: 'more', personas: 'more', intent: 'more', identified: 'more', plan: 'more', settings: 'more' };
+  var VIEWS = ['home', 'campaigns', 'creator', 'subscribers', 'segments', 'contacts', 'popups', 'integrations', 'analytics', 'visitors', 'live', 'personas', 'intent', 'identified', 'automations', 'pass', 'passpopup', 'plan', 'settings'];
+  var ALIAS = { dashboard: 'home', login: 'pass', 'shopper-login': 'pass', otp: 'pass', 'shopper-popup': 'passpopup', 'login-popup': 'passpopup', overview: 'home', campaign: 'creator', history: 'campaigns', 'automation-editor': 'automations', audiences: 'segments', upgrade: 'plan', billing: 'plan', usage: 'plan', webhooks: 'integrations', 'live-activity': 'live', persona: 'personas', 'shopper-personas': 'personas', 'high-intent': 'intent', 'identified-users': 'identified' };
+  var TITLE = { home: 'Overview', campaigns: 'Campaigns', creator: 'New campaign', automations: 'Automations', popups: 'Popups', pass: 'Shopper login', passpopup: 'Shopper popup', integrations: 'Integrations', subscribers: 'Subscribers', segments: 'Segments', contacts: 'Contacts', analytics: 'Analytics', visitors: 'Visitor overview', live: 'Live activity', personas: 'Personas', intent: 'High-intent users', identified: 'Identified users', plan: 'Plan & billing', settings: 'Settings' };
+  var GROUP = { campaigns: 'Engage', creator: 'Campaigns', automations: 'Engage', popups: 'Engage', pass: 'Engage', passpopup: 'Engage', integrations: 'Engage', subscribers: 'Audience', segments: 'Audience', contacts: 'Audience', analytics: 'Insights', visitors: 'Visitors', live: 'Visitors', personas: 'Visitors', intent: 'Visitors', identified: 'Visitors', plan: 'Account', settings: 'Account' };
+  var BNAV_GROUP = { subscribers: 'audience', segments: 'audience', contacts: 'audience', automations: 'more', popups: 'more', pass: 'more', passpopup: 'more', integrations: 'more', analytics: 'more', visitors: 'more', live: 'more', personas: 'more', intent: 'more', identified: 'more', plan: 'more', settings: 'more' };
   // Dashboard view -> tab of the visitors module (js/visitors.js).
   var VISITOR_TAB = { visitors: 'overview', live: 'live', personas: 'personas', intent: 'intent', identified: 'identified' };
   var current = null;
@@ -1037,7 +1037,8 @@
       if (window.RetnerVisitors) window.RetnerVisitors.mount($(view + '-root'), { api: api, tab: VISITOR_TAB[view], toast: toast, onLocked: function () { showUpgradeModal('contacts'); } });
     };
   });
-  loaders.pass = function () { if (window.RetnerLogin) window.RetnerLogin.mount($('pass-root'), { api: api, toast: toast }); };
+  loaders.pass = function () { if (window.RetnerLogin) window.RetnerLogin.mount($('pass-root'), { api: api, toast: toast, page: 'login' }); };
+  loaders.passpopup = function () { if (window.RetnerLogin) window.RetnerLogin.mount($('passpopup-root'), { api: api, toast: toast, page: 'popup' }); };
   loaders.automations = function () { if (window.RetnerAutomations) window.RetnerAutomations.mount($('automations-root'), { store: window.store, api: api }); };
 
   // ------------------------------------------------------------ settings
@@ -2254,7 +2255,7 @@
 
   // ------------------------------------------------------------ command palette (⌘K)
   var cmdItems = [], cmdSel = 0;
-  var PAGE_ICON = { home: ['phone', 'tg'], campaigns: ['megaphone', 'tm'], creator: ['megaphone', 'tm'], automations: ['alarm', 'tg'], popups: ['ticket', 'tm'], pass: ['medal', 'tg'], integrations: ['plane', 'tg'], subscribers: ['phone', 'tg'], segments: ['bottle', 'tg'], contacts: ['bag', 'tp'], analytics: ['chart', 'tg'], visitors: ['phone', 'tg'], live: ['bottle', 'tg'], personas: ['medal', 'tm'], intent: ['bag', 'tp'], identified: ['medal', 'tg'], plan: ['medal', 'tg'], settings: ['coins', 'ti'] };
+  var PAGE_ICON = { home: ['phone', 'tg'], campaigns: ['megaphone', 'tm'], creator: ['megaphone', 'tm'], automations: ['alarm', 'tg'], popups: ['ticket', 'tm'], pass: ['medal', 'tg'], passpopup: ['ticket', 'tm'], integrations: ['plane', 'tg'], subscribers: ['phone', 'tg'], segments: ['bottle', 'tg'], contacts: ['bag', 'tp'], analytics: ['chart', 'tg'], visitors: ['phone', 'tg'], live: ['bottle', 'tg'], personas: ['medal', 'tm'], intent: ['bag', 'tp'], identified: ['medal', 'tg'], plan: ['medal', 'tg'], settings: ['coins', 'ti'] };
   function cmdSource() {
     var out = [];
     VIEWS.forEach(function (v) { out.push({ grp: 'Go to', label: TITLE[v], hint: GROUP[v] || '', icon: PAGE_ICON[v], run: function () { showView(v); } }); });

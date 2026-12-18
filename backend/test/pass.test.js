@@ -184,3 +184,37 @@ test('the storefront gets the design, and the picture side only for the split de
     const plain = pass.storefrontConfig(pass.cleanSettings({ enabled: true }), live);
     assert.equal('html' in JSON.parse(JSON.stringify(plain)), false);
 });
+
+test('the two ready-made popups: headline for both, the line under it only for offer, benefits only for perks', () => {
+    const live = { whatsapp: true };
+    const offer = pass.storefrontConfig(pass.cleanSettings({ enabled: true, design: 'offer', side_title: 'You have got 10% off', side_text: 'To claim, log in now' }), live);
+    assert.equal(offer.design, 'offer');
+    assert.equal(offer.side_title, 'You have got 10% off');
+    assert.equal(offer.side_text, 'To claim, log in now');
+    assert.equal(offer.perks, undefined);
+    const perks = pass.storefrontConfig(pass.cleanSettings({ enabled: true, design: 'perks', perks: ['Free shipping', 'Easy returns'] }), live);
+    assert.equal(perks.design, 'perks');
+    assert.deepEqual(perks.perks, ['Free shipping', 'Easy returns']);
+    assert.equal(perks.side_text, undefined);
+    assert.equal(pass.cleanSettings({ design: 'nope' }).design, 'classic');
+});
+
+test('welcome back, opening by itself, the name field and policy links are all off until the merchant turns them on', () => {
+    const live = { whatsapp: true };
+    const d = pass.cleanSettings({ enabled: true });
+    assert.deepEqual([d.welcome_back, d.auto_show, d.ask_name, d.policy_links], [false, false, false, false]);
+    const off = JSON.parse(JSON.stringify(pass.storefrontConfig(d, live)));
+    for (const k of ['welcome', 'auto', 'ask_name', 'policies', 'button']) assert.equal(k in off, false, k + ' is not sent when it is off');
+
+    const s = pass.cleanSettings({ enabled: true, welcome_back: true, welcome_title: '  Hello again  ', auto_show: 'true', auto_delay: 999, auto_days: 0, ask_name: true, policy_links: true, button_text: 'Submit' });
+    const on = pass.storefrontConfig(s, live);
+    assert.deepEqual(JSON.parse(JSON.stringify(on.welcome)), { title: 'Hello again', guest: 'valued customer' }, 'without a name the shopper is greeted as a valued customer');
+    assert.equal(pass.storefrontConfig(pass.cleanSettings({ welcome_guest: '  dear friend ' }, s), live).welcome.guest, 'dear friend');
+    assert.equal('guest' in JSON.parse(JSON.stringify(pass.storefrontConfig(pass.cleanSettings({ welcome_guest: '' }, s), live).welcome)), false, 'the merchant can clear it');
+    assert.deepEqual(on.auto, { delay: 60, days: 1 }, 'the wait and the days are kept in range');
+    assert.equal(on.ask_name, true);
+    assert.equal(on.policies, true);
+    assert.equal(on.button, 'Submit');
+    assert.equal(pass.cleanSettings({ button_text: '   ', welcome_title: '' }).button_text, 'Continue');
+    assert.equal(pass.cleanSettings({ auto_delay: 'soon' }).auto_delay, 5);
+});

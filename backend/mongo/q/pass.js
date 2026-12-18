@@ -108,6 +108,27 @@ module.exports = [
     return L.affected(r.deletedCount);
   }],
 
+  ['INSERT INTO pass_daily (store_id, day, kind, n) VALUES ($1, $2, $3, 1) ON CONFLICT (store_id, day, kind) DO UPDATE SET n = pass_daily.n + 1', async ([storeId, day, kind], ctx) => {
+    await ctx.db.collection('pass_daily').updateOne({ _id: [storeId, day, kind].join('|') }, { $inc: { n: 1 }, $setOnInsert: { store_id: storeId, day: String(day), kind: String(kind) } }, { upsert: true });
+    return L.affected(1);
+  }],
+
+  ['SELECT day, kind, n FROM pass_daily WHERE store_id = $1 AND day >= $2', async ([storeId, since], ctx) => {
+    const docs = await ctx.db.collection('pass_daily').find({ store_id: storeId, day: { $gte: String(since) } }).toArray();
+    return L.result(L.rows(docs, ['day', 'kind', 'n']));
+  }],
+
+  ['DELETE FROM pass_daily WHERE day < $1', async ([before], ctx) => {
+    const r = await ctx.db.collection('pass_daily').deleteMany({ day: { $lt: String(before) } });
+    return L.affected(r.deletedCount);
+  }],
+
+  ["SELECT DISTINCT profile_id FROM pass_sessions WHERE store_id = $1 AND last_seen_at >= $2 AND last_seen_at >= created_at + INTERVAL '12 hours' LIMIT 20000", async ([storeId, since], ctx) => {
+    const ids = await ctx.db.collection('pass_sessions').distinct('profile_id', { store_id: storeId, last_seen_at: { $gte: L.toDate(since) },
+      $expr: { $gte: ['$last_seen_at', { $add: ['$created_at', 12 * 3600000] }] } });
+    return L.result(ids.filter((id) => id !== null && id !== undefined).slice(0, 20000).map((id) => ({ profile_id: id })));
+  }],
+
   ['UPDATE push_profiles SET first_name = $3, last_name = $4, updated_at = NOW() WHERE id = $1 AND store_id = $2', async ([id, storeId, first, last], ctx) => {
     const r = await ctx.db.collection('push_profiles').updateOne({ _id: num(id), store_id: storeId }, { $set: { first_name: str(first), last_name: str(last), updated_at: new Date() } });
     return L.affected(r.matchedCount);

@@ -36,6 +36,12 @@ const Q_EV_ADD = 'INSERT INTO pass_events (id, store_id, kind, via, profile_id, 
 const Q_EV_HAS = 'SELECT 1 AS ok FROM pass_events WHERE store_id = $1 AND profile_id = $2 AND kind = $3 AND target_hash = $4 LIMIT 1';
 const Q_EV_RANGE = 'SELECT kind, via, profile_id, at FROM pass_events WHERE store_id = $1 AND at >= $2 ORDER BY at DESC LIMIT 20000';
 const Q_EV_PURGE = 'DELETE FROM pass_events WHERE at < $1';
+// Counters with no personal data: how many shoppers saw the popup, per store and day.
+const Q_DAY_ADD = 'INSERT INTO pass_daily (store_id, day, kind, n) VALUES ($1, $2, $3, 1) ON CONFLICT (store_id, day, kind) DO UPDATE SET n = pass_daily.n + 1';
+const Q_DAY_RANGE = 'SELECT day, kind, n FROM pass_daily WHERE store_id = $1 AND day >= $2';
+const Q_DAY_PURGE = 'DELETE FROM pass_daily WHERE day < $1';
+// Shoppers whose login was used again at least 12 hours after they logged in.
+const Q_SES_BACK = "SELECT DISTINCT profile_id FROM pass_sessions WHERE store_id = $1 AND last_seen_at >= $2 AND last_seen_at >= created_at + INTERVAL '12 hours' LIMIT 20000";
 const Q_PROFILE = 'SELECT * FROM push_profiles WHERE id = $1 AND store_id = $2';
 const Q_NAME = 'UPDATE push_profiles SET first_name = $3, last_name = $4, updated_at = NOW() WHERE id = $1 AND store_id = $2';
 const Q_EMAIL = 'UPDATE push_profiles SET email = $3, updated_at = NOW() WHERE id = $1 AND store_id = $2';
@@ -56,6 +62,7 @@ function ensureTables(db) {
                 id TEXT PRIMARY KEY, store_id TEXT NOT NULL, kind TEXT NOT NULL, via TEXT, profile_id INTEGER, target_hash TEXT, at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
             await db.query('CREATE INDEX IF NOT EXISTS pass_events_store_at_idx ON pass_events (store_id, at)');
             await db.query('CREATE INDEX IF NOT EXISTS pass_events_profile_idx ON pass_events (store_id, profile_id, kind)');
+            await db.query('CREATE TABLE IF NOT EXISTS pass_daily (store_id TEXT NOT NULL, day TEXT NOT NULL, kind TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (store_id, day, kind))');
         })().catch((e) => { ready = null; throw e; });
     }
     return ready;
@@ -88,17 +95,28 @@ const DEFAULTS = {
     after_login: 'account',      // 'account' = open the account page, 'stay' = stay on the page
     session_days: 30,
     // The look of the popup (the storefront script and the dashboard preview draw these).
-    design: 'classic',           // classic | glass | midnight | split | corner
+    design: 'classic',           // classic | glass | midnight | split | corner | offer | perks
     backdrop: 'blur',            // behind the popup: blur (frosted glass) | dim | clear
     logo_url: '',                // shown instead of the icon
     image_url: '',               // the picture side of "split"
-    side_title: 'Your account, one tap away',
+    side_title: 'Your account, one tap away',   // the headline of split, offer and perks
+    side_text: 'Log in to track your orders and check out faster.',   // the line under the headline of "offer"
     perks: ['Track your orders', 'Save your addresses', 'Log in without a password'],
+    button_text: 'Continue',
+    ask_name: false,             // a name field above the number
+    policy_links: false,         // "T&C | Privacy" under the form (the store's own policy pages)
+    welcome_back: false,         // greet a shopper who logged in on this device before: "Continue as +91 ......1209"
+    welcome_title: 'Welcome back',
+    welcome_guest: 'valued customer',   // used in place of the name when we do not know it: "Welcome back, valued customer"
+    auto_show: false,            // open the popup by itself for shoppers who are not logged in
+    auto_delay: 5,               // seconds after the page opens
+    auto_days: 1,                // closed without logging in: show it again after this many days
     custom_html: '',             // the merchant's own HTML around the fields ({{form}})
     custom_css: '',
 };
 const HEX = /^#[0-9a-f]{6}$/i;
-const DESIGNS = ['classic', 'glass', 'midnight', 'split', 'corner'];
+const DESIGNS = ['classic', 'glass', 'midnight', 'split', 'corner', 'offer', 'perks'];
+const SIDE_DESIGNS = ['split', 'offer', 'perks'];   // these show the headline (and the benefits or the line under it)
 const BACKDROPS = ['blur', 'dim', 'clear'];
 const HTML_MAX = 6000, CSS_MAX = 6000;
 // https picture links only (a link that starts with // is read as https).
@@ -128,7 +146,13 @@ function cleanHtml(v) {
 function cleanSettings(input, base) {
     const s = Object.assign({}, DEFAULTS, base || {}), i = input || {};
     const bool = (k) => { if (i[k] !== undefined) s[k] = i[k] === true || i[k] === 'true'; };
-    ['enabled', 'replace_icon', 'consent_show', 'consent_checked'].forEach(bool);
+    ['enabled', 'replace_icon', 'consent_show', 'consent_checked', 'ask_name', 'policy_links', 'welcome_back', 'auto_show'].forEach(bool);
+    const whole = (k, min, max) => { if (i[k] !== undefined) { const n = parseInt(i[k], 10); s[k] = Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : DEFAULTS[k]; } };
+    whole('auto_delay', 0, 60); whole('auto_days', 1, 30);
+    if (i.button_text !== undefined) s.button_text = clip(String(i.button_text), 24) || DEFAULTS.button_text;
+    if (i.welcome_title !== undefined) s.welcome_title = clip(String(i.welcome_title), 40) || DEFAULTS.welcome_title;
+    if (i.welcome_guest !== undefined) s.welcome_guest = clip(String(i.welcome_guest), 40);   // empty = only the heading
+    if (i.side_text !== undefined) s.side_text = clip(String(i.side_text), 90);
     if (i.brand_name !== undefined) s.brand_name = clip(String(i.brand_name), 40);
     if (i.accent !== undefined && HEX.test(i.accent)) s.accent = i.accent.toLowerCase();
     if (i.title !== undefined) s.title = clip(String(i.title), 60) || DEFAULTS.title;
@@ -165,11 +189,15 @@ function liveChannels(settings, live) { return settings.channels.filter((c) => l
 function canRun(settings, live) { return liveChannels(settings, live || {}).length > 0 || !!(live && live.test); }
 // What the storefront script may know.
 function storefrontConfig(settings, live) {
-    const channels = liveChannels(settings, live || {});
+    const channels = liveChannels(settings, live || {}), side = SIDE_DESIGNS.indexOf(settings.design) !== -1;
     return { enabled: !!settings.enabled && canRun(settings, live), replace_icon: !!settings.replace_icon, accent: settings.accent, title: settings.title, subtitle: settings.subtitle,
         channels, country: settings.country, consent: settings.consent_show ? { text: settings.consent_text, checked: !!settings.consent_checked } : null, after_login: settings.after_login,
         design: settings.design, backdrop: settings.backdrop, logo: settings.logo_url || undefined, image: settings.design === 'split' ? settings.image_url || undefined : undefined,
-        side_title: settings.design === 'split' ? settings.side_title : undefined, perks: settings.design === 'split' ? settings.perks : undefined,
+        side_title: side ? settings.side_title : undefined, side_text: settings.design === 'offer' ? settings.side_text || undefined : undefined,
+        perks: settings.design === 'split' || settings.design === 'perks' ? settings.perks : undefined,
+        button: settings.button_text !== DEFAULTS.button_text ? settings.button_text : undefined, ask_name: settings.ask_name || undefined, policies: settings.policy_links || undefined,
+        welcome: settings.welcome_back ? { title: settings.welcome_title, guest: settings.welcome_guest || undefined } : undefined,
+        auto: settings.auto_show ? { delay: settings.auto_delay, days: settings.auto_days } : undefined,
         html: settings.custom_html || undefined, css: settings.custom_css || undefined };
 }
 // Whether the Shopify app has been given access to customers and orders (it writes this key).
@@ -187,6 +215,24 @@ async function setShopifyAccess(db, storeId, input) {
 async function logEvent(db, storeId, kind, { via, profileId, target } = {}) {
     try { await db.query(Q_EV_ADD, [crypto.randomUUID(), storeId, kind, via || null, profileId || null, target ? sha(storeId + '|' + target).slice(0, 32) : null]); }
     catch (e) { console.error('Pass event error:', e.message); }
+}
+
+// The storefront script reports what cannot be seen from here: the popup was shown ("view"), the
+// "Welcome back" screen was shown to a shopper who is not logged in ("wb_view"), and a shopper who
+// logged in on that device before opened the store again on a later day ("return"). The script sends
+// each of them once a day per device. Only a count is kept.
+const COUNT_KINDS = ['view', 'wb_view', 'return'];
+const dayOf = (ms) => new Date(ms).toISOString().slice(0, 10);
+async function countEvent(db, storeId, input) {
+    const kind = String((input && input.kind) || '');
+    if (COUNT_KINDS.indexOf(kind) === -1) throw fail(400, 'Unknown event.');
+    await ensureTables(db);
+    const ip = clip(input.ip, 64);
+    if (ip && !(await rl.allowShared(db, 'pass:ev:' + storeId + ':' + ip, { windowMs: 600000, max: 60 }))) return { ok: true, counted: false };
+    await db.query(Q_DAY_ADD, [storeId, dayOf(input.now || Date.now()), kind]);
+    // A logged-in shopper who came back: their login is marked as used again (see Q_SES_BACK).
+    if (kind === 'return' && input.token) await sessionOf(db, storeId, input.token).catch(() => null);
+    return { ok: true, counted: true };
 }
 
 // ------------------------------------------------------------ sessions
@@ -302,7 +348,7 @@ async function checkCode(db, storeId, target, purpose, code) {
     return row;
 }
 
-// input: { phone, country, code, vid, consent, ip, userAgent, page }
+// input: { phone, country, code, vid, consent, name, back, ip, userAgent, page }
 async function verifyLogin(db, storeId, input) {
     await ensureTables(db);
     const settings = await getSettings(db, storeId);
@@ -313,6 +359,9 @@ async function verifyLogin(db, storeId, input) {
     const agreed = !!settings.consent_show && (input.consent === true || input.consent === 'true');
     const ident = { phone, source: 'pass', country: settings.country };
     if (agreed) { ident.consent = { whatsapp: true, sms: true }; ident.consentText = settings.consent_text; }
+    // The name typed in the popup fills a contact that has none (it never replaces a name).
+    const typed = settings.ask_name ? clip(String(input.name || ''), 80).split(/\s+/).filter(Boolean) : [];
+    if (typed.length) { ident.firstName = typed[0]; if (typed.length > 1) ident.lastName = typed.slice(1).join(' '); }
     const r = await visitors.identify(db, storeId, input.vid, ident, 'otp_login');
     if (agreed) {
         await profiles.recordConsent(db, storeId, { profileId: r.id, phone, channels: ['whatsapp', 'sms'], status: 'granted', source: 'pass', text: settings.consent_text,
@@ -322,6 +371,7 @@ async function verifyLogin(db, storeId, input) {
     const expires = new Date(Date.now() + settings.session_days * 86400000);
     await db.query(Q_SES_NEW, [sha(token), storeId, r.id, phone, visitors.validVid(input.vid) ? input.vid : null, clip(input.userAgent, 300) || null, expires]);
     await logEvent(db, storeId, 'login', { via: row.via, profileId: r.id, target: phone });
+    if (input.back === true) await logEvent(db, storeId, 'login_back', { via: row.via, profileId: r.id });   // from "Welcome back"
     const session = { profileId: r.id, phone, customerId: null };
     return { ok: true, token, expires_at: expires.toISOString(), profile: await profileView(db, storeId, session), consented: agreed, first_identified: !!r.first, after_login: settings.after_login };
 }
@@ -374,8 +424,9 @@ async function stats(db, storeId, { days = 30, now = Date.now() } = {}) {
     const d = Math.min(90, Math.max(1, parseInt(days, 10) || 30));
     const since = new Date(now - d * 86400000);
     const { rows } = await db.query(Q_EV_RANGE, [storeId, since]);
-    const out = { days: d, logins: 0, shoppers: 0, codes_sent: 0, codes_failed: 0, emails_verified: 0, by_channel: {}, daily: [] };
-    const people = new Set(), perDay = new Map();
+    const out = { days: d, logins: 0, shoppers: 0, codes_sent: 0, codes_failed: 0, emails_verified: 0, by_channel: {}, daily: [],
+        popup_views: 0, welcome_views: 0, not_logged_in: 0, returned: 0, return_visits: 0, back_logins: 0 };
+    const people = new Set(), perDay = new Map(), back = new Set(), viewsDay = new Map();
     for (const r of rows) {
         if (r.kind === 'login') {
             out.logins++; if (r.profile_id) people.add(String(r.profile_id));
@@ -383,9 +434,21 @@ async function stats(db, storeId, { days = 30, now = Date.now() } = {}) {
         } else if (r.kind === 'otp_sent') { out.codes_sent++; out.by_channel[r.via || 'other'] = (out.by_channel[r.via || 'other'] || 0) + 1; }
         else if (r.kind === 'otp_failed') out.codes_failed++;
         else if (r.kind === 'email_verified') out.emails_verified++;
+        else if (r.kind === 'login_back') { out.back_logins++; if (r.profile_id) back.add(String(r.profile_id)); }
     }
     out.shoppers = people.size;
-    for (let i = d - 1; i >= 0; i--) { const day = new Date(now - i * 86400000).toISOString().slice(0, 10); out.daily.push({ day, logins: perDay.get(day) || 0 }); }
+    // What the storefront counted: the popup was shown, and shoppers who came back.
+    const counted = await db.query(Q_DAY_RANGE, [storeId, dayOf(since.getTime())]);
+    for (const r of counted.rows) {
+        const n = Number(r.n) || 0;
+        if (r.kind === 'view' || r.kind === 'wb_view') { out.popup_views += n; viewsDay.set(r.day, (viewsDay.get(r.day) || 0) + n); if (r.kind === 'wb_view') out.welcome_views += n; }
+        else if (r.kind === 'return') out.return_visits += n;
+    }
+    const again = await db.query(Q_SES_BACK, [storeId, since]);
+    for (const r of again.rows) if (r.profile_id) back.add(String(r.profile_id));
+    out.returned = back.size;
+    out.not_logged_in = Math.max(0, out.popup_views - out.logins);
+    for (let i = d - 1; i >= 0; i--) { const day = dayOf(now - i * 86400000); out.daily.push({ day, logins: perDay.get(day) || 0, views: viewsDay.get(day) || 0 }); }
     return out;
 }
 
@@ -394,6 +457,7 @@ async function purge(db, { now = Date.now() } = {}) {
     const a = await db.query(Q_OTP_PURGE, [new Date(now - 86400000)]);
     const b = await db.query(Q_SES_PURGE, [new Date(now - 7 * 86400000)]);
     const c = await db.query(Q_EV_PURGE, [new Date(now - EVENT_KEEP_DAYS * 86400000)]);
+    await db.query(Q_DAY_PURGE, [dayOf(now - EVENT_KEEP_DAYS * 86400000)]);
     return { otps: a.rowCount || 0, sessions: b.rowCount || 0, events: c.rowCount || 0 };
 }
 
@@ -406,4 +470,4 @@ async function loginHistory(db, storeId, profileId) {
 }
 
 module.exports = { DEFAULTS, DESIGNS, BACKDROPS, cleanUrl, cleanCss, cleanHtml, LOGIN_CHANNELS, OTP_TTL_MS, RESEND_MS, MAX_TRIES, ensureTables, getSettings, saveSettings, cleanSettings, storefrontConfig, liveChannels, canRun, shopifyAccess, setShopifyAccess,
-    requestOtp, verifyLogin, verifyEmail, updateName, linkCustomer, sessionOf, requireSession, logout, profileView, loginHistory, stats, purge, _codeHash: codeHash };
+    requestOtp, verifyLogin, verifyEmail, countEvent, COUNT_KINDS, updateName, linkCustomer, sessionOf, requireSession, logout, profileView, loginHistory, stats, purge, _codeHash: codeHash };

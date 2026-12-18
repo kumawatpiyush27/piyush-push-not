@@ -216,7 +216,10 @@ async function saveChannel(db, channel, input) {
 // The reviewer's number: its code is fixed and nothing is sent (Shopify app review needs this).
 async function saveTest(db, input) {
     const cfg = await load(db);
-    const phone = clip(input && input.phone, 20).replace(/[^\d+]/g, '');
+    // "9876543210" is read as an Indian number and "919876543210" gets its plus sign.
+    let phone = clip(input && input.phone, 20).replace(/[^\d+]/g, '');
+    if (/^[6-9]\d{9}$/.test(phone)) phone = '+91' + phone;
+    else if (/^\d{11,15}$/.test(phone)) phone = '+' + phone;
     const code = clip(input && input.code, 6).replace(/\D/g, '');
     if (!phone) cfg.test = null;
     else {
