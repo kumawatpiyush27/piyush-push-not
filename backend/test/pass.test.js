@@ -219,19 +219,41 @@ test('welcome back, opening by itself, the name field and policy links are all o
     assert.equal(pass.cleanSettings({ auto_delay: 'soon' }).auto_delay, 5);
 });
 
-test('without a code channel the login runs on the number alone, unless the team turned that off', () => {
+test('the country list shows the dial code alone unless the merchant chooses the country letters or both', () => {
+    const live = { whatsapp: true };
+    const d = pass.cleanSettings({ enabled: true });
+    assert.equal(d.dial_show, 'code', 'a store that never saved it gets "+91"');
+    assert.equal('dial' in JSON.parse(JSON.stringify(pass.storefrontConfig(d, live))), false, 'the default is not sent');
+    for (const v of ['country', 'both']) {
+        const s = pass.cleanSettings({ dial_show: v }, d);
+        assert.equal(s.dial_show, v);
+        assert.equal(pass.storefrontConfig(s, live).dial, v);
+    }
+    const both = pass.cleanSettings({ dial_show: 'both' }, d);
+    assert.equal(pass.cleanSettings({ dial_show: 'flag' }, both).dial_show, 'both', 'a value we do not know changes nothing');
+    assert.equal(pass.cleanSettings({ dial_show: 'flag' }).dial_show, 'code');
+    assert.equal(pass.cleanSettings({ title: 'Hi' }, both).dial_show, 'both', 'saving something else keeps it');
+    assert.equal(pass.cleanSettings({ dial_show: 'code' }, both).dial_show, 'code', 'and it can be set back');
+});
+
+test('login codes are off until the team switches them on: the number alone logs the shopper in', () => {
     const providers = require('../pass-providers');
     const s = pass.cleanSettings({ enabled: true });
-    assert.equal(providers.noCode({}), true, 'on until the team turns it off');
-    assert.equal(providers.noCode({ limits: { no_code: false } }), false);
+    assert.equal(providers.otpOn({}), false, 'off until the team turns it on');
+    assert.equal(providers.otpOn({ limits: { otp_on: true } }), true);
+    assert.equal(providers.otpOn({ limits: { no_code: false } }), true, 'the older name of the switch');
+    assert.equal(providers.otpOn({ limits: { otp_on: false, no_code: false } }), false);
+    assert.equal(providers.status({ limits: { otp_on: true } }).open, false);
     assert.equal(providers.status({}).open, true);
     const open = pass.storefrontConfig(s, { open: true });
     assert.equal(open.enabled, true);
     assert.equal(open.no_code, true);
     assert.deepEqual(open.channels, []);
-    const withChannel = JSON.parse(JSON.stringify(pass.storefrontConfig(s, { whatsapp: true, open: true })));
-    assert.equal('no_code' in withChannel, false, 'a connected channel always means a code');
-    assert.equal(pass.storefrontConfig(s, { open: false }).enabled, false, 'turned off and nothing connected: hidden');
+    assert.equal(pass.storefrontConfig(s, { whatsapp: true, open: true }).no_code, true, 'a connected channel changes nothing while codes are off');
+    const codes = JSON.parse(JSON.stringify(pass.storefrontConfig(s, { whatsapp: true, open: false })));
+    assert.equal(codes.enabled, true);
+    assert.equal('no_code' in codes, false, 'codes switched on: the popup asks for the code');
+    assert.equal(pass.storefrontConfig(s, { open: false }).enabled, false, 'codes on and nothing connected: hidden');
     assert.equal(pass.noCode(s, { test: true, open: true }), true);
 });
 

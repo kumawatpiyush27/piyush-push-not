@@ -61,22 +61,31 @@
         '.dots{display:flex;gap:6px;justify-content:center}.dots i{width:7px;height:7px;border-radius:50%;border:1px solid rgba(17,24,39,.4)}.dots i.on{background:#fff;border-color:#fff}' +
         '.d-perks .main{display:flex;flex-direction:column;justify-content:center;padding:40px 30px 20px}.d-perks .x{top:10px;right:10px;width:30px;height:30px;font-size:18px;background:#fff;color:#111827;box-shadow:0 1px 5px rgba(0,0,0,.28)}' +
         '.d-perks select,.d-perks input[type=tel],.d-perks input[type=text],.d-perks .btn{border-radius:8px}.d-perks form{display:flex;flex-direction:column}.d-perks form>.check{order:3}.d-perks form>.foot{order:4}' +
-        // In both, the logo sits outside the form, so the form starts with a centred heading.
-        '.d-offer form>.mark,.d-offer form>.logo,.d-perks form>.mark,.d-perks form>.logo{display:none}.d-offer form>h2,.d-offer form>h2+p,.d-perks form>h2,.d-perks form>h2+p{text-align:center}.d-perks form>h2{font-size:24px;margin-bottom:8px}.d-offer .err:empty,.d-perks .err:empty{min-height:0;margin-top:0}' +
+        // "banner": your picture across the top (or the logo on the button colour) and a plain, square form under it.
+        '.d-banner .card{max-width:400px;border-radius:4px;--line:#9ca3af;box-shadow:0 20px 56px rgba(0,0,0,.32)}' +
+        '.d-banner .side{display:flex;align-items:center;justify-content:center;height:206px;padding:20px;text-align:center;color:var(--onbrand);background-color:var(--brand);background-image:linear-gradient(160deg,rgba(255,255,255,.16),rgba(0,0,0,.2));background-size:cover;background-position:center}' +
+        '.d-banner .side .logo{margin:0;max-width:230px;max-height:120px}.d-banner .side .wm{font-size:30px}' +
+        '.d-banner .main{padding:30px 44px 14px}.d-banner form{display:flex;flex-direction:column}.d-banner form>h2{font-size:22px;font-weight:500;margin-bottom:8px}.d-banner form>h2+p{font-size:13.5px}' +
+        '.d-banner .row{gap:0;margin-top:22px}.d-banner select,.d-banner input[type=tel],.d-banner input[type=text]{height:46px;border-width:1px;border-radius:2px}.d-banner .row select{width:80px;border-right:0;border-radius:2px 0 0 2px}.d-banner .row input{border-radius:0 2px 2px 0}' +
+        '.d-banner .check{justify-content:center;align-items:center;margin-top:16px}.d-banner .check input{margin:0;accent-color:var(--brand)}' +
+        '.d-banner .btn{align-self:center;width:auto;min-width:150px;max-width:100%;height:44px;margin-top:22px;padding:0 28px;border-radius:3px;box-shadow:0 3px 8px rgba(0,0,0,.24)}.d-banner .foot{margin-top:24px}' +
+        '.d-banner .x{top:10px;right:10px;width:30px;height:30px;font-size:18px;background:rgba(255,255,255,.92);color:#111827;box-shadow:0 1px 5px rgba(0,0,0,.28)}' +
+        // In these, the logo sits outside the form, so the form starts with a centred heading.
+        '.d-offer form>.mark,.d-offer form>.logo,.d-perks form>.mark,.d-perks form>.logo,.d-banner form>.mark,.d-banner form>.logo{display:none}.d-offer form>h2,.d-offer form>h2+p,.d-perks form>h2,.d-perks form>h2+p,.d-banner form>h2,.d-banner form>h2+p{text-align:center}.d-perks form>h2{font-size:24px;margin-bottom:8px}.d-offer .err:empty,.d-perks .err:empty,.d-banner .err:empty{min-height:0;margin-top:0}' +
         '.x{position:absolute;top:10px;right:10px;z-index:2;width:36px;height:36px;padding:0;border:0;background:transparent;border-radius:50%;cursor:pointer;color:var(--mut);font-size:22px;line-height:1;font-family:inherit}.x:hover{background:var(--soft)}' +
         '.mark{width:44px;height:44px;border-radius:12px;background:var(--soft);display:flex;align-items:center;justify-content:center;color:var(--mut);margin-bottom:14px}' +
         '.logo{display:block;max-width:170px;max-height:46px;width:auto;height:auto;object-fit:contain;margin-bottom:14px}' +
         'h2{margin:0 0 6px;font-size:21px;line-height:1.25;font-weight:700;letter-spacing:-.01em;color:var(--ink);overflow-wrap:anywhere}p{margin:0;font-size:14px;line-height:1.5;color:var(--mut);overflow-wrap:anywhere}' +
         '.row{display:flex;gap:8px;margin-top:18px}select,input[type=tel],input[type=text]{height:50px;border:1.5px solid var(--line);border-radius:12px;background:var(--field);color:var(--ink);font-size:16px;font-family:inherit;padding:0 12px;outline:none;min-width:0}' +
         'option{color:#111827;background:#fff}input::placeholder{color:var(--dim);opacity:1}' +
-        'select{flex:none;width:92px;padding-right:4px}input[type=tel],input[type=text]{flex:1;width:100%}select:focus,input:focus{border-color:var(--link);box-shadow:0 0 0 3px color-mix(in srgb,var(--link) 22%,transparent)}' +
+        'select{flex:none;width:92px;padding-right:4px}.row select.dial-code{width:80px}.row select.dial-country{width:66px}input[type=tel],input[type=text]{flex:1;width:100%}select:focus,input:focus{border-color:var(--link);box-shadow:0 0 0 3px color-mix(in srgb,var(--link) 22%,transparent)}' +
         '.name{margin-top:18px}.name~.row{margin-top:10px}' +
         '.code{letter-spacing:.5em;text-align:center;font-size:24px!important;font-weight:600;padding-left:.5em!important;margin-top:18px}' +
         '.check{display:flex;gap:10px;align-items:flex-start;margin-top:14px;font-size:13px;line-height:1.45;color:var(--mut);cursor:pointer}.check input{width:18px;height:18px;margin:1px 0 0;flex:none;accent-color:var(--link)}' +
         '.btn{display:block;width:100%;height:50px;margin-top:16px;border:0;border-radius:12px;background:var(--a);color:var(--on);font-size:16px;font-weight:600;font-family:inherit;cursor:pointer}.btn[disabled]{opacity:.55;cursor:default}' +
         '.err{min-height:20px;margin-top:10px;font-size:13px;line-height:1.4;color:var(--bad)}' +
         '.links{display:flex;flex-wrap:wrap;gap:6px 16px;justify-content:center;margin-top:12px;font-size:14px;color:var(--dim)}.link{border:0;background:none;padding:6px 2px;font:inherit;color:var(--link);font-weight:600;cursor:pointer;text-decoration:underline;text-underline-offset:3px}.link[disabled]{color:var(--dim);text-decoration:none;cursor:default;font-weight:400}' +
-        '.foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:4px 14px;margin-top:14px;font-size:11.5px;color:var(--dim)}.foot.two{justify-content:space-between}.foot a{color:inherit;text-decoration:none}.foot a:hover{text-decoration:underline}.foot b{font-weight:700;color:var(--mut)}.ok{width:56px;height:56px;border-radius:50%;background:#dcfce7;color:#15803d;display:flex;align-items:center;justify-content:center;font-size:28px;margin:6px auto 14px}.center{text-align:center}' +
+        '.foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:4px 14px;margin-top:14px;font-size:11.5px;color:var(--dim)}.foot.two{justify-content:space-between}.foot a{color:inherit;text-decoration:none}.foot a:hover{text-decoration:underline}.foot .sec{white-space:nowrap}.foot .rt{display:inline-flex;align-items:baseline;color:var(--mut)}.foot .rt svg{display:block;flex:none;width:15px;height:13px}.foot .rt b{margin-left:-.5px;font:800 12.5px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;letter-spacing:-.04em}.d-midnight .foot .rt path:first-child{fill:#25B865}.ok{width:56px;height:56px;border-radius:50%;background:#dcfce7;color:#15803d;display:flex;align-items:center;justify-content:center;font-size:28px;margin:6px auto 14px}.center{text-align:center}' +
         '.html{color:var(--ink);overflow-wrap:anywhere}.html img{max-width:100%;height:auto}.html a{color:var(--link)}.html h1,.html h3,.html h4{margin:0 0 6px;line-height:1.25;color:var(--ink)}.slot{display:block}.slot>form>h2:first-child{margin-top:16px}';
     // Added on top of POP_CSS on small screens: the popup becomes a sheet at the bottom.
     var POP_CSS_PHONE = '.shade{align-items:flex-end;justify-content:center;padding:0}.card,.d-split .card,.d-corner .card,.d-offer .card,.d-perks .card{max-width:none;max-height:92vh;border-radius:22px 22px 0 0}.main{padding-bottom:max(18px,env(safe-area-inset-bottom))}' +
@@ -84,8 +93,10 @@
         '.d-split .card{display:block}.d-split .side{min-height:0;height:128px;padding:16px 20px}.d-split .side ul{display:none}.d-split .side h3{font-size:19px}.d-split .x{background:rgba(255,255,255,.9);color:#111827}' +
         '.d-offer .card{padding:0 10px 10px;border-width:1px 0 0}.hero{padding:22px 44px 16px}.hero .logo{max-height:56px;margin-bottom:12px}.hero .wm{font-size:21px;margin-bottom:10px}.hero h3{font-size:23px}.hero p{font-size:15px;margin-top:6px}.d-offer .main{padding:18px 16px max(12px,env(safe-area-inset-bottom))}' +
         '.d-perks .card{display:block}.d-perks .side{min-height:0;gap:10px;padding:18px 44px 14px}.d-perks .side .logo{max-height:50px}.d-perks .side .wm{font-size:21px}.d-perks .side h3{font-size:17px}.perk{margin-top:2px;min-height:40px;padding:5px 10px;font-size:14px}.perk i{width:26px;height:26px;font-size:13px}.perk span{padding-right:36px}' +
-        '.d-perks .main{display:block;padding:20px 20px max(16px,env(safe-area-inset-bottom))}';
-    var POP_DESIGNS = ' classic glass midnight split corner offer perks ', POP_BACKDROPS = ' blur dim clear ';
+        '.d-perks .main{display:block;padding:20px 20px max(16px,env(safe-area-inset-bottom))}' +
+        // "banner" stays a card in the middle of the screen on phones too.
+        '.d-banner{align-items:center;padding:16px}.d-banner .card{max-width:400px;border-radius:4px}.d-banner .side{height:168px}.d-banner .main{padding:24px 22px 12px}';
+    var POP_DESIGNS = ' classic glass midnight split corner offer perks banner ', POP_BACKDROPS = ' blur dim clear ';
     // The merchant's own HTML is rebuilt from this allow-list; everything in POP_DROP is removed with its content.
     var POP_TAGS = ' div span p h1 h2 h3 h4 h5 h6 a img br hr ul ol li b strong i em u s small sup sub mark section header footer figure figcaption blockquote table thead tbody tr td th center ';
     var POP_DROP = ' script iframe frame object embed template noscript textarea select option button input form svg math link meta base title head audio video source canvas dialog ';
@@ -149,7 +160,7 @@
         if (!placed) out.appendChild(slot);
         return { el: out, slot: slot };
     }
-    // The frame of the popup: backdrop, card, picture side (split) and the close button.
+    // The frame of the popup: backdrop, card, picture side (split, banner) and the close button.
     // c: { design, backdrop, accent, title, logo, brand_name, image, side_title, side_text, perks }
     function popShell(c) {
         var design = POP_DESIGNS.indexOf(' ' + c.design + ' ') !== -1 ? c.design : 'classic', backdrop = POP_BACKDROPS.indexOf(' ' + c.backdrop + ' ') !== -1 ? c.backdrop : 'blur';
@@ -182,6 +193,11 @@
             list = (c.perks || []).filter(function (p) { return !!p; }).slice(0, 3);
             if (list.length) popPerks(side, list, shade);
             card.appendChild(side);
+        } else if (design === 'banner') {
+            side = mk('div', 'side'); pic = popSafeUrl(c.image, false);
+            if (pic) { side.className = 'side pic'; side.style.backgroundImage = 'url("' + pic + '")'; }
+            else brand(side);
+            card.appendChild(side);
         }
         card.appendChild(main); card.appendChild(x); shade.appendChild(card);
         return { shade: shade, card: card, main: main, x: x, design: design };
@@ -204,7 +220,14 @@
     }
     // The line under the form: "Secured by Retner", and the store's terms and privacy pages when asked for.
     function popFoot(c) {
-        var f = document.createElement('div'), s, a;
+        var f = document.createElement('div'), NS = 'http://www.w3.org/2000/svg', s, a, logo, svg, p, i,
+            // The Retner wordmark, as in the dashboard's popup previews: sparkle, bag handle (a stroke), bag, then the "r" that "etner" follows.
+            marks = [
+                ['M18 22c1.4 6.4 3.6 8.6 10 10-6.4 1.4-8.6 3.6-10 10-1.4-6.4-3.6-8.6-10-10 6.4-1.4 8.6-3.6 10-10z', '#0E7C45'],
+                ['M36 41v-9a11 11 0 0 1 22 0v8', ''],
+                ['M31 40h30c-6 5-9 12-9 20v32H29a7 7 0 0 1-7-7.5L25 46a6 6 0 0 1 6-6z', '#25B865'],
+                ['M61 92V66c0-13 8-21 21-21h7v13h-5c-6 0-10 3-10 11v23z', 'currentColor']
+            ];
         f.className = 'foot' + (c && c.policies ? ' two' : '');
         if (c && c.policies) {
             s = document.createElement('span');
@@ -213,7 +236,20 @@
             a = document.createElement('a'); a.href = '/policies/privacy-policy'; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = 'Privacy'; s.appendChild(a);
             f.appendChild(s);
         }
-        s = document.createElement('span'); s.appendChild(document.createTextNode('Secured by ')); s.appendChild(document.createElement('b')).textContent = 'Retner';
+        s = document.createElement('span'); s.className = 'sec'; s.appendChild(document.createTextNode('Secured by '));
+        // Drawn here, nothing is fetched. Not a link: the popup must not send a shopper away in the middle of signing in.
+        logo = document.createElement('span'); logo.className = 'rt'; logo.setAttribute('role', 'img'); logo.setAttribute('aria-label', 'Retner');
+        svg = document.createElementNS(NS, 'svg'); svg.setAttribute('viewBox', '6 18 85 74'); svg.setAttribute('width', '15'); svg.setAttribute('height', '13');
+        svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('focusable', 'false');
+        for (i = 0; i < marks.length; i++) {
+            p = document.createElementNS(NS, 'path'); p.setAttribute('d', marks[i][0]);
+            if (marks[i][1]) p.setAttribute('fill', marks[i][1]);
+            else { p.setAttribute('fill', 'none'); p.setAttribute('stroke', '#25B865'); p.setAttribute('stroke-width', '6'); p.setAttribute('stroke-linecap', 'round'); }
+            svg.appendChild(p);
+        }
+        logo.appendChild(svg);
+        p = document.createElement('b'); p.setAttribute('aria-hidden', 'true'); p.textContent = 'etner'; logo.appendChild(p);
+        s.appendChild(logo);
         f.appendChild(s);
         return f;
     }
@@ -256,8 +292,8 @@
       out += '<div class="note warn">' + U().i('lock', 16) + '<div><b>Shopper login is part of Growth.</b> It collects verified phone numbers, like the lead popup. Your settings are saved and go live when you upgrade. <button class="link" type="button" data-view="plan">See plans</button></div></div>';
     }
     if (d.no_code) {
-      out += '<div class="note warn mt-s">' + U().i('clock', 16) + '<div><b>Shoppers log in with just their number for now.</b> The Retner team has not connected WhatsApp or SMS for login codes yet, so no code is sent. ' +
-        'Each number is saved in your contacts, but it is not checked, so the account page shows no orders or addresses. Once codes are connected, the popup asks for the code by itself.</div></div>';
+      out += '<div class="note warn mt-s">' + U().i('clock', 16) + '<div><b>Shoppers log in with just their number for now.</b> Login codes (OTP) are switched off by the Retner team, so the popup shows no code page and no code is sent. ' +
+        'Each number is saved in your contacts, but it is not checked, so the account page shows no orders or addresses. Once codes are switched on, the popup asks for the code by itself.</div></div>';
     } else if (!live.whatsapp && !live.sms) {
       out += d.test_only
         ? '<div class="note warn mt-s">' + U().i('clock', 16) + '<div><b>Test mode: only the Retner test number can log in.</b> WhatsApp and SMS are not connected for login codes yet, so other shoppers see “Login codes cannot be sent right now”. Use this to try the login on your store; it works for everyone once a code channel is connected.</div></div>'
@@ -275,7 +311,7 @@
   }
 
   // The ready-made popups. "custom" is not a design of its own: it is the merchant's own HTML inside the chosen one.
-  var DESIGNS = [['classic', 'Classic', 'A clean white card'], ['offer', 'Offer', 'Logo and headline on frosted glass, form on a white card'], ['perks', 'Benefits', 'Welcome line and changing benefits beside the form'],
+  var DESIGNS = [['classic', 'Classic', 'A clean white card'], ['offer', 'Offer', 'Logo and headline on frosted glass, form on a white card'], ['perks', 'Benefits', 'Welcome line and changing benefits beside the form'], ['banner', 'Banner', 'Your picture on top, a plain form under it'],
     ['glass', 'Glass', 'A see-through frosted card'], ['midnight', 'Midnight', 'A dark frosted card'], ['split', 'Split', 'Your picture on one side'], ['corner', 'Corner', 'A small card in the corner']];
   var SIDE = { split: 1, offer: 1, perks: 1 };
   var BACKDROPS = [['blur', 'Frosted glass (your store, blurred)'], ['dim', 'Dark'], ['clear', 'Clear (store stays visible)']];
@@ -284,12 +320,15 @@
   var EXAMPLE_CSS = '.card { border-radius: 28px; }\n.btn { border-radius: 999px; text-transform: uppercase; letter-spacing: .06em; }\nh2 { font-family: Georgia, serif; }';
   function designName(key) { var d = DESIGNS.filter(function (x) { return x[0] === key; })[0]; return d ? d[1] : 'Classic'; }
 
+  // One tile per popup. Each shows the real popup, small, with the merchant's own logo, text and colour (see paintMinis).
   function tiles(f) {
-    var one = function (key, name, text, on) {
-      return '<button type="button" class="ps-tile' + (on ? ' on' : '') + '" role="radio" aria-checked="' + on + '" data-design="' + key + '"><span class="ps-th t-' + key + '"><i></i></span><b>' + name + '</b><small>' + text + '</small></button>';
+    var one = function (key, name, text, on, mini) {
+      return '<button type="button" class="ps-tile' + (on ? ' on' : '') + '" role="radio" aria-checked="' + on + '" data-design="' + key + '" title="' + esc(text) + '">' +
+        (mini ? '<span class="ps-th mini" data-mini="' + key + '" aria-hidden="true"></span>' : '<span class="ps-th t-' + key + '" aria-hidden="true"><i></i></span>') +
+        (on ? '<span class="ps-inuse">In use</span>' : '') + '<b>' + name + '</b><small>' + text + '</small></button>';
     };
-    return '<div class="ps-tiles" role="radiogroup" aria-label="Popup">' + DESIGNS.map(function (d) { return one(d[0], d[1], d[2], f.design === d[0]); }).join('') +
-      one('custom', 'Your own HTML', f.custom_html ? 'In use, inside ' + designName(f.design) : 'Write the popup yourself', !!f.custom_html) + '</div>';
+    return '<div class="ps-tiles" role="radiogroup" aria-label="Popup">' + DESIGNS.map(function (d) { return one(d[0], d[1], d[2], f.design === d[0], true); }).join('') +
+      one('custom', 'Your own HTML', f.custom_html ? 'Inside ' + designName(f.design) : 'Write the popup yourself', !!f.custom_html, !!f.custom_html) + '</div>';
   }
   function urlField(id, value, placeholder) {
     var bad = value && !popSafeUrl(value, false);
@@ -310,6 +349,9 @@
   }
   function iconNode(size) { var d = document.createElement('div'); d.innerHTML = icon(size); return d.firstChild; }
   var SAMPLE_NUMBER = '+91 ••••••1209';
+  // What the country list next to the number shows (dial_show in pass.js): the code, the country letters, or both.
+  var DIALS = [['code', 'Code only: +91', '+91'], ['country', 'Country only: IN', 'IN'], ['both', 'Both: +91 IN', '+91 IN']];
+  function dialOf(f) { return DIALS.filter(function (x) { return x[0] === f.dial_show; })[0] || DIALS[0]; }
   // The fields of one screen, drawn like the storefront script draws them (nothing here can be typed into).
   function previewFields(f, c, screen) {
     var d = document.createElement('div');
@@ -317,7 +359,7 @@
       d.innerHTML = '<div class="err"></div><button class="btn" type="button" tabindex="-1">Continue as ' + SAMPLE_NUMBER + '</button><div class="links"><button class="link" type="button" tabindex="-1">Use another number</button></div>';
     } else {
       d.innerHTML = (f.ask_name ? '<div class="lab">Name <b>*</b></div><input class="name" type="text" tabindex="-1" placeholder="Your name" aria-hidden="true">' : '') +
-        '<div class="lab">Phone <b>*</b></div><div class="row"><select tabindex="-1" aria-hidden="true"><option>+91 IN</option></select><input type="tel" tabindex="-1" placeholder="Mobile number" aria-hidden="true"></div>' +
+        '<div class="lab">Phone <b>*</b></div><div class="row"><select class="dial-' + dialOf(f)[0] + '" tabindex="-1" aria-hidden="true"><option>' + dialOf(f)[2] + '</option></select><input type="tel" tabindex="-1" placeholder="Mobile number" aria-hidden="true"></div>' +
         (f.consent_show ? '<label class="check"><input type="checkbox" tabindex="-1"' + (f.consent_checked ? ' checked' : '') + '><span>' + esc(f.consent_text) + '</span></label>' : '') +
         '<div class="err"></div><button class="btn" type="button" tabindex="-1">' + esc(f.button_text || 'Continue') + '</button>';
     }
@@ -341,8 +383,12 @@
     var css = document.createElement('style');
     css.textContent = POP_CSS + (phone ? POP_CSS_PHONE : '') + ':host{display:block;position:absolute;inset:0}.shade{position:absolute;z-index:1}.shade::before,.card{animation:none}.card{max-height:96%}';
     root.appendChild(css);
-    var c = popConfig(f), welcome = S.screen === 'welcome';
+    var c = popConfig(f);
     if (c.css) { var own = document.createElement('style'); own.textContent = popSafeCss(c.css); root.appendChild(own); }
+    root.appendChild(buildPopup(f, c, S.screen === 'welcome'));
+  }
+  // The popup itself, built like the storefront script builds it. Returns the backdrop with the card in it.
+  function buildPopup(f, c, welcome) {
     var shell = popShell(c), fields = previewFields(f, c, welcome ? 'welcome' : 'login'), form = document.createElement('form');
     var title = welcome ? (f.welcome_title || 'Welcome back') + ((f.welcome_guest || '').trim() ? ', ' + f.welcome_guest.trim() : '') : c.title, text = welcome ? 'Log in again with the number you used last time.' : c.subtitle;
     // The storefront puts the heading and the fields in one <form>; the designs style it by that.
@@ -355,7 +401,35 @@
       while (fields.firstChild) form.appendChild(fields.firstChild);
       shell.main.appendChild(form);
     }
-    root.appendChild(shell.shade);
+    return shell.shade;
+  }
+  // The small popups in the tiles: every ready-made popup drawn for real (desktop size, scaled down to fit), so the
+  // merchant picks by what the shopper will see. "custom" is their own HTML inside the popup they chose.
+  var MINI_CSS = ':host{display:block;position:absolute;inset:0;overflow:hidden;pointer-events:none}.fit{position:absolute;left:0;top:0;width:900px;transform-origin:0 0}' +
+    '.shade{position:static;display:block;padding:0;z-index:auto}.shade::before{display:none}.card,.d-corner .card,.d-split .card,.d-perks .card,.d-offer .card,.d-banner .card{margin:0;max-height:none;animation:none}';
+  function paintMinis() {
+    if (!S.el || !S.form) return;
+    var list = S.el.querySelectorAll('[data-mini]'), n;
+    for (n = 0; n < list.length; n++) paintMini(list[n], S.form);
+  }
+  function paintMini(th, f) {
+    var key = th.getAttribute('data-mini'), root = th.shadowRoot || th.attachShadow({ mode: 'open' });
+    var c = popConfig(f), css = document.createElement('style'), fit = document.createElement('div'), own, shade, card, imgs, i;
+    if (key !== 'custom') { c.design = key; c.html = ''; }
+    root.textContent = '';
+    css.textContent = POP_CSS + MINI_CSS; root.appendChild(css);
+    if (c.css) { own = document.createElement('style'); own.textContent = popSafeCss(c.css); root.appendChild(own); }
+    shade = buildPopup(f, c, false); card = shade.querySelector('.card');
+    fit.className = 'fit'; fit.appendChild(shade); root.appendChild(fit);
+    var place = function () {
+      var w = card.offsetWidth, h = card.offsetHeight, W = th.clientWidth, H = th.clientHeight;
+      if (!w || !h || !W || !H) return;
+      var k = Math.min((W - 14) / w, (H - 14) / h, 1);
+      fit.style.transform = 'translate(' + Math.round((W - w * k) / 2) + 'px,' + Math.round((H - h * k) / 2) + 'px) scale(' + k.toFixed(4) + ')';
+    };
+    place();
+    imgs = root.querySelectorAll('img');   // a logo changes the height once it has loaded
+    for (i = 0; i < imgs.length; i++) { imgs[i].addEventListener('load', place); imgs[i].addEventListener('error', place); }
   }
   function preview(withScreens) {
     var seg = function (v, label) { return '<button type="button" data-act="view-' + v + '" class="' + ((S.view === 'desktop') === (v === 'desktop') ? 'on' : '') + '">' + label + '</button>'; };
@@ -409,7 +483,7 @@
         saveBar() +
       '</div></div>' +
       '<div class="ps-right"><div class="card ps-side"><h4>The popup shoppers see</h4>' +
-        '<div class="ps-now"><span class="ps-th t-' + (f.custom_html ? 'custom' : esc(f.design)) + '"><i></i></span><div><b>' + esc(designName(f.design)) + (f.custom_html ? ' · your own HTML' : '') + '</b>' +
+        '<div class="ps-now"><span class="ps-th mini" data-mini="' + (f.custom_html ? 'custom' : esc(f.design)) + '" aria-hidden="true"></span><div><b>' + esc(designName(f.design)) + (f.custom_html ? ' · your own HTML' : '') + '</b>' +
         '<small>' + (f.welcome_back ? 'Welcome back is on' : 'Welcome back is off') + ' · ' + (f.auto_show ? 'opens by itself' : 'opens on a tap') + '</small></div></div>' +
         '<button class="btn o ps-wideb" type="button" data-view="passpopup">Choose the popup</button></div>' +
         '<div class="card ps-side mt"><h4>Good to know</h4><ul class="ps-list">' +
@@ -439,7 +513,8 @@
         (f.design === 'split' || f.design === 'perks' ? row(f.design === 'perks' ? 'Benefits' : 'Lines on the picture', f.design === 'perks' ? 'Up to three, shown one at a time, for example “Free shipping”. Leave a line empty to hide it.' : 'Up to three short lines. Leave any of them empty to hide it.',
             perks.map(function (p, n) { return '<input class="input' + (n ? ' mt-s' : '') + '" data-perk="' + n + '" maxlength="60" value="' + esc(p) + '" placeholder="Line ' + (n + 1) + '">'; }).join('')) : '') +
         (f.design === 'split' ? row('Picture', 'Fills one side of the popup (the top on phones). Without a picture that side uses your button colour.', urlField('image_url', f.image_url, 'https://cdn.shopify.com/…/login.jpg')) : '') +
-        row('Your store’s logo', 'Uses the logo from your Shopify store (Settings → Brand, or the logo in your theme’s header) when you add none of your own below. Turn off to show ' + (side && f.design !== 'split' ? 'your brand name' : 'the login icon') + ' instead.',
+        (f.design === 'banner' ? row('Picture', 'Shown across the top of the popup. A wide picture works best (about 800 × 400). Without a picture the top shows your logo on your button colour.', urlField('image_url', f.image_url, 'https://cdn.shopify.com/…/login.jpg')) : '') +
+        row('Your store’s logo', 'Uses the logo from your Shopify store (Settings → Brand, or the logo in your theme’s header) when you add none of your own below. Turn off to show ' + ((side && f.design !== 'split') || f.design === 'banner' ? 'your brand name' : 'the login icon') + ' instead.' + (f.design === 'banner' ? ' In Banner the logo shows only when there is no picture.' : ''),
           sw('use_store_logo', f.use_store_logo !== false, 'Use my store’s logo') + (f.use_store_logo !== false && !f.logo_url ? '<p class="ps-hint">' + (store.logo && S.storeLogoOk === store.logo ? 'Found: shown in the preview.' : 'The preview cannot show it here; your store shows the logo from Shopify.') + '</p>' : '')) +
         row('A different logo', 'Optional. A picture link used in place of the store’s logo.', urlField('logo_url', f.logo_url, 'https://cdn.shopify.com/…/logo.png')) +
         row('Title', f.custom_html ? 'Your own HTML is in use: this shows only where it says <code>{{title}}</code>.' : 'The heading above the number field.', '<input class="input" data-f="title" maxlength="60" value="' + esc(f.title) + '">') +
@@ -448,6 +523,7 @@
         row('Button colour', 'The button and highlights in the popup and on the account page.', '<div class="ps-inline"><input type="color" class="ps-color" data-f="accent" value="' + esc(f.accent) + '" aria-label="Button colour"><span class="mono">' + esc(f.accent) + '</span></div>') +
         row('Behind the popup', 'What shoppers see around the popup while it is open.', sel('backdrop', BACKDROPS, f.backdrop)) +
         row('Ask for the name', 'Adds a name field above the number. The name is saved on the contact and on the Shopify customer.', sw('ask_name', f.ask_name, 'Ask for the name')) +
+        row('Country code', 'What the small list before the number shows. Countries that share a code (the US and Canada, +1) keep their letters, so shoppers can tell them apart.', sel('dial_show', DIALS, dialOf(f)[0])) +
         row('Terms and privacy links', 'Shows “T&amp;C | Privacy” under the form. They open your store’s own policy pages, so add those in Shopify admin → Settings → Policies first.', sw('policy_links', f.policy_links, 'Terms and privacy links')) +
       '</div>' +
       '<div class="card mt"><div class="ps-sec"><h3>Returning shoppers</h3><p>What a shopper sees when they have logged in on the same phone or computer before.</p></div>' +
@@ -475,6 +551,7 @@
     var keepY = window.scrollY;
     S.el.innerHTML = S.page === 'popup' ? renderPopup() : renderLogin();
     paintPreview();
+    paintMinis();
     if (keepY) window.scrollTo(0, keepY);
   }
 
@@ -587,9 +664,12 @@
     if (hint) { var bad = e.target.value && !popSafeUrl(e.target.value, false); hint.className = 'ps-hint' + (bad ? ' bad' : ''); hint.textContent = bad ? 'This link will not be used. It must start with https://' : 'Upload it in Shopify admin → Content → Files, then paste the link here.'; }
     if (typing) clearTimeout(typing);
     typing = setTimeout(function () { typing = null; paintPreview(); }, e.target.tagName === 'TEXTAREA' ? 250 : 60);
+    if (typingMinis) clearTimeout(typingMinis);
+    typingMinis = setTimeout(function () { typingMinis = null; paintMinis(); }, 450);   // the small popups follow a little later
   }
+  var typingMinis = null;
   var resizing = null;
-  window.addEventListener('resize', function () { if (resizing) clearTimeout(resizing); resizing = setTimeout(function () { resizing = null; paintPreview(); }, 120); });
+  window.addEventListener('resize', function () { if (resizing) clearTimeout(resizing); resizing = setTimeout(function () { resizing = null; paintPreview(); paintMinis(); }, 120); });
 
   // opts.page: 'login' (switches, the code channels and the numbers) or 'popup' (the look of the popup and when it opens).
   window.RetnerLogin = {

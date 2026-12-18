@@ -58,6 +58,7 @@ test.before(async () => {
     await providers.saveChannel(pool, 'sms', { provider: 'log' });
     await providers.saveChannel(pool, 'whatsapp', { provider: 'log' });
     await providers.saveChannel(pool, 'email', { provider: 'log' });
+    await providers.saveLimits(pool, { otp_on: true });   // login codes are off by default; these tests are about codes
 });
 test.after(async () => {
     await cleanup();
@@ -395,19 +396,14 @@ test('old codes, sessions and history are cleaned up', async () => {
 });
 
 // ---------------------------------------------------------------- login without a code
-// Runs only while no login channel is connected: the two channels are switched off for these tests.
+// Runs while the team keeps login codes (OTP) switched off. WhatsApp and SMS stay connected: the switch decides, not the channels.
 async function withoutChannels(fn) {
-    await providers.saveChannel(pool, 'sms', { provider: 'log', enabled: false });
-    await providers.saveChannel(pool, 'whatsapp', { provider: 'log', enabled: false });
+    await providers.saveLimits(pool, { otp_on: false });
     try { await fn(); }
-    finally {
-        await providers.saveLimits(pool, { no_code: true });
-        await providers.saveChannel(pool, 'sms', { provider: 'log' });
-        await providers.saveChannel(pool, 'whatsapp', { provider: 'log' });
-    }
+    finally { await providers.saveLimits(pool, { otp_on: true }); }
 }
 
-test('no code channel yet: the number alone logs the shopper in, is saved as a contact, and gives no session', async () => {
+test('login codes off: the number alone logs the shopper in, is saved as a contact, and gives no session', async () => {
     const s = S('quick'), phone = phoneNo();
     await on(s, { ask_name: true });
     await withoutChannels(async () => {
@@ -446,22 +442,25 @@ test('no code: a number that belongs to someone else gives away nothing about th
     });
 });
 
-test('no code: a code is still asked for once a channel is on, for the reviewer number, and when the team turns it off', async () => {
+test('the team\'s switch decides: codes on means the code page for everyone, codes off means no code page for anyone', async () => {
     const s = S('quickgate'), phone = phoneNo();
     await on(s);
     const needCode = async () => { const e = await rejects(() => pass.quickLogin(pool, s, { phone, ip: '203.0.113.11' }), 409); assert.equal(e.code, 'code_needed'); };
-    await needCode();   // WhatsApp and SMS are connected here
+    await needCode();   // login codes are on here
     await withoutChannels(async () => {
+        assert.equal((await pass.quickLogin(pool, s, { phone, ip: '203.0.113.12' })).quick, true, 'channels are connected, codes are off: no code');
+        const e = await rejects(() => pass.requestOtp(pool, s, { phone, ip: '203.0.113.13' }), 409);
+        assert.equal(e.code, 'no_code', 'no code is sent while codes are off');
         await providers.saveTest(pool, { phone, code: '135790' });
-        await needCode();   // the reviewer number keeps its code
+        assert.equal((await pass.quickLogin(pool, s, { phone, ip: '203.0.113.14' })).quick, true, 'the reviewer number too');
         await providers.saveTest(pool, { phone: '' });
-        await providers.saveLimits(pool, { no_code: false });
+        await providers.saveLimits(pool, { no_code: false });   // the older name of the switch
         await needCode();
-        const live = providers.status(await providers.load(pool));
-        assert.equal(pass.canRun(await pass.getSettings(pool, s), live), false, 'switched off by the team: the login is hidden again');
-        assert.equal(providers.adminView(await providers.load(pool)).daily_per_store, providers.DAILY_DEFAULT, 'the daily limit is untouched by the switch');
-        await providers.saveLimits(pool, { no_code: true });
-        assert.equal((await pass.quickLogin(pool, s, { phone, ip: '203.0.113.12' })).quick, true);
+        const view = providers.adminView(await providers.load(pool));
+        assert.equal(view.otp_on, true);
+        assert.equal(view.daily_per_store, providers.DAILY_DEFAULT, 'the daily limit is untouched by the switch');
+        await providers.saveLimits(pool, { otp_on: false });
+        assert.equal((await pass.quickLogin(pool, s, { phone, ip: '203.0.113.15' })).quick, true);
     });
 });
 

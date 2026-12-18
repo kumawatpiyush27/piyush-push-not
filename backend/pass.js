@@ -7,7 +7,7 @@
 // The code is the only proof of who is asking, so: codes are stored hashed, live
 // 5 minutes, allow 5 tries, and sending is limited per number, per IP and per store.
 //
-// Until the team connects a login channel, a store can still run login without a code
+// While the team keeps login codes (OTP) switched off, which is the default, login runs without a code
 // (quickLogin): the typed number is saved as a lead and the browser remembers the shopper,
 // but there is no session, so nothing about a contact, their orders or addresses is shown.
 const crypto = require('crypto');
@@ -110,6 +110,7 @@ const DEFAULTS = {
     perks: ['Track your orders', 'Save your addresses', 'Log in without a password'],
     button_text: 'Continue',
     ask_name: false,             // a name field above the number
+    dial_show: 'code',           // the country list next to the number shows: code "+91" | country "IN" | both "+91 IN"
     policy_links: false,         // "T&C | Privacy" under the form (the store's own policy pages)
     welcome_back: false,         // greet a shopper who logged in on this device before: "Continue as +91 ......1209"
     welcome_title: 'Welcome back',
@@ -121,9 +122,10 @@ const DEFAULTS = {
     custom_css: '',
 };
 const HEX = /^#[0-9a-f]{6}$/i;
-const DESIGNS = ['classic', 'glass', 'midnight', 'split', 'corner', 'offer', 'perks'];
+const DESIGNS = ['classic', 'glass', 'midnight', 'split', 'corner', 'offer', 'perks', 'banner'];
 const SIDE_DESIGNS = ['split', 'offer', 'perks'];   // these show the headline (and the benefits or the line under it)
 const BACKDROPS = ['blur', 'dim', 'clear'];
+const DIAL_SHOW = ['code', 'country', 'both'];
 const HTML_MAX = 6000, CSS_MAX = 6000;
 // https picture links only (a link that starts with // is read as https).
 function cleanUrl(v) {
@@ -170,6 +172,7 @@ function cleanSettings(input, base) {
     if (i.session_days !== undefined) s.session_days = Math.min(90, Math.max(1, parseInt(i.session_days, 10) || DEFAULTS.session_days));
     if (i.design !== undefined && DESIGNS.indexOf(i.design) !== -1) s.design = i.design;
     if (i.backdrop !== undefined && BACKDROPS.indexOf(i.backdrop) !== -1) s.backdrop = i.backdrop;
+    if (i.dial_show !== undefined && DIAL_SHOW.indexOf(i.dial_show) !== -1) s.dial_show = i.dial_show;
     if (i.logo_url !== undefined) s.logo_url = cleanUrl(i.logo_url);
     if (i.image_url !== undefined) s.image_url = cleanUrl(i.image_url);
     if (i.side_title !== undefined) s.side_title = clip(String(i.side_title), 60);
@@ -193,7 +196,7 @@ function liveChannels(settings, live) { return settings.channels.filter((c) => l
 // Login can be shown on the store when a code can be sent, or when the Retner team has set the reviewer
 // test number (then only that number can log in until a channel is connected).
 // No channel yet, and the team allows it: shoppers log in with just their number.
-function noCode(settings, live) { return liveChannels(settings, live || {}).length === 0 && !!(live && live.open); }
+function noCode(settings, live) { return !!(live && live.open); }
 function canRun(settings, live) { return liveChannels(settings, live || {}).length > 0 || !!(live && (live.test || live.open)); }
 // The store's name and logo as saved from Shopify, used where the merchant typed none.
 async function storeInfo(db, storeId) {
@@ -206,10 +209,11 @@ function storefrontConfig(settings, live) {
     return { enabled: !!settings.enabled && canRun(settings, live), replace_icon: !!settings.replace_icon, accent: settings.accent, title: settings.title, subtitle: settings.subtitle,
         channels, country: settings.country, consent: settings.consent_show ? { text: settings.consent_text, checked: !!settings.consent_checked } : null, after_login: settings.after_login,
         no_code: noCode(settings, live) || undefined, shop_logo: settings.use_store_logo === false ? false : undefined,
-        design: settings.design, backdrop: settings.backdrop, logo: settings.logo_url || undefined, image: settings.design === 'split' ? settings.image_url || undefined : undefined,
+        design: settings.design, backdrop: settings.backdrop, logo: settings.logo_url || undefined, image: settings.design === 'split' || settings.design === 'banner' ? settings.image_url || undefined : undefined,
         side_title: side ? settings.side_title : undefined, side_text: settings.design === 'offer' ? settings.side_text || undefined : undefined,
         perks: settings.design === 'split' || settings.design === 'perks' ? settings.perks : undefined,
         button: settings.button_text !== DEFAULTS.button_text ? settings.button_text : undefined, ask_name: settings.ask_name || undefined, policies: settings.policy_links || undefined,
+        dial: settings.dial_show && settings.dial_show !== DEFAULTS.dial_show ? settings.dial_show : undefined,
         welcome: settings.welcome_back ? { title: settings.welcome_title, guest: settings.welcome_guest || undefined } : undefined,
         auto: settings.auto_show ? { delay: settings.auto_delay, days: settings.auto_days } : undefined,
         html: settings.custom_html || undefined, css: settings.custom_css || undefined };
@@ -320,6 +324,8 @@ async function requestOtp(db, storeId, input) {
     const wait = rows[0] ? RESEND_MS - (Date.now() - new Date(rows[0].last_sent_at).getTime()) : 0;
     if (wait > 0) throw fail(429, 'Please wait a moment before asking for another code.', { retry_in: Math.ceil(wait / 1000) });
     const cfg = await providers.load(db);
+    // Login codes are switched off for every store: the number alone logs the shopper in (quickLogin).
+    if (purpose === 'login' && providers.status(cfg).open) throw fail(409, 'No code is needed to log in.', { code: 'no_code' });
     const limited = await limits(db, storeId, target, clip(input.ip, 64), providers.dailyLimit(cfg));
     if (limited) throw fail(429, limited, { retry_in: 600 });
 
@@ -390,7 +396,7 @@ async function verifyLogin(db, storeId, input) {
     return { ok: true, token, expires_at: expires.toISOString(), profile: await profileView(db, storeId, session), consented: agreed, first_identified: !!r.first, after_login: settings.after_login };
 }
 
-// Login without a code. Only while no login channel is connected and the team allows it.
+// Login without a code. Only while the team keeps login codes (OTP) switched off.
 // The number is typed, not proven, so this is a lead (the same rules as the lead popup: a number that
 // already belongs to another contact does not join this browser to that contact) and it gives no
 // session: nothing about a contact, their orders or addresses can be read with it.
@@ -402,8 +408,8 @@ async function quickLogin(db, storeId, input) {
     const phone = profiles.normPhone(input.phone, clip(input.country, 2) || settings.country);
     if (!phone) throw fail(400, 'Enter a valid mobile number.');
     const cfg = await providers.load(db);
-    // A channel is connected by now, or this is the reviewer's number: a code is needed.
-    if (!noCode(settings, providers.status(cfg)) || providers.testCodeFor(cfg, phone)) throw fail(409, 'Please log in with a code.', { code: 'code_needed' });
+    // Login codes were switched on a moment ago: a code is needed.
+    if (!noCode(settings, providers.status(cfg))) throw fail(409, 'Please log in with a code.', { code: 'code_needed' });
     const ip = clip(input.ip, 64);
     const allowed = (!ip || await rl.allowShared(db, 'pass:qip:' + storeId + ':' + ip, { windowMs: 600000, max: 10 }))
         && (await rl.allowShared(db, 'pass:qto:' + storeId + ':' + sha(phone).slice(0, 24), { windowMs: 3600000, max: 5 }))

@@ -181,25 +181,26 @@
     if (!S.otp) return;
     var d = S.otp, ready = OTP_ORDER.filter(function (ch) { return d.channels[ch].ready; });
     var loginReady = d.channels.whatsapp.ready || d.channels.sms.ready;
-    $('navOtp').classList.toggle('hidden', loginReady); $('navOtp').textContent = loginReady ? '' : '!';
+    var stuck = d.otp_on && !loginReady;   // codes are asked for, but nothing can send them
+    $('navOtp').classList.toggle('hidden', !stuck); $('navOtp').textContent = stuck ? '!' : '';
     $('otpRoot').innerHTML =
-      (loginReady ? '' : '<div class="note warn">' + U.i('info', 16) + '<span><b>No store can send login codes yet.</b> Connect WhatsApp or SMS below. ' +
-        (d.no_code ? 'Until then shoppers log in with just their number, without a code (see “Login without a code” below).' : 'Until then the shopper login stays hidden on every store, even where the merchant turned it on.') + '</span></div>') +
-      '<div class="ma-otp-grid' + (loginReady ? '' : ' mt') + '">' + OTP_ORDER.map(otpCard).join('') + '</div>' +
-      '<div class="ma-otp-grid mt"><section class="card ma-otp"><div class="hd"><h3>Reviewer test number</h3><div class="r">' + (d.test.phone ? U.chip('Set', 'cv') : U.chip('Not set', 'mute')) + '</div></div><div class="ma-otp-b">' +
-        '<p class="ma-dim">Shopify’s app reviewers cannot receive codes. This one number always logs in with the fixed code below and nothing is sent to it. Give both to Shopify in the review notes. Leave the number empty to remove it.</p>' +
+      (!d.otp_on ? '<div class="note">' + U.i('info', 16) + '<span><b>Login codes (OTP) are off.</b> On every store the shopper types the number and is logged in at once; the popup shows no code page. Turn on “Ask for a login code” below when you want the code page back.</span></div>'
+        : stuck ? '<div class="note warn">' + U.i('info', 16) + '<span><b>Login codes are on, but no store can send them yet.</b> Connect WhatsApp or SMS below. Until then the shopper login stays hidden on every store (only the reviewer test number can log in), or turn “Ask for a login code” off.</span></div>' : '') +
+      '<div class="ma-otp-grid' + (!d.otp_on || stuck ? ' mt' : '') + '">' + OTP_ORDER.map(otpCard).join('') + '</div>' +
+      '<div class="ma-otp-grid mt"><section class="card ma-otp"><div class="hd"><h3>Login codes (OTP)</h3><div class="r">' + (d.otp_on ? U.chip('On', 'cv') : U.chip('Off', 'mute')) + '</div></div><div class="ma-otp-b">' +
+        '<p class="ma-dim"><b>Off:</b> the shopper types the number, taps the button and is logged in. No code page, no code sent. The number is saved as a contact, but it is not proven, so the account page shows no orders or addresses.</p>' +
+        '<p class="ma-dim"><b>On:</b> the popup shows the code page on every store and the account page opens with orders and addresses. Needs WhatsApp or SMS connected above; the reviewer test number works without one.</p>' +
+        '<label class="ma-check"><input type="checkbox" id="otpOn"' + (d.otp_on ? ' checked' : '') + '> Ask for a login code (OTP)</label>' +
+        '<div class="ma-otp-ft"><button type="button" class="btn k" id="otpOnSave">Save</button></div></div></section>' +
+      '<section class="card ma-otp"><div class="hd"><h3>Reviewer test number</h3><div class="r">' + (d.test.phone ? U.chip('Set', 'cv') : U.chip('Not set', 'mute')) + '</div></div><div class="ma-otp-b">' +
+        '<p class="ma-dim">Shopify’s app reviewers cannot receive codes. While login codes are on, this one number logs in with the fixed code below and nothing is sent to it. Give both to Shopify in the review notes. Leave the number empty to remove it.</p>' +
         '<div class="field"><label for="otpTestPhone">Number with country code</label><input class="input" id="otpTestPhone" value="' + esc(d.test.phone) + '" placeholder="+919999900000" autocomplete="off"></div>' +
         '<div class="field"><label for="otpTestCode">6-digit code' + (d.test.code_set ? ' ' + U.chip('saved', 'cv sm') : '') + '</label><input class="input" id="otpTestCode" inputmode="numeric" maxlength="6" placeholder="' + (d.test.code_set ? 'Saved · leave empty to keep it' : '6 digits') + '" autocomplete="off"></div>' +
         '<div class="ma-otp-ft"><button type="button" class="btn k" id="otpTestSave">Save test number</button></div></div></section>' +
       '<section class="card ma-otp"><div class="hd"><h3>Daily limit per store</h3></div><div class="ma-otp-b">' +
         '<p class="ma-dim">Retner pays for every code. This is the most codes one store can send in a day (all channels together); after that its login says “try again later”. Each number is also limited to 5 codes an hour and each network to 20 in 10 minutes.</p>' +
         '<div class="field"><label for="otpDaily">Codes per store per day</label><input class="input" id="otpDaily" type="number" min="10" max="100000" value="' + esc(d.daily_per_store) + '"></div>' +
-        '<div class="ma-otp-ft"><button type="button" class="btn k" id="otpDailySave">Save limit</button></div></div></section>' +
-      '<section class="card ma-otp"><div class="hd"><h3>Login without a code</h3><div class="r">' + (d.no_code ? (loginReady ? U.chip('On · not in use', 'mute') : U.chip('In use', 'cv')) : U.chip('Off', 'mute')) + '</div></div><div class="ma-otp-b">' +
-        '<p class="ma-dim">While WhatsApp and SMS are not connected, shoppers type their number and are logged in at once, with no code. The number is saved as a contact, but it is not proven, so the account page shows no orders or addresses. ' +
-          'As soon as WhatsApp or SMS is connected above, every store asks for the code again and this switch does nothing.</p>' +
-        '<label class="ma-check"><input type="checkbox" id="otpNoCode"' + (d.no_code ? ' checked' : '') + '> Let shoppers log in without a code until a channel is connected</label>' +
-        '<div class="ma-otp-ft"><button type="button" class="btn k" id="otpNoCodeSave">Save</button></div></div></section></div>';
+        '<div class="ma-otp-ft"><button type="button" class="btn k" id="otpDailySave">Save limit</button></div></div></section></div>';
     hydrateIcons($('otpRoot'));
   }
   function otpApply(r, okText) {
@@ -636,9 +637,11 @@
           .then(function (r) { otpApply(r, $('otpTestPhone').value.trim() ? 'Test number saved.' : 'Test number removed.'); }).catch(quiet);
       } else if (e.target.closest('#otpDailySave')) {
         api('/pass/limits', { method: 'POST', body: { daily_per_store: Number($('otpDaily').value) } }).then(function (r) { otpApply(r, 'Limit saved.'); }).catch(quiet);
-      } else if (e.target.closest('#otpNoCodeSave')) {
-        var open = $('otpNoCode').checked;
-        api('/pass/limits', { method: 'POST', body: { no_code: open } }).then(function (r) { otpApply(r, open ? 'Login without a code is on.' : 'Login without a code is off.'); }).catch(quiet);
+      } else if (e.target.closest('#otpOnSave')) {
+        var codes = $('otpOn').checked, canSend = S.otp && (S.otp.channels.whatsapp.ready || S.otp.channels.sms.ready);
+        api('/pass/limits', { method: 'POST', body: { otp_on: codes } }).then(function (r) {
+          otpApply(r, !codes ? 'Login codes are off. Shoppers log in with just their number.' : canSend ? 'Login codes are on. The popup asks for the code.' : 'Login codes are on, but WhatsApp or SMS is not connected yet, so the login is hidden on stores.');
+        }).catch(quiet);
       }
     });
 

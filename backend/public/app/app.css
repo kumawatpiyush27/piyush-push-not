@@ -1061,8 +1061,10 @@ a.vz-prod:hover{border-color:var(--ink4)}
 .ps-tile{display:flex;flex-direction:column;gap:6px;padding:8px;border:1.5px solid var(--line);border-radius:14px;background:#fff;text-align:left;cursor:pointer;min-width:0}
 .ps-tile:hover{border-color:var(--line2)}
 .ps-tile.on{border-color:var(--kd);box-shadow:0 0 0 3px var(--kt)}
-.ps-tile b{font-size:13px;font-weight:500}.ps-tile small{font-size:11.5px;color:var(--ink3);line-height:1.3}
+.ps-tile{position:relative}.ps-tile b{font-size:13.5px;font-weight:500;padding:2px 4px 0}.ps-tile small{font-size:11.5px;color:var(--ink3);line-height:1.3;padding:0 4px 4px}
 .ps-th{display:block;height:58px;border-radius:9px;position:relative;overflow:hidden;background:linear-gradient(135deg,#f7cdbd,#cfe0f6 55%,#d6efd9)}
+.ps-tiles .ps-th{height:150px}.ps-th.mini{background:linear-gradient(135deg,#f3e3da,#dfe8f4 55%,#e0efe2)}
+.ps-inuse{position:absolute;top:14px;right:14px;z-index:1;padding:2px 9px;border-radius:999px;background:var(--kd);color:#fff;font-size:11px;font-weight:500;line-height:1.5}
 .ps-th i{position:absolute;left:50%;top:50%;width:40px;height:36px;transform:translate(-50%,-50%);border-radius:7px;background:#fff;box-shadow:0 4px 10px rgba(17,24,39,.22)}
 .ps-th.t-glass i{background:rgba(255,255,255,.5);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);border:1px solid rgba(255,255,255,.85)}
 .ps-th.t-midnight i{background:rgba(17,24,39,.86)}
@@ -1072,7 +1074,7 @@ a.vz-prod:hover{border-color:var(--ink4)}
 .ps-th.t-perks i{width:66px;background:linear-gradient(90deg,#c9ced6 52%,#fff 52%)}
 .ps-th.t-custom{background:#111827}.ps-th.t-custom i{background:none;box-shadow:none;width:auto;height:auto}.ps-th.t-custom i::after{content:"</>";font:600 15px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:#fff;font-style:normal}
 .ps-h h3{font-weight:500;font-size:17px}.ps-h p{font-size:13px;color:var(--ink3);margin-top:3px}
-.ps-now{display:flex;align-items:center;gap:12px;margin-bottom:14px}.ps-now .ps-th{width:84px;flex:none}.ps-now b{display:block;font-weight:500}.ps-now small{display:block;font-size:12px;color:var(--ink3);margin-top:2px}
+.ps-now{display:flex;align-items:center;gap:12px;margin-bottom:14px}.ps-now .ps-th{width:96px;height:76px;flex:none}.ps-now b{display:block;font-weight:500}.ps-now small{display:block;font-size:12px;color:var(--ink3);margin-top:2px}
 .ps-wideb{width:100%;justify-content:center}
 .ps-screens{margin-bottom:12px}
 .ps-side .sfoot{padding:14px 0 0;margin-top:14px}
