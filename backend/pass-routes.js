@@ -94,7 +94,9 @@ function mount(app, { getPool, auth, entitlements }) {
         ]);
         const live = providers.status(cfg);
         return { settings, channels_live: { whatsapp: !!live.whatsapp, sms: !!live.sms, email: !!live.email }, shopify, unlocked: !!ent.lead_popup_unlocked,
-            running: !!settings.enabled && !!ent.lead_popup_unlocked && pass.liveChannels(settings, live).length > 0, stats, defaults: pass.DEFAULTS };
+            running: !!settings.enabled && !!ent.lead_popup_unlocked && pass.canRun(settings, live),
+            // No WhatsApp or SMS yet, but the reviewer test number is set: the login shows, and only that number gets in.
+            test_only: pass.liveChannels(settings, live).length === 0 && !!live.test, stats, defaults: pass.DEFAULTS };
     };
     app.get('/my-store/pass/settings', async (req, res) => {
         try { res.json(Object.assign({ success: true }, await overview(getPool(), req.storeId, req.query.days))); }

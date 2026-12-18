@@ -173,6 +173,7 @@
     if (!d.unlocked) return U().chip('Needs the Growth plan', 'warn');
     if (!d.settings.enabled) return U().chip('Off', 'mute');
     if (!d.running) return U().chip('On · waiting for a code channel', 'warn');
+    if (d.test_only) return U().chip('Live · test number only', 'warn');
     return U().chip('Live on your store', 'ok');
   }
 
@@ -183,7 +184,9 @@
       out += '<div class="note warn">' + U().i('lock', 16) + '<div><b>Shopper login is part of Growth.</b> It collects verified phone numbers, like the lead popup. Your settings are saved and go live when you upgrade. <button class="link" type="button" data-view="plan">See plans</button></div></div>';
     }
     if (!live.whatsapp && !live.sms) {
-      out += '<div class="note warn mt-s">' + U().i('clock', 16) + '<div><b>Codes cannot be sent yet.</b> The Retner team is still connecting WhatsApp and SMS for login codes. Until then the login stays hidden on your store, even when it is turned on here.</div></div>';
+      out += d.test_only
+        ? '<div class="note warn mt-s">' + U().i('clock', 16) + '<div><b>Test mode: only the Retner test number can log in.</b> WhatsApp and SMS are not connected for login codes yet, so other shoppers see “Login codes cannot be sent right now”. Use this to try the login on your store; it works for everyone once a code channel is connected.</div></div>'
+        : '<div class="note warn mt-s">' + U().i('clock', 16) + '<div><b>Codes cannot be sent yet.</b> The Retner team is still connecting WhatsApp and SMS for login codes. Until then the login stays hidden on your store, even when it is turned on here.</div></div>';
     }
     if (d.settings.enabled && !d.settings.replace_icon) {
       out += '<div class="note mt-s">' + U().i('ucheck', 16) + '<div><b>Login is on, but nothing on your store opens it yet.</b> Turn on <b>Replace the account icon</b> below, or link any menu item or button in your theme to <code>#retner-pass</code>.</div></div>';
@@ -282,7 +285,7 @@
       '</div>' +
       '<div class="ps-cols mt"><div><div class="card">' +
         row('Turn on shopper login', 'Shows the login on your store. Needs the Retner app embed switched on in your theme.', sw('enabled', f.enabled, 'Turn on shopper login')) +
-        row('Replace the account icon', 'Off: your theme’s own account icon and Shopify’s login page stay as they are. On: the account icon in your theme header becomes this icon and opens the login popup. Either way, any link to <code>#retner-pass</code> opens the popup.',
+        row('Replace the account icon', 'Off: your theme’s own account icon and Shopify’s login page stay as they are. On: the account icon in your theme header becomes this icon and opens the login popup. If your header has no account icon, this one is added next to the cart. Either way, any link to <code>#retner-pass</code> opens the popup.',
           '<div class="ps-inline">' + sw('replace_icon', f.replace_icon, 'Replace the account icon') + '<span class="ps-iconbox">' + icon(26) + '</span></div>') +
         row('Brand name', 'Used in the code message: “123456 is your verification code for <i>Brand</i>”.', '<input class="input" data-f="brand_name" maxlength="40" value="' + esc(f.brand_name) + '" placeholder="Your store name">') +
         row('Send the code by', 'The first channel is tried first. The shopper can also switch on the code screen.', sel('channels', ORDERS, f.channels.join(',')) + '<div class="ps-chips">' + chanChips + '</div>') +
@@ -361,7 +364,7 @@
       S.data = r.data; S.form = JSON.parse(JSON.stringify(r.data.settings));
       render();
       var chip = S.el.querySelector('[data-el="saved"]'); if (chip) { chip.classList.remove('hidden'); setTimeout(function () { chip.classList.add('hidden'); }, 2500); }
-      if (S.toast) S.toast(r.data.settings.enabled ? (r.data.running ? 'Saved. Login is live on your store.' : 'Saved. Login will show once a code channel is connected.') : 'Saved. Login is off.');
+      if (S.toast) S.toast(r.data.settings.enabled ? (r.data.running ? (r.data.test_only ? 'Saved. Login is on in test mode: only the test number can log in.' : 'Saved. Login is live on your store.') : 'Saved. Login will show once a code channel is connected.') : 'Saved. Login is off.');
     });
   }
 

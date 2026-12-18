@@ -141,6 +141,8 @@ function resolved(cfg, channel) {
 function status(cfg) {
     const out = {};
     for (const ch of Object.keys(CHANNELS)) { const r = resolved(cfg, ch); out[ch] = !!(r && r.ready); }
+    // The reviewer test number needs no channel: it logs in with its fixed code and nothing is sent.
+    out.test = !!(cfg && cfg.test && cfg.test.phone && cfg.test.code);
     return out;
 }
 

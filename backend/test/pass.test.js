@@ -118,6 +118,17 @@ test('nothing is on by default: login and the account icon are both switched on 
     assert.equal(pass.storefrontConfig(both, { whatsapp: true }).replace_icon, true);
 });
 
+test('the reviewer test number makes login live even before a code channel is connected', () => {
+    const on = pass.cleanSettings({ enabled: true });
+    assert.equal(pass.storefrontConfig(on, {}).enabled, false);
+    assert.equal(pass.storefrontConfig(on, { test: true }).enabled, true);
+    assert.deepEqual(pass.storefrontConfig(on, { test: true }).channels, []);
+    assert.equal(pass.storefrontConfig(pass.cleanSettings({ enabled: false }), { test: true, whatsapp: true }).enabled, false);
+    assert.equal(providers.status({}).test, false);
+    assert.equal(providers.status({ test: { phone: '+919000000001' } }).test, false);
+    assert.equal(providers.status({ test: { phone: '+919000000001', code: 'sealed' } }).test, true);
+});
+
 // ------------------------------------------------------------ popup design settings
 test('design settings: only known designs and backdrops, https pictures, short lines', () => {
     const pass = require('../pass');

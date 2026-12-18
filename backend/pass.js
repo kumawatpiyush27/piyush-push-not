@@ -160,10 +160,13 @@ async function saveSettings(db, storeId, input) {
 }
 // Which login channels can really deliver for this store right now.
 function liveChannels(settings, live) { return settings.channels.filter((c) => live[c]); }
+// Login can be shown on the store when a code can be sent, or when the Retner team has set the reviewer
+// test number (then only that number can log in until a channel is connected).
+function canRun(settings, live) { return liveChannels(settings, live || {}).length > 0 || !!(live && live.test); }
 // What the storefront script may know.
 function storefrontConfig(settings, live) {
     const channels = liveChannels(settings, live || {});
-    return { enabled: !!settings.enabled && channels.length > 0, replace_icon: !!settings.replace_icon, accent: settings.accent, title: settings.title, subtitle: settings.subtitle,
+    return { enabled: !!settings.enabled && canRun(settings, live), replace_icon: !!settings.replace_icon, accent: settings.accent, title: settings.title, subtitle: settings.subtitle,
         channels, country: settings.country, consent: settings.consent_show ? { text: settings.consent_text, checked: !!settings.consent_checked } : null, after_login: settings.after_login,
         design: settings.design, backdrop: settings.backdrop, logo: settings.logo_url || undefined, image: settings.design === 'split' ? settings.image_url || undefined : undefined,
         side_title: settings.design === 'split' ? settings.side_title : undefined, perks: settings.design === 'split' ? settings.perks : undefined,
@@ -402,5 +405,5 @@ async function loginHistory(db, storeId, profileId) {
     return rows.map((r) => ({ logged_in_at: r.created_at, last_seen_at: r.last_seen_at, expires_at: r.expires_at, logged_out_at: r.revoked_at || null, browser: r.user_agent || null }));
 }
 
-module.exports = { DEFAULTS, DESIGNS, BACKDROPS, cleanUrl, cleanCss, cleanHtml, LOGIN_CHANNELS, OTP_TTL_MS, RESEND_MS, MAX_TRIES, ensureTables, getSettings, saveSettings, cleanSettings, storefrontConfig, liveChannels, shopifyAccess, setShopifyAccess,
+module.exports = { DEFAULTS, DESIGNS, BACKDROPS, cleanUrl, cleanCss, cleanHtml, LOGIN_CHANNELS, OTP_TTL_MS, RESEND_MS, MAX_TRIES, ensureTables, getSettings, saveSettings, cleanSettings, storefrontConfig, liveChannels, canRun, shopifyAccess, setShopifyAccess,
     requestOtp, verifyLogin, verifyEmail, updateName, linkCustomer, sessionOf, requireSession, logout, profileView, loginHistory, stats, purge, _codeHash: codeHash };
