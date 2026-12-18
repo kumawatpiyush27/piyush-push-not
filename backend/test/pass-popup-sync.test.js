@@ -29,3 +29,19 @@ test('the dashboard copy has every design and backdrop the server accepts', () =
     assert.deepEqual(designs, pass.DESIGNS);
     assert.deepEqual(backdrops, pass.BACKDROPS);
 });
+
+// A real store showed the icon replaced but a tap did nothing: its theme hides every empty <div>
+// (div:empty{display:none}, in Dawn and the themes built on it) and the popup's host <div> counts as empty.
+// These keep the three protections in the storefront script from being removed by accident.
+test('the account icon can never be dead: the popup cannot be hidden by a theme, and without a popup the theme link works', { skip: !fs.existsSync(SHOP) && 'the Shopify app is not checked out next to the backend' }, () => {
+    const s = fs.readFileSync(SHOP, 'utf8');
+    assert.match(s, /function keepShown\(host, alone\)[\s\S]{0,300}display:block!important/, 'the hosts get an inline display rule that wins over the theme');
+    assert.match(s, /setAttribute\('data-retner-pass-modal', ''\);\s*keepShown\(host, true\);/, 'the popup host is protected');
+    assert.match(s, /var host = document\.createElement\('div'\);\s*keepShown\(host\);/, 'the account page host is protected');
+    assert.match(s, /modal\.check = setTimeout\(function \(\) \{ checkLogin\(false\); \}/, 'the popup is looked at after it opens');
+    assert.match(s, /function checkLogin[\s\S]{0,900}if \(to\) location\.href = to;/, 'a popup the shopper cannot see hands over to the theme login page');
+    const click = s.slice(s.indexOf("document.addEventListener('click'"), s.indexOf('// ------------------------------------------------------------ login popup'));
+    const stop = click.indexOf('e.preventDefault()'), opened = click.indexOf('if (!ok) return;');
+    assert.ok(opened !== -1 && stop > opened, 'the theme link is only stopped after our popup has opened');
+    assert.match(click, /catch \(err\) \{ dropLogin\(\);/, 'an error while opening leaves the theme link working');
+});
