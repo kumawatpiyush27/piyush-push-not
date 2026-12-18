@@ -47,6 +47,15 @@ function mount(app, { getPool, auth, entitlements }) {
             res.json(Object.assign({ success: true }, r));
         } catch (e) { sendError(res, e, 'We could not check the code. Please try again.'); }
     });
+    // Login without a code (only while no login channel is connected): saves the number as a lead, gives no session.
+    app.post('/my-store/pass/quick', appOnly, unlocked, async (req, res) => {
+        const b = req.body || {};
+        try {
+            const r = await pass.quickLogin(getPool(), req.storeId, { phone: str(b.phone, 30), country: str(b.country, 2), vid: str(b.vid, 40),
+                consent: b.consent === true, name: str(b.name, 80), back: b.back === true, ip: str(b.client_ip, 64), userAgent: str(b.user_agent, 300), page: str(b.page, 300) });
+            res.json(Object.assign({ success: true }, r));
+        } catch (e) { sendError(res, e, 'We could not log you in. Please try again.'); }
+    });
     // Counts for the dashboard: the popup was shown, a shopper came back (no personal data).
     app.post('/my-store/pass/event', appOnly, async (req, res) => {
         const b = req.body || {};
@@ -95,14 +104,16 @@ function mount(app, { getPool, auth, entitlements }) {
 
     // ---------------------------------------------------------------- merchant settings
     const overview = async (db, storeId, days) => {
-        const [settings, cfg, shopify, ent, stats] = await Promise.all([
-            pass.getSettings(db, storeId), providers.load(db), pass.shopifyAccess(db, storeId), entitlements.get(db, storeId), pass.stats(db, storeId, { days }),
+        const [settings, cfg, shopify, ent, stats, store] = await Promise.all([
+            pass.getSettings(db, storeId), providers.load(db), pass.shopifyAccess(db, storeId), entitlements.get(db, storeId), pass.stats(db, storeId, { days }), pass.storeInfo(db, storeId),
         ]);
         const live = providers.status(cfg);
         return { settings, channels_live: { whatsapp: !!live.whatsapp, sms: !!live.sms, email: !!live.email }, shopify, unlocked: !!ent.lead_popup_unlocked,
             running: !!settings.enabled && !!ent.lead_popup_unlocked && pass.canRun(settings, live),
             // No WhatsApp or SMS yet, but the reviewer test number is set: the login shows, and only that number gets in.
-            test_only: pass.liveChannels(settings, live).length === 0 && !!live.test, stats, defaults: pass.DEFAULTS };
+            test_only: pass.liveChannels(settings, live).length === 0 && !!live.test && !live.open,
+            // No channel yet: shoppers log in with just their number, and see no orders or addresses.
+            no_code: pass.noCode(settings, live), store, stats, defaults: pass.DEFAULTS };
     };
     app.get('/my-store/pass/settings', async (req, res) => {
         try { res.json(Object.assign({ success: true }, await overview(getPool(), req.storeId, req.query.days))); }
@@ -157,8 +168,11 @@ async function storefront(db, storeId, ent) {
         if (!ent || !ent.lead_popup_unlocked) return { enabled: false };
         const settings = await pass.getSettings(db, storeId);
         if (!settings.enabled) return { enabled: false };
-        const [cfg, shopify] = await Promise.all([providers.load(db), pass.shopifyAccess(db, storeId)]);
-        return Object.assign(pass.storefrontConfig(settings, providers.status(cfg)), { brand_name: settings.brand_name, account: { customers: shopify.customers, orders: shopify.orders } });
+        const [cfg, shopify, store] = await Promise.all([providers.load(db), pass.shopifyAccess(db, storeId), pass.storeInfo(db, storeId)]);
+        const out = pass.storefrontConfig(settings, providers.status(cfg));
+        // Nothing typed by the merchant: the store's own name, as saved from Shopify. (The store's logo is picked
+        // by the storefront script, which first checks that the picture loads.)
+        return Object.assign(out, { brand_name: settings.brand_name || store.name, account: { customers: shopify.customers, orders: shopify.orders } });
     } catch (e) { console.error('Pass storefront config error:', e.message); return { enabled: false }; }
 }
 

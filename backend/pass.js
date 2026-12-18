@@ -6,6 +6,10 @@
 //
 // The code is the only proof of who is asking, so: codes are stored hashed, live
 // 5 minutes, allow 5 tries, and sending is limited per number, per IP and per store.
+//
+// Until the team connects a login channel, a store can still run login without a code
+// (quickLogin): the typed number is saved as a lead and the browser remembers the shopper,
+// but there is no session, so nothing about a contact, their orders or addresses is shown.
 const crypto = require('crypto');
 const profiles = require('./profiles');
 const visitors = require('./visitors');
@@ -43,6 +47,7 @@ const Q_DAY_PURGE = 'DELETE FROM pass_daily WHERE day < $1';
 // Shoppers whose login was used again at least 12 hours after they logged in.
 const Q_SES_BACK = "SELECT DISTINCT profile_id FROM pass_sessions WHERE store_id = $1 AND last_seen_at >= $2 AND last_seen_at >= created_at + INTERVAL '12 hours' LIMIT 20000";
 const Q_PROFILE = 'SELECT * FROM push_profiles WHERE id = $1 AND store_id = $2';
+const Q_STORE = 'SELECT store_name, logo_url, store_email, direct_prompt_enabled FROM stores WHERE store_id = $1';   // same statement as the settings page: name and logo saved from Shopify
 const Q_NAME = 'UPDATE push_profiles SET first_name = $3, last_name = $4, updated_at = NOW() WHERE id = $1 AND store_id = $2';
 const Q_EMAIL = 'UPDATE push_profiles SET email = $3, updated_at = NOW() WHERE id = $1 AND store_id = $2';
 
@@ -97,7 +102,8 @@ const DEFAULTS = {
     // The look of the popup (the storefront script and the dashboard preview draw these).
     design: 'classic',           // classic | glass | midnight | split | corner | offer | perks
     backdrop: 'blur',            // behind the popup: blur (frosted glass) | dim | clear
-    logo_url: '',                // shown instead of the icon
+    logo_url: '',                // the merchant's own logo for the popup
+    use_store_logo: true,        // no logo of their own: use the store's logo from Shopify
     image_url: '',               // the picture side of "split"
     side_title: 'Your account, one tap away',   // the headline of split, offer and perks
     side_text: 'Log in to track your orders and check out faster.',   // the line under the headline of "offer"
@@ -146,7 +152,7 @@ function cleanHtml(v) {
 function cleanSettings(input, base) {
     const s = Object.assign({}, DEFAULTS, base || {}), i = input || {};
     const bool = (k) => { if (i[k] !== undefined) s[k] = i[k] === true || i[k] === 'true'; };
-    ['enabled', 'replace_icon', 'consent_show', 'consent_checked', 'ask_name', 'policy_links', 'welcome_back', 'auto_show'].forEach(bool);
+    ['enabled', 'replace_icon', 'consent_show', 'consent_checked', 'ask_name', 'policy_links', 'welcome_back', 'auto_show', 'use_store_logo'].forEach(bool);
     const whole = (k, min, max) => { if (i[k] !== undefined) { const n = parseInt(i[k], 10); s[k] = Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : DEFAULTS[k]; } };
     whole('auto_delay', 0, 60); whole('auto_days', 1, 30);
     if (i.button_text !== undefined) s.button_text = clip(String(i.button_text), 24) || DEFAULTS.button_text;
@@ -186,12 +192,20 @@ async function saveSettings(db, storeId, input) {
 function liveChannels(settings, live) { return settings.channels.filter((c) => live[c]); }
 // Login can be shown on the store when a code can be sent, or when the Retner team has set the reviewer
 // test number (then only that number can log in until a channel is connected).
-function canRun(settings, live) { return liveChannels(settings, live || {}).length > 0 || !!(live && live.test); }
+// No channel yet, and the team allows it: shoppers log in with just their number.
+function noCode(settings, live) { return liveChannels(settings, live || {}).length === 0 && !!(live && live.open); }
+function canRun(settings, live) { return liveChannels(settings, live || {}).length > 0 || !!(live && (live.test || live.open)); }
+// The store's name and logo as saved from Shopify, used where the merchant typed none.
+async function storeInfo(db, storeId) {
+    try { const { rows } = await db.query(Q_STORE, [storeId]); const r = rows[0] || {}; return { name: clip(String(r.store_name || ''), 40), logo: cleanUrl(r.logo_url || '') }; }
+    catch (e) { return { name: '', logo: '' }; }
+}
 // What the storefront script may know.
 function storefrontConfig(settings, live) {
     const channels = liveChannels(settings, live || {}), side = SIDE_DESIGNS.indexOf(settings.design) !== -1;
     return { enabled: !!settings.enabled && canRun(settings, live), replace_icon: !!settings.replace_icon, accent: settings.accent, title: settings.title, subtitle: settings.subtitle,
         channels, country: settings.country, consent: settings.consent_show ? { text: settings.consent_text, checked: !!settings.consent_checked } : null, after_login: settings.after_login,
+        no_code: noCode(settings, live) || undefined, shop_logo: settings.use_store_logo === false ? false : undefined,
         design: settings.design, backdrop: settings.backdrop, logo: settings.logo_url || undefined, image: settings.design === 'split' ? settings.image_url || undefined : undefined,
         side_title: side ? settings.side_title : undefined, side_text: settings.design === 'offer' ? settings.side_text || undefined : undefined,
         perks: settings.design === 'split' || settings.design === 'perks' ? settings.perks : undefined,
@@ -320,7 +334,7 @@ async function requestOtp(db, storeId, input) {
     const code = fixed || newCode();
     let via = fixed ? 'test' : null;
     for (const ch of fixed ? [] : order) {
-        const r = await providers.send(db, ch, { to: target, code, brand: settings.brand_name || storeId, minutes: OTP_TTL_MS / 60000 }, { cfg });
+        const r = await providers.send(db, ch, { to: target, code, brand: settings.brand_name || (await storeInfo(db, storeId)).name || storeId, minutes: OTP_TTL_MS / 60000 }, { cfg });
         if (r.ok) { via = ch; break; }
         console.error('Pass send failed:', storeId, ch, r.provider, r.error);
         await logEvent(db, storeId, 'otp_failed', { via: ch, target });
@@ -376,6 +390,43 @@ async function verifyLogin(db, storeId, input) {
     return { ok: true, token, expires_at: expires.toISOString(), profile: await profileView(db, storeId, session), consented: agreed, first_identified: !!r.first, after_login: settings.after_login };
 }
 
+// Login without a code. Only while no login channel is connected and the team allows it.
+// The number is typed, not proven, so this is a lead (the same rules as the lead popup: a number that
+// already belongs to another contact does not join this browser to that contact) and it gives no
+// session: nothing about a contact, their orders or addresses can be read with it.
+// input: { phone, country, vid, consent, name, back, ip, userAgent, page }
+async function quickLogin(db, storeId, input) {
+    await ensureTables(db);
+    const settings = await getSettings(db, storeId);
+    if (!settings.enabled) throw fail(403, 'Login is not turned on for this store.');
+    const phone = profiles.normPhone(input.phone, clip(input.country, 2) || settings.country);
+    if (!phone) throw fail(400, 'Enter a valid mobile number.');
+    const cfg = await providers.load(db);
+    // A channel is connected by now, or this is the reviewer's number: a code is needed.
+    if (!noCode(settings, providers.status(cfg)) || providers.testCodeFor(cfg, phone)) throw fail(409, 'Please log in with a code.', { code: 'code_needed' });
+    const ip = clip(input.ip, 64);
+    const allowed = (!ip || await rl.allowShared(db, 'pass:qip:' + storeId + ':' + ip, { windowMs: 600000, max: 10 }))
+        && (await rl.allowShared(db, 'pass:qto:' + storeId + ':' + sha(phone).slice(0, 24), { windowMs: 3600000, max: 5 }))
+        && (await rl.allowShared(db, 'pass:qstore:' + storeId, { windowMs: 60000, max: 600 }));
+    if (!allowed) throw fail(429, 'Too many tries. Please wait a few minutes.', { retry_in: 600 });
+    const agreed = !!settings.consent_show && (input.consent === true || input.consent === 'true');
+    const typed = settings.ask_name ? clip(String(input.name || ''), 80).split(/\s+/).filter(Boolean) : [];
+    const vid = visitors.validVid(input.vid) ? input.vid : null;
+    const r = await profiles.fromLead(db, storeId, {
+        phone, name: typed[0], lastName: typed.length > 1 ? typed.slice(1).join(' ') : undefined, consent: agreed, consentText: settings.consent_text, consentChannels: ['whatsapp', 'sms'],
+        noticeVersion: 'pass:' + sha(settings.consent_text).slice(0, 12), preset: 'pass', country: settings.country, page: input.page, ip: input.ip, userAgent: input.userAgent, source: 'pass',
+        visitorProfileId: vid ? await visitors.profileOf(db, storeId, vid) : null,
+    });
+    if (vid) {
+        await Promise.resolve(r.weak ? visitors.setHint(db, storeId, vid, r.phone) : visitors.afterResolve(db, storeId, vid, r.id, 'popup_lead'))
+            .catch((e) => console.error('Pass quick login link error:', e.message));
+    }
+    await logEvent(db, storeId, 'login', { via: 'none', profileId: r.id, target: phone });
+    if (input.back === true) await logEvent(db, storeId, 'login_back', { via: 'none', profileId: r.id });
+    // Only what the shopper typed goes back: never the name or anything else of a contact that has this number.
+    return { ok: true, quick: true, first_name: typed[0] || '', consented: r.granted.length > 0 };
+}
+
 // input: { token, email, code }: the shopper proves the email address is theirs.
 async function verifyEmail(db, storeId, input) {
     await ensureTables(db);
@@ -424,12 +475,12 @@ async function stats(db, storeId, { days = 30, now = Date.now() } = {}) {
     const d = Math.min(90, Math.max(1, parseInt(days, 10) || 30));
     const since = new Date(now - d * 86400000);
     const { rows } = await db.query(Q_EV_RANGE, [storeId, since]);
-    const out = { days: d, logins: 0, shoppers: 0, codes_sent: 0, codes_failed: 0, emails_verified: 0, by_channel: {}, daily: [],
+    const out = { days: d, logins: 0, quick_logins: 0, shoppers: 0, codes_sent: 0, codes_failed: 0, emails_verified: 0, by_channel: {}, daily: [],
         popup_views: 0, welcome_views: 0, not_logged_in: 0, returned: 0, return_visits: 0, back_logins: 0 };
     const people = new Set(), perDay = new Map(), back = new Set(), viewsDay = new Map();
     for (const r of rows) {
         if (r.kind === 'login') {
-            out.logins++; if (r.profile_id) people.add(String(r.profile_id));
+            out.logins++; if (r.via === 'none') out.quick_logins++; if (r.profile_id) people.add(String(r.profile_id));
             const day = new Date(r.at).toISOString().slice(0, 10); perDay.set(day, (perDay.get(day) || 0) + 1);
         } else if (r.kind === 'otp_sent') { out.codes_sent++; out.by_channel[r.via || 'other'] = (out.by_channel[r.via || 'other'] || 0) + 1; }
         else if (r.kind === 'otp_failed') out.codes_failed++;
@@ -470,4 +521,4 @@ async function loginHistory(db, storeId, profileId) {
 }
 
 module.exports = { DEFAULTS, DESIGNS, BACKDROPS, cleanUrl, cleanCss, cleanHtml, LOGIN_CHANNELS, OTP_TTL_MS, RESEND_MS, MAX_TRIES, ensureTables, getSettings, saveSettings, cleanSettings, storefrontConfig, liveChannels, canRun, shopifyAccess, setShopifyAccess,
-    requestOtp, verifyLogin, verifyEmail, countEvent, COUNT_KINDS, updateName, linkCustomer, sessionOf, requireSession, logout, profileView, loginHistory, stats, purge, _codeHash: codeHash };
+    requestOtp, verifyLogin, quickLogin, noCode, storeInfo, verifyEmail, countEvent, COUNT_KINDS, updateName, linkCustomer, sessionOf, requireSession, logout, profileView, loginHistory, stats, purge, _codeHash: codeHash };

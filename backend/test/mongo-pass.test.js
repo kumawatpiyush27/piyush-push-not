@@ -47,7 +47,7 @@ async function cleanup() {
         await d.collection(c).deleteMany({ store_id: re });
     }
     await d.collection('push_system_state').deleteMany({ _id: { $regex: '^pass:(shopify:)?' + PREFIX } });
-    await d.collection('rate_counters').deleteMany({ key: { $regex: '^pass:(ip|to|store|ev):' + PREFIX } });
+    await d.collection('rate_counters').deleteMany({ key: { $regex: '^pass:(ip|to|store|ev|qip|qto|qstore):' + PREFIX } });
 }
 
 test.before(async () => {
@@ -392,4 +392,85 @@ test('old codes, sessions and history are cleaned up', async () => {
     assert.ok(r.otps >= 1 && r.sessions >= 1 && r.events >= 1);
     assert.equal(await mdb.collection('pass_sessions').countDocuments({ store_id: s }), 0);
     assert.equal(await pass.sessionOf(pool, s, token), null);
+});
+
+// ---------------------------------------------------------------- login without a code
+// Runs only while no login channel is connected: the two channels are switched off for these tests.
+async function withoutChannels(fn) {
+    await providers.saveChannel(pool, 'sms', { provider: 'log', enabled: false });
+    await providers.saveChannel(pool, 'whatsapp', { provider: 'log', enabled: false });
+    try { await fn(); }
+    finally {
+        await providers.saveLimits(pool, { no_code: true });
+        await providers.saveChannel(pool, 'sms', { provider: 'log' });
+        await providers.saveChannel(pool, 'whatsapp', { provider: 'log' });
+    }
+}
+
+test('no code channel yet: the number alone logs the shopper in, is saved as a contact, and gives no session', async () => {
+    const s = S('quick'), phone = phoneNo();
+    await on(s, { ask_name: true });
+    await withoutChannels(async () => {
+        const live = providers.status(await providers.load(pool));
+        assert.equal(pass.noCode(await pass.getSettings(pool, s), live), true);
+        assert.equal(pass.storefrontConfig(await pass.getSettings(pool, s), live).enabled, true, 'the login shows on the store');
+        assert.equal(pass.storefrontConfig(await pass.getSettings(pool, s), live).no_code, true);
+
+        const r = await pass.quickLogin(pool, s, { phone, name: 'Meera Shah', consent: true, ip: '203.0.113.7', back: false });
+        assert.deepEqual(Object.keys(r).sort(), ['consented', 'first_name', 'ok', 'quick'], 'no token and no profile in the answer');
+        assert.equal(r.first_name, 'Meera');
+        assert.equal(await mdb.collection('pass_sessions').countDocuments({ store_id: s }), 0, 'no session is created');
+        const p = await mdb.collection('push_profiles').findOne({ store_id: s, phone });
+        assert.equal([p.first_name, p.last_name, p.source].join('|'), 'Meera|Shah|pass');
+        const st = await pass.stats(pool, s, { days: 1 });
+        assert.equal(st.logins, 1);
+        assert.equal(st.quick_logins, 1);
+        assert.equal(st.codes_sent, 0);
+    });
+});
+
+test('no code: a number that belongs to someone else gives away nothing about them and does not change them', async () => {
+    const s = S('quickother'), phone = phoneNo();
+    await on(s, { ask_name: true });
+    const owner = await login(s, phone);   // the real owner, proven with a code while channels were on
+    await pass.updateName(pool, s, { token: owner.token, first_name: 'Priya', last_name: 'Nair' });
+    await withoutChannels(async () => {
+        const vid = crypto.randomUUID();
+        const r = await pass.quickLogin(pool, s, { phone, name: 'Someone Else', vid, ip: '203.0.113.9' });
+        assert.equal(JSON.stringify(r).includes('Priya'), false, 'the owner\'s name is not sent back');
+        assert.equal(r.first_name, 'Someone', 'only what was typed comes back');
+        const p = await mdb.collection('push_profiles').findOne({ store_id: s, phone });
+        assert.equal(p.first_name, 'Priya', 'the contact keeps its own name');
+        assert.equal(await mdb.collection('pass_sessions').countDocuments({ store_id: s }), 1, 'only the owner\'s own session exists');
+        assert.equal(await visitors.profileOf(pool, s, vid), null, 'that browser is not joined to the owner\'s contact');
+    });
+});
+
+test('no code: a code is still asked for once a channel is on, for the reviewer number, and when the team turns it off', async () => {
+    const s = S('quickgate'), phone = phoneNo();
+    await on(s);
+    const needCode = async () => { const e = await rejects(() => pass.quickLogin(pool, s, { phone, ip: '203.0.113.11' }), 409); assert.equal(e.code, 'code_needed'); };
+    await needCode();   // WhatsApp and SMS are connected here
+    await withoutChannels(async () => {
+        await providers.saveTest(pool, { phone, code: '135790' });
+        await needCode();   // the reviewer number keeps its code
+        await providers.saveTest(pool, { phone: '' });
+        await providers.saveLimits(pool, { no_code: false });
+        await needCode();
+        const live = providers.status(await providers.load(pool));
+        assert.equal(pass.canRun(await pass.getSettings(pool, s), live), false, 'switched off by the team: the login is hidden again');
+        assert.equal(providers.adminView(await providers.load(pool)).daily_per_store, providers.DAILY_DEFAULT, 'the daily limit is untouched by the switch');
+        await providers.saveLimits(pool, { no_code: true });
+        assert.equal((await pass.quickLogin(pool, s, { phone, ip: '203.0.113.12' })).quick, true);
+    });
+});
+
+test('no code: one number can be tried five times an hour', async () => {
+    const s = S('quicklimit'), phone = phoneNo();
+    await on(s);
+    await withoutChannels(async () => {
+        for (let i = 0; i < 5; i++) await pass.quickLogin(pool, s, { phone, ip: '203.0.113.' + (20 + i) });
+        await rejects(() => pass.quickLogin(pool, s, { phone, ip: '203.0.113.40' }), 429, /Too many tries/);
+        await rejects(() => pass.quickLogin(pool, s, { phone: '12', ip: '203.0.113.41' }), 400, /valid mobile number/);
+    });
 });

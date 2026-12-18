@@ -489,12 +489,13 @@ async function fromLead(db, storeId, input) {
     // contact (no history, codes or carts cross over); only a signed-in
     // customer id or the browser's own earlier link can do that.
     const weak = !input.customerId && await ownedElsewhere(db, storeId, phone, email, input);
+    const source = input.source === 'pass' ? 'pass' : 'popup';   // the login popup without a code is a lead too
     const ident = weak
-        ? { phone, email, firstName: input.name, consent, consentText: input.consentText, source: 'popup', country: input.country }
-        : { endpoint: input.endpoint, customerId: input.customerId, phone, email, firstName: input.name, consent, consentText: input.consentText, source: 'popup', country: input.country, visitorProfileId: input.visitorProfileId };
+        ? { phone, email, firstName: input.name, lastName: input.lastName, consent, consentText: input.consentText, source, country: input.country }
+        : { endpoint: input.endpoint, customerId: input.customerId, phone, email, firstName: input.name, lastName: input.lastName, consent, consentText: input.consentText, source, country: input.country, visitorProfileId: input.visitorProfileId };
     const r = await resolve(db, storeId, ident);
     if (granted.length) {
-        await recordConsent(db, storeId, { profileId: r.id, phone, email, channels: granted, status: 'granted', source: 'popup', text: input.consentText,
+        await recordConsent(db, storeId, { profileId: r.id, phone, email, channels: granted, status: 'granted', source, text: input.consentText,
             noticeVersion: input.noticeVersion, preset: input.preset, game: input.game, page: input.page, ip: input.ip, userAgent: input.userAgent, eventTs: input.eventTs });
     }
     await event(db, storeId, r.id, 'lead', { phone: !!phone, email: !!email, consent: granted, game: clampStr(input.game, 20) || 'form', page: clampStr(input.page, 200) });

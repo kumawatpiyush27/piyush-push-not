@@ -143,6 +143,8 @@ function status(cfg) {
     for (const ch of Object.keys(CHANNELS)) { const r = resolved(cfg, ch); out[ch] = !!(r && r.ready); }
     // The reviewer test number needs no channel: it logs in with its fixed code and nothing is sent.
     out.test = !!(cfg && cfg.test && cfg.test.phone && cfg.test.code);
+    // Until a channel is connected, shoppers may log in with just their number (see noCode).
+    out.open = noCode(cfg);
     return out;
 }
 
@@ -165,7 +167,7 @@ function adminView(cfg) {
             ready: !!(r && r.ready), missing: r ? r.missing : [], last_test: saved.last_test || null };
     }
     const t = cfg.test || {};
-    return { channels, test: { phone: t.phone || '', code_set: !!t.code }, daily_per_store: dailyLimit(cfg), updated_at: cfg.updated_at || null };
+    return { channels, test: { phone: t.phone || '', code_set: !!t.code }, daily_per_store: dailyLimit(cfg), no_code: noCode(cfg), updated_at: cfg.updated_at || null };
 }
 
 // Codes one store may send in a day. The platform pays for every code, so the team sets this, not the merchant.
@@ -174,11 +176,17 @@ function dailyLimit(cfg) {
     const n = parseInt(cfg && cfg.limits && cfg.limits.daily_per_store, 10);
     return n >= 10 && n <= 100000 ? n : DAILY_DEFAULT;
 }
+// While no login channel is connected: may shoppers log in with just their number, without a code?
+// On unless the team turns it off. Such a login is not proof of the number, so it never opens orders or addresses.
+function noCode(cfg) { return !(cfg && cfg.limits && cfg.limits.no_code === false); }
 async function saveLimits(db, input) {
-    const n = parseInt(input && input.daily_per_store, 10);
-    if (!(n >= 10 && n <= 100000)) throw Object.assign(new Error('The daily limit must be between 10 and 100,000 codes.'), { status: 400 });
+    const i = input || {}, hasDaily = i.daily_per_store !== undefined, hasOpen = i.no_code !== undefined;
+    const n = parseInt(i.daily_per_store, 10);
+    if ((hasDaily || !hasOpen) && !(n >= 10 && n <= 100000)) throw Object.assign(new Error('The daily limit must be between 10 and 100,000 codes.'), { status: 400 });
     const cfg = await load(db);
-    cfg.limits = { daily_per_store: n };
+    cfg.limits = Object.assign({}, cfg.limits);
+    if (hasDaily) cfg.limits.daily_per_store = n;
+    if (hasOpen) cfg.limits.no_code = i.no_code === true || i.no_code === 'true';
     cfg.updated_at = new Date().toISOString();
     await store(db, cfg);
     return adminView(cfg);
@@ -409,4 +417,4 @@ async function test(db, channel, to) {
     return r;
 }
 
-module.exports = { KEY, CHANNELS, DEFAULT_TEXT, load, status, resolved, adminView, saveChannel, saveTest, saveLimits, dailyLimit, DAILY_DEFAULT, testCodeFor, send, test, sigv4, safeUrl, fill, _outbox: outbox, _devAllowed: devAllowed };
+module.exports = { KEY, CHANNELS, DEFAULT_TEXT, load, status, resolved, adminView, saveChannel, saveTest, saveLimits, dailyLimit, noCode, DAILY_DEFAULT, testCodeFor, send, test, sigv4, safeUrl, fill, _outbox: outbox, _devAllowed: devAllowed };

@@ -244,6 +244,7 @@
     if (!d.unlocked) return U().chip('Needs the Growth plan', 'warn');
     if (!d.settings.enabled) return U().chip('Off', 'mute');
     if (!d.running) return U().chip('On · waiting for a code channel', 'warn');
+    if (d.no_code) return U().chip('Live · no code needed', 'warn');
     if (d.test_only) return U().chip('Live · test number only', 'warn');
     return U().chip('Live on your store', 'ok');
   }
@@ -254,7 +255,10 @@
     if (!d.unlocked) {
       out += '<div class="note warn">' + U().i('lock', 16) + '<div><b>Shopper login is part of Growth.</b> It collects verified phone numbers, like the lead popup. Your settings are saved and go live when you upgrade. <button class="link" type="button" data-view="plan">See plans</button></div></div>';
     }
-    if (!live.whatsapp && !live.sms) {
+    if (d.no_code) {
+      out += '<div class="note warn mt-s">' + U().i('clock', 16) + '<div><b>Shoppers log in with just their number for now.</b> The Retner team has not connected WhatsApp or SMS for login codes yet, so no code is sent. ' +
+        'Each number is saved in your contacts, but it is not checked, so the account page shows no orders or addresses. Once codes are connected, the popup asks for the code by itself.</div></div>';
+    } else if (!live.whatsapp && !live.sms) {
       out += d.test_only
         ? '<div class="note warn mt-s">' + U().i('clock', 16) + '<div><b>Test mode: only the Retner test number can log in.</b> WhatsApp and SMS are not connected for login codes yet, so other shoppers see “Login codes cannot be sent right now”. Use this to try the login on your store; it works for everyone once a code channel is connected.</div></div>'
         : '<div class="note warn mt-s">' + U().i('clock', 16) + '<div><b>Codes cannot be sent yet.</b> The Retner team is still connecting WhatsApp and SMS for login codes. Until then the login stays hidden on your store, even when it is turned on here.</div></div>';
@@ -300,7 +304,8 @@
 
   // What the storefront script receives, built from the form (same names as storefrontConfig in pass.js).
   function popConfig(f) {
-    return { design: f.design, backdrop: f.backdrop, accent: f.accent, title: f.title, subtitle: f.subtitle, brand_name: f.brand_name || '', logo: f.logo_url, image: f.image_url, side_title: f.side_title, side_text: f.side_text,
+    var store = (S.data && S.data.store) || {};   // the store's own name and logo, as saved from Shopify
+    return { design: f.design, backdrop: f.backdrop, accent: f.accent, title: f.title, subtitle: f.subtitle, brand_name: f.brand_name || store.name || '', logo: f.logo_url || (f.use_store_logo !== false && store.logo && S.storeLogoOk === store.logo ? store.logo : ''), image: f.image_url, side_title: f.side_title, side_text: f.side_text,
       perks: f.perks, policies: !!f.policy_links, html: f.custom_html, css: f.custom_css };
   }
   function iconNode(size) { var d = document.createElement('div'); d.innerHTML = icon(size); return d.firstChild; }
@@ -392,7 +397,8 @@
         row('Turn on shopper login', 'Shows the login on your store. Needs the Retner app embed switched on in your theme.', sw('enabled', f.enabled, 'Turn on shopper login')) +
         row('Replace the account icon', 'Off: your theme’s own account icon and Shopify’s login page stay as they are. On: the account icon in your theme header becomes this icon and opens the login popup. If your header has no account icon, this one is added next to the cart. Either way, any link to <code>#retner-pass</code> opens the popup.',
           '<div class="ps-inline">' + sw('replace_icon', f.replace_icon, 'Replace the account icon') + '<span class="ps-iconbox">' + icon(26) + '</span></div>') +
-        row('Brand name', 'Used in the code message: “123456 is your verification code for <i>Brand</i>”.', '<input class="input" data-f="brand_name" maxlength="40" value="' + esc(f.brand_name) + '" placeholder="Your store name">') +
+        row('Brand name', 'Used in the code message: “123456 is your verification code for <i>Brand</i>”.', '<input class="input" data-f="brand_name" maxlength="40" value="' + esc(f.brand_name) + '" placeholder="' + esc((d.store && d.store.name) || 'Your store name') + '">' +
+          (d.store && d.store.name && !f.brand_name ? '<p class="ps-hint">Empty: your store name from Shopify, “' + esc(d.store.name) + '”, is used.</p>' : '')) +
         row('Send the code by', 'The first channel is tried first. The shopper can also switch on the code screen.', sel('channels', ORDERS, f.channels.join(',')) + '<div class="ps-chips">' + chanChips + '</div>') +
         row('Default country', 'The country code that is selected when the popup opens.', sel('country', COUNTRIES, f.country)) +
         row('Ask for marketing consent', 'A tick box under the number: shoppers who tick it agree to WhatsApp and SMS messages. Each consent is saved with the exact text.', sw('consent_show', f.consent_show, 'Ask for marketing consent')) +
@@ -418,6 +424,7 @@
     var d = S.data, f = S.form;
     var perks = (f.perks || []).concat(['', '', '']).slice(0, 3);
     var side = !!SIDE[f.design];
+    var store = d.store || {};
     var note = '';
     if (!d.unlocked) note = '<div class="note warn">' + U().i('lock', 16) + '<div><b>Shopper login is part of Growth.</b> You can set the popup up now; it shows on your store after you upgrade. <button class="link" type="button" data-view="plan">See plans</button></div></div>';
     else if (!f.enabled) note = '<div class="note">' + U().i('info', 16) + '<div><b>Shopper login is off.</b> This popup shows on your store once you turn the login on. <button class="link" type="button" data-view="pass">Open Shopper login</button></div></div>';
@@ -432,7 +439,9 @@
         (f.design === 'split' || f.design === 'perks' ? row(f.design === 'perks' ? 'Benefits' : 'Lines on the picture', f.design === 'perks' ? 'Up to three, shown one at a time, for example “Free shipping”. Leave a line empty to hide it.' : 'Up to three short lines. Leave any of them empty to hide it.',
             perks.map(function (p, n) { return '<input class="input' + (n ? ' mt-s' : '') + '" data-perk="' + n + '" maxlength="60" value="' + esc(p) + '" placeholder="Line ' + (n + 1) + '">'; }).join('')) : '') +
         (f.design === 'split' ? row('Picture', 'Fills one side of the popup (the top on phones). Without a picture that side uses your button colour.', urlField('image_url', f.image_url, 'https://cdn.shopify.com/…/login.jpg')) : '') +
-        row('Your logo', side && f.design !== 'split' ? 'Shown above the headline. Without a logo your brand name is shown.' : 'Shown above the title in place of the icon. Optional.', urlField('logo_url', f.logo_url, 'https://cdn.shopify.com/…/logo.png')) +
+        row('Your store’s logo', 'Uses the logo from your Shopify store (Settings → Brand, or the logo in your theme’s header) when you add none of your own below. Turn off to show ' + (side && f.design !== 'split' ? 'your brand name' : 'the login icon') + ' instead.',
+          sw('use_store_logo', f.use_store_logo !== false, 'Use my store’s logo') + (f.use_store_logo !== false && !f.logo_url ? '<p class="ps-hint">' + (store.logo && S.storeLogoOk === store.logo ? 'Found: shown in the preview.' : 'The preview cannot show it here; your store shows the logo from Shopify.') + '</p>' : '')) +
+        row('A different logo', 'Optional. A picture link used in place of the store’s logo.', urlField('logo_url', f.logo_url, 'https://cdn.shopify.com/…/logo.png')) +
         row('Title', f.custom_html ? 'Your own HTML is in use: this shows only where it says <code>{{title}}</code>.' : 'The heading above the number field.', '<input class="input" data-f="title" maxlength="60" value="' + esc(f.title) + '">') +
         row('Text under the title', f.custom_html ? 'Your own HTML is in use: this shows only where it says <code>{{subtitle}}</code>.' : 'One short line that says what happens next. Leave empty to hide it.', '<input class="input" data-f="subtitle" maxlength="140" value="' + esc(f.subtitle) + '">') +
         row('Button text', 'The button under the number, for example Continue or Submit.', '<input class="input" data-f="button_text" maxlength="24" value="' + esc(f.button_text) + '">') +
@@ -492,7 +501,20 @@
       if (!r.ok || !r.data.success) { el.innerHTML = '<div class="hello"><div>' + heading() + '</div></div>' + U().empty('', 'Could not load the login settings', esc(r.data.error || 'Please refresh the page.')); return; }
       S.data = r.data; S.form = JSON.parse(JSON.stringify(r.data.settings));
       render();
+      checkStoreLogo(el);
     });
+  }
+  // The store's own logo is shown in the preview only once the picture has really loaded.
+  function checkStoreLogo(el) {
+    var url = S.data && S.data.store && S.data.store.logo;
+    if (!url || S.storeLogoOk === url || !/^https:\/\//i.test(url)) return;
+    var im = new Image();
+    im.onload = function () {
+      if (S.el !== el || !S.data || !S.data.store || S.data.store.logo !== url || im.naturalWidth < 9) return;
+      S.storeLogoOk = url;
+      if (S.page === 'popup' && S.form) { readForm(); render(); }
+    };
+    im.src = url;
   }
 
   function save() {

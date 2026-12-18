@@ -218,3 +218,27 @@ test('welcome back, opening by itself, the name field and policy links are all o
     assert.equal(pass.cleanSettings({ button_text: '   ', welcome_title: '' }).button_text, 'Continue');
     assert.equal(pass.cleanSettings({ auto_delay: 'soon' }).auto_delay, 5);
 });
+
+test('without a code channel the login runs on the number alone, unless the team turned that off', () => {
+    const providers = require('../pass-providers');
+    const s = pass.cleanSettings({ enabled: true });
+    assert.equal(providers.noCode({}), true, 'on until the team turns it off');
+    assert.equal(providers.noCode({ limits: { no_code: false } }), false);
+    assert.equal(providers.status({}).open, true);
+    const open = pass.storefrontConfig(s, { open: true });
+    assert.equal(open.enabled, true);
+    assert.equal(open.no_code, true);
+    assert.deepEqual(open.channels, []);
+    const withChannel = JSON.parse(JSON.stringify(pass.storefrontConfig(s, { whatsapp: true, open: true })));
+    assert.equal('no_code' in withChannel, false, 'a connected channel always means a code');
+    assert.equal(pass.storefrontConfig(s, { open: false }).enabled, false, 'turned off and nothing connected: hidden');
+    assert.equal(pass.noCode(s, { test: true, open: true }), true);
+});
+
+test('the store logo from Shopify is used unless the merchant turns it off', () => {
+    assert.equal(pass.DEFAULTS.use_store_logo, true);
+    const on = JSON.parse(JSON.stringify(pass.storefrontConfig(pass.cleanSettings({ enabled: true }), { whatsapp: true })));
+    assert.equal('shop_logo' in on, false);
+    const off = pass.storefrontConfig(pass.cleanSettings({ enabled: true, use_store_logo: false }), { whatsapp: true });
+    assert.equal(off.shop_logo, false);
+});
