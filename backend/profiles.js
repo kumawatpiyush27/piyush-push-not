@@ -675,6 +675,9 @@ async function redact(db, storeId, { customerId, email, phone }) {
         ]) await db.query(sql, params).catch((e) => { if (e.code !== '42P01') throw e; });
         await db.query('DELETE FROM external_checkouts WHERE store_id = $1 AND profile_id = $2', [storeId, id]).catch((e) => { if (e.code !== '42P01') throw e; });
         await db.query('DELETE FROM abandoned_checkouts WHERE store_id = $1 AND profile_id = $2', [storeId, id]).catch((e) => { if (e.code !== '42P01' && e.code !== '42703') throw e; });
+        // Storefront logins (Retner Pass) of this person.
+        await db.query('DELETE FROM pass_sessions WHERE store_id = $1 AND profile_id = $2', [storeId, id]).catch(ignoreMissing);
+        await db.query('DELETE FROM pass_events WHERE store_id = $1 AND profile_id = $2', [storeId, id]).catch(ignoreMissing);
         await db.query('DELETE FROM push_profile_events WHERE profile_id = $1', [id]);
         await db.query('DELETE FROM push_profiles WHERE id = $1', [id]);
     }
@@ -682,12 +685,14 @@ async function redact(db, storeId, { customerId, email, phone }) {
     if (normEmail(email)) mails.add(normEmail(email));
     // Third-party checkout payloads keep the phone/email they arrived with.
     for (const ph of phones) {
+        await db.query('DELETE FROM pass_otps WHERE store_id = $1 AND target = $2', [storeId, ph]).catch(ignoreMissing);
         await db.query('DELETE FROM checkout_webhook_log WHERE store_id = $1 AND phone = $2', [storeId, ph]).catch(ignoreMissing);
         await db.query('DELETE FROM external_checkouts WHERE store_id = $1 AND phone = $2', [storeId, ph]).catch(ignoreMissing);
         await db.query('DELETE FROM abandoned_checkouts WHERE store_id = $1 AND phone = $2', [storeId, ph]).catch((e) => { if (e.code !== '42P01' && e.code !== '42703') throw e; });
         await db.query('UPDATE push_visitors SET contact_hint = NULL WHERE store_id = $1 AND contact_hint = $2', [storeId, hintOf(storeId, ph)]).catch((e) => { if (e.code !== '42P01' && e.code !== '42703') throw e; });
     }
     for (const mail of mails) {
+        await db.query('DELETE FROM pass_otps WHERE store_id = $1 AND target = $2', [storeId, mail]).catch(ignoreMissing);
         await db.query('DELETE FROM checkout_webhook_log WHERE store_id = $1 AND email = $2', [storeId, mail]).catch(ignoreMissing);
         await db.query('DELETE FROM external_checkouts WHERE store_id = $1 AND email = $2', [storeId, mail]).catch(ignoreMissing);
         await db.query('DELETE FROM abandoned_checkouts WHERE store_id = $1 AND LOWER(email) = $2', [storeId, mail]).catch(() => {});
@@ -699,7 +704,7 @@ async function redact(db, storeId, { customerId, email, phone }) {
 // for the store. Store settings, campaigns and media are not personal data and stay.
 const SHOP_REDACT_TABLES = ['push_profile_events', 'push_profiles', 'consent_events', 'lead_rewards', 'subscriptions', 'subscription',
     'push_carts', 'push_product_views', 'push_product_events', 'push_orders', 'abandoned_checkouts', 'push_automation_log',
-    'push_campaign_clicks', 'webhook_events', 'webhook_deliveries', 'webhook_intent_log', 'push_events', 'push_visitors', 'push_identity_log', 'push_merge_log', 'checkout_connectors', 'external_checkouts', 'checkout_webhook_log', 'privacy_requests'];
+    'push_campaign_clicks', 'webhook_events', 'webhook_deliveries', 'webhook_intent_log', 'push_events', 'push_visitors', 'push_identity_log', 'pass_otps', 'pass_sessions', 'pass_events', 'push_merge_log', 'checkout_connectors', 'external_checkouts', 'checkout_webhook_log', 'privacy_requests'];
 async function redactShop(db, storeId) {
     if (!storeId) return 0;
     let n = 0;

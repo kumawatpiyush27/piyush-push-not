@@ -60,6 +60,8 @@ async function exportOf(db, storeId, id) {
         if (rows[0]) pid = rows[0].id;
     }
     const data = pid ? await profiles.get(db, storeId, pid) : null;
+    // Logins with a one-time code (Shopper login), when the store uses it.
+    if (data) data.logins = await require('./pass').loginHistory(db, storeId, pid).catch(() => []);
     return { request: { id: r.id, received_at: r.received_at, customer_id: r.customer_id, email: r.email, phone: r.phone, orders: r.orders }, found: !!data, data };
 }
 

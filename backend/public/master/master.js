@@ -10,11 +10,12 @@
   var token = null;
   try { token = localStorage.getItem(TOKEN_KEY); } catch (e) { token = null; }
 
-  var VIEWS = ['stores', 'requests', 'tips'];
-  var TITLE = { stores: 'Stores & plans', requests: 'Plan requests', tips: 'Tips & ideas' };
+  var VIEWS = ['stores', 'requests', 'tips', 'otp'];
+  var TITLE = { stores: 'Stores & plans', requests: 'Plan requests', tips: 'Tips & ideas', otp: 'OTP providers' };
   var S = {
     view: 'stores', stores: null, plans: [], storeError: null, filter: 'all', q: '', sort: 'new', drafts: {},
     requests: null, tips: null, kinds: [], views: [], tipFilter: 'all', tipKind: '',
+    otp: null, otpPick: {}, otpBusy: '',
   };
 
   // ------------------------------------------------------------ helpers
@@ -117,9 +118,113 @@
   function refreshAll() {
     var btn = $('refreshBtn');
     btn.classList.add('spin');
-    return Promise.all([loadStores(), loadRequests(), loadTips()]).then(function () {
+    return Promise.all([loadStores(), loadRequests(), loadTips(), loadOtp()]).then(function () {
       $('updated').textContent = 'Updated ' + new Date().toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
     }).catch(quiet).then(function () { btn.classList.remove('spin'); });
+  }
+
+  // ------------------------------------------------------------ OTP providers (shopper login codes)
+  var OTP_ORDER = ['whatsapp', 'sms', 'email'];
+  var OTP_NOTE = {
+    whatsapp: 'Tried first for login codes. Uses an Authentication template.',
+    sms: 'Login codes by SMS, and the fallback when WhatsApp cannot deliver.',
+    email: 'Only for “verify your email” on the shopper’s account page.',
+  };
+  function loadOtp() {
+    return api('/pass/providers').then(function (r) {
+      if (!r.ok || !r.data.success) { S.otp = null; $('otpRoot').innerHTML = U.empty('', 'Could not load the OTP providers', esc(r.data.error || 'Please refresh.')); return; }
+      S.otp = r.data; S.otpPick = {};
+      renderOtp();
+    });
+  }
+  function otpDef(ch, key) { return (S.otp.channels[ch].providers || []).filter(function (p) { return p.key === key; })[0] || null; }
+  function otpField(ch, fd, saved, sameProvider) {
+    var id = 'otp_' + ch + '_' + fd.key, v = sameProvider ? saved[fd.key] : undefined;
+    var label = esc(fd.label) + (fd.required ? ' <span class="ma-req">*</span>' : '');
+    if (fd.type === 'checkbox') {
+      var on = v === undefined || v === '' ? !!fd.default : v === true || v === 'true';
+      return '<label class="ma-check"><input type="checkbox" data-otp-f="' + esc(fd.key) + '"' + (on ? ' checked' : '') + '> ' + esc(fd.label) + '</label>';
+    }
+    if (fd.secret) {
+      var set = !!(v && v.set);
+      var ph = set ? 'Saved · leave empty to keep it' : (fd.placeholder || 'Paste the key');
+      return '<div class="field"><label for="' + id + '">' + label + (set ? ' ' + U.chip('saved', 'cv sm') : '') + '</label>' +
+        (fd.type === 'textarea' ? '<textarea class="input ma-area" id="' + id + '" data-otp-f="' + esc(fd.key) + '" rows="3" placeholder="' + esc(ph) + '" autocomplete="off" spellcheck="false"></textarea>'
+          : '<input class="input" type="password" id="' + id + '" data-otp-f="' + esc(fd.key) + '" placeholder="' + esc(ph) + '" autocomplete="new-password" spellcheck="false">') + '</div>';
+    }
+    var val = v === undefined || v === null ? (fd.default !== undefined ? fd.default : '') : v;
+    if (fd.type === 'select') {
+      return '<div class="field"><label for="' + id + '">' + label + '</label><select class="input" id="' + id + '" data-otp-f="' + esc(fd.key) + '">' +
+        fd.options.map(function (o) { return '<option' + (o === val ? ' selected' : '') + '>' + esc(o) + '</option>'; }).join('') + '</select></div>';
+    }
+    if (fd.type === 'textarea') return '<div class="field"><label for="' + id + '">' + label + '</label><textarea class="input ma-area" id="' + id + '" data-otp-f="' + esc(fd.key) + '" rows="3" placeholder="' + esc(fd.placeholder || '') + '" spellcheck="false">' + esc(val) + '</textarea></div>';
+    return '<div class="field"><label for="' + id + '">' + label + '</label><input class="input" id="' + id + '" data-otp-f="' + esc(fd.key) + '" value="' + esc(val) + '" placeholder="' + esc(fd.placeholder || '') + '" autocomplete="off" spellcheck="false"></div>';
+  }
+  function otpCard(ch) {
+    var c = S.otp.channels[ch], pick = S.otpPick[ch] !== undefined ? S.otpPick[ch] : c.provider, def = pick ? otpDef(ch, pick) : null;
+    var same = pick === c.provider;
+    var state = !same ? U.chip('Not saved yet', 'warn') : !c.provider ? U.chip('Not connected', 'mute') : c.ready ? U.chip('Ready', 'ok') : !c.enabled ? U.chip('Switched off', 'warn') : U.chip('Missing: ' + esc(c.missing.join(', ')), 'bad');
+    var t = c.last_test, test = t ? '<span class="ma-test ' + (t.ok ? 'ok' : 'bad') + '">' + (t.ok ? 'Last test sent' : 'Last test failed') + ' · ' + esc(fmtDate(t.at)) + (t.ok || !t.error ? '' : ' · ' + esc(t.error)) + '</span>' : '';
+    var busy = S.otpBusy === ch;
+    return '<section class="card ma-otp" data-otp="' + ch + '"><div class="hd"><h3>' + esc(c.label) + '</h3><div class="r">' + state + '</div></div><div class="ma-otp-b">' +
+      '<p class="ma-dim">' + esc(OTP_NOTE[ch]) + '</p>' +
+      '<div class="field"><label for="otp_' + ch + '_provider">Provider</label><select class="input" id="otp_' + ch + '_provider" data-otp-provider><option value="">Not connected</option>' +
+        c.providers.map(function (p) { return '<option value="' + esc(p.key) + '"' + (p.key === pick ? ' selected' : '') + '>' + esc(p.label) + '</option>'; }).join('') + '</select></div>' +
+      (def && def.help ? '<div class="note">' + U.i('info', 16) + '<span>' + esc(def.help) + '</span></div>' : '') +
+      (def ? '<div class="ma-otp-f">' + def.fields.map(function (fd) { return otpField(ch, fd, c.values || {}, same); }).join('') + '</div>' +
+        '<label class="ma-check"><input type="checkbox" data-otp-enabled' + (!same || c.enabled ? ' checked' : '') + '> Use this channel for login codes</label>' : '') +
+      '<div class="ma-otp-ft"><button type="button" class="btn k" data-otp-save' + (busy ? ' disabled' : '') + '>' + (busy ? 'Saving…' : pick ? 'Save ' + esc(c.label) : 'Disconnect') + '</button>' +
+        (c.provider && same ? '<span class="ma-otp-test"><input class="input" data-otp-to placeholder="' + (ch === 'email' ? 'you@example.com' : '+919999999999') + '" aria-label="Send a test to" autocomplete="off"><button type="button" class="btn o" data-otp-test' + (busy ? ' disabled' : '') + '>Send test</button></span>' : '') + '</div>' +
+      test + '</div></section>';
+  }
+  function renderOtp() {
+    if (!S.otp) return;
+    var d = S.otp, ready = OTP_ORDER.filter(function (ch) { return d.channels[ch].ready; });
+    var loginReady = d.channels.whatsapp.ready || d.channels.sms.ready;
+    $('navOtp').classList.toggle('hidden', loginReady); $('navOtp').textContent = loginReady ? '' : '!';
+    $('otpRoot').innerHTML =
+      (loginReady ? '' : '<div class="note warn">' + U.i('info', 16) + '<span><b>No store can send login codes yet.</b> Connect WhatsApp or SMS below. Until then the shopper login stays hidden on every store, even where the merchant turned it on.</span></div>') +
+      '<div class="ma-otp-grid' + (loginReady ? '' : ' mt') + '">' + OTP_ORDER.map(otpCard).join('') + '</div>' +
+      '<div class="ma-otp-grid mt"><section class="card ma-otp"><div class="hd"><h3>Reviewer test number</h3><div class="r">' + (d.test.phone ? U.chip('Set', 'cv') : U.chip('Not set', 'mute')) + '</div></div><div class="ma-otp-b">' +
+        '<p class="ma-dim">Shopify’s app reviewers cannot receive codes. This one number always logs in with the fixed code below and nothing is sent to it. Give both to Shopify in the review notes. Leave the number empty to remove it.</p>' +
+        '<div class="field"><label for="otpTestPhone">Number with country code</label><input class="input" id="otpTestPhone" value="' + esc(d.test.phone) + '" placeholder="+919999900000" autocomplete="off"></div>' +
+        '<div class="field"><label for="otpTestCode">6-digit code' + (d.test.code_set ? ' ' + U.chip('saved', 'cv sm') : '') + '</label><input class="input" id="otpTestCode" inputmode="numeric" maxlength="6" placeholder="' + (d.test.code_set ? 'Saved · leave empty to keep it' : '6 digits') + '" autocomplete="off"></div>' +
+        '<div class="ma-otp-ft"><button type="button" class="btn k" id="otpTestSave">Save test number</button></div></div></section>' +
+      '<section class="card ma-otp"><div class="hd"><h3>Daily limit per store</h3></div><div class="ma-otp-b">' +
+        '<p class="ma-dim">Retner pays for every code. This is the most codes one store can send in a day (all channels together); after that its login says “try again later”. Each number is also limited to 5 codes an hour and each network to 20 in 10 minutes.</p>' +
+        '<div class="field"><label for="otpDaily">Codes per store per day</label><input class="input" id="otpDaily" type="number" min="10" max="100000" value="' + esc(d.daily_per_store) + '"></div>' +
+        '<div class="ma-otp-ft"><button type="button" class="btn k" id="otpDailySave">Save limit</button></div></div></section></div>';
+    hydrateIcons($('otpRoot'));
+  }
+  function otpApply(r, okText) {
+    S.otpBusy = '';
+    if (!r.ok || !r.data.success) { toast(r.data.error || 'Could not save.', 'err'); renderOtp(); return false; }
+    S.otp = r.data; S.otpPick = {};
+    renderOtp();
+    if (okText) toast(okText, 'ok');
+    return true;
+  }
+  function otpSave(card) {
+    var ch = card.getAttribute('data-otp'), provider = card.querySelector('[data-otp-provider]').value, values = {};
+    card.querySelectorAll('[data-otp-f]').forEach(function (el) { values[el.getAttribute('data-otp-f')] = el.type === 'checkbox' ? el.checked : el.value; });
+    var en = card.querySelector('[data-otp-enabled]');
+    var go = function () {
+      S.otpBusy = ch; renderOtp();
+      api('/pass/providers/' + ch, { method: 'POST', body: { provider: provider, enabled: en ? en.checked : true, values: values } })
+        .then(function (r) { otpApply(r, provider ? S.otp.channels[ch].label + ' saved. Send a test to make sure it delivers.' : 'Disconnected.'); }).catch(function (e) { S.otpBusy = ''; renderOtp(); quiet(e); });
+    };
+    if (!provider && S.otp.channels[ch].provider) {
+      confirmBox({ title: 'Disconnect ' + S.otp.channels[ch].label + '?', body: '<p>The saved keys are removed. Stores stop sending login codes on this channel.</p>', ok: 'Disconnect', tone: 'warn' }).then(function (yes) { if (yes) go(); });
+    } else go();
+  }
+  function otpTest(card) {
+    var ch = card.getAttribute('data-otp'), to = card.querySelector('[data-otp-to]').value.trim();
+    if (!to) { toast(ch === 'email' ? 'Enter an email address for the test.' : 'Enter a number with country code for the test.', 'err'); return; }
+    S.otpBusy = ch; renderOtp();
+    api('/pass/providers/' + ch + '/test', { method: 'POST', body: { to: to } }).then(function (r) {
+      var sent = r.data && r.data.sent, why = r.data && r.data.send_error;
+      if (otpApply(r, '')) toast(sent ? 'Test sent to ' + to + '. The code in it is 123456.' : 'The test was not sent: ' + (why || 'unknown error'), sent ? 'ok' : 'err');
+    }).catch(function (e) { S.otpBusy = ''; renderOtp(); quiet(e); });
   }
 
   // ------------------------------------------------------------ stores & plans
@@ -510,6 +615,23 @@
     $('tipCancel').addEventListener('click', closeTip);
     $('tipClose').addEventListener('click', closeTip);
     $('tipModal').addEventListener('mousedown', function (e) { if (e.target === this) closeTip(); });
+
+    // OTP providers
+    $('otpRoot').addEventListener('change', function (e) {
+      if (!e.target.hasAttribute('data-otp-provider')) return;
+      S.otpPick[e.target.closest('[data-otp]').getAttribute('data-otp')] = e.target.value; renderOtp();
+    });
+    $('otpRoot').addEventListener('click', function (e) {
+      var card = e.target.closest('[data-otp]');
+      if (e.target.closest('[data-otp-save]')) otpSave(card);
+      else if (e.target.closest('[data-otp-test]')) otpTest(card);
+      else if (e.target.closest('#otpTestSave')) {
+        api('/pass/test-number', { method: 'POST', body: { phone: $('otpTestPhone').value.trim(), code: $('otpTestCode').value.trim() } })
+          .then(function (r) { otpApply(r, $('otpTestPhone').value.trim() ? 'Test number saved.' : 'Test number removed.'); }).catch(quiet);
+      } else if (e.target.closest('#otpDailySave')) {
+        api('/pass/limits', { method: 'POST', body: { daily_per_store: Number($('otpDaily').value) } }).then(function (r) { otpApply(r, 'Limit saved.'); }).catch(quiet);
+      }
+    });
 
     // Confirm box
     $('confirmOk').addEventListener('click', function () { if (confirmDone) confirmDone(true); });

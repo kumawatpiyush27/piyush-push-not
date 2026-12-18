@@ -138,3 +138,21 @@ select.ma-in{appearance:none;-webkit-appearance:none;background-image:url("data:
   .kpi{padding:16px}
   .kpi .n{font-size:24px;margin:12px 0 6px}
 }
+
+/* OTP providers */
+.ma-otp-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;align-items:start}
+.ma-otp-b{padding:4px 22px 22px;display:grid;gap:12px}
+.ma-otp-b .field{margin-bottom:0}
+.ma-otp-b .field label{display:block}
+.ma-otp-b .field label .chip{margin-left:6px}
+.ma-otp-f{display:grid;gap:12px}
+.ma-dim{color:var(--ink3);font-size:13px}
+.ma-area{min-height:76px;resize:vertical;font-family:var(--mono,ui-monospace,Menlo,monospace);font-size:12.5px;line-height:1.45}
+.ma-check{display:flex;align-items:center;gap:8px;font-size:13.5px;color:var(--ink2)}
+.ma-check input{width:16px;height:16px;accent-color:var(--kd)}
+.ma-req{color:var(--pd)}
+.ma-otp-ft{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.ma-otp-test{display:flex;gap:8px;flex:1;min-width:220px}
+.ma-otp-test .input{flex:1;min-width:0}
+.ma-test{font-size:12.5px;overflow-wrap:anywhere}.ma-test.ok{color:var(--kd)}.ma-test.bad{color:var(--pd)}
+@media (max-width:1200px){.ma-otp-grid{grid-template-columns:minmax(0,1fr)}}

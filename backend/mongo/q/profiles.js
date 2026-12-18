@@ -342,7 +342,7 @@ module.exports = [
     const r = await ctx.db.collection('abandoned_checkouts').deleteMany({ store_id: storeId, email: new RegExp('^' + L.esc(String(mail)) + '$', 'i') });
     return L.affected(r.deletedCount);
   }],
-  [/^DELETE FROM (push_profile_events|push_profiles|consent_events|lead_rewards|subscriptions|subscription|push_carts|push_product_views|push_product_events|push_orders|abandoned_checkouts|push_automation_log|push_campaign_clicks|webhook_events|webhook_deliveries|webhook_intent_log|push_events|push_visitors|push_identity_log|push_merge_log|checkout_connectors|external_checkouts|checkout_webhook_log) WHERE store_id = \$1$/, async ([storeId], ctx, m) => {
+  [/^DELETE FROM (push_profile_events|push_profiles|consent_events|lead_rewards|subscriptions|subscription|push_carts|push_product_views|push_product_events|push_orders|abandoned_checkouts|push_automation_log|push_campaign_clicks|webhook_events|webhook_deliveries|webhook_intent_log|push_events|push_visitors|push_identity_log|pass_otps|pass_sessions|pass_events|push_merge_log|checkout_connectors|external_checkouts|checkout_webhook_log) WHERE store_id = \$1$/, async ([storeId], ctx, m) => {
     const r = await ctx.db.collection(m[1]).deleteMany({ store_id: storeId });
     return L.affected(r.deletedCount);
   }],

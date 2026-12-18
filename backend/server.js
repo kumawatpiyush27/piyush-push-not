@@ -30,6 +30,8 @@ const checkouts = require('./checkouts');
 const withdrawPage = require('./withdraw');
 const privacy = require('./privacy');
 const retention = require('./retention');
+const passRoutes = require('./pass-routes');
+const pass = require('./pass');
 
 const app = express();
 
@@ -841,6 +843,7 @@ app.get('/my-store/popup', async (req, res) => {
             consent_templates: Object.keys(popups.CONSENT_TEMPLATES).map((k) => ({ key: k, text: popups.CONSENT_TEMPLATES[k].text, channels: popups.CONSENT_TEMPLATES[k].channels })),
             storefront: popups.storefrontConfig(r),
             plan: ent.plan.key, can_remove_branding: ent.can_remove_branding, lead_popup_unlocked: ent.lead_popup_unlocked,
+            pass: await passRoutes.storefront(getPool(), req.storeId, ent),
         });
     } catch (e) { console.error('Popup get error:', e.message); res.status(500).json({ success: false, error: 'Could not load the popup design' }); }
 });
@@ -952,6 +955,9 @@ app.post('/my-store/lead', async (req, res) => {
         });
     } catch (e) { res.status(e.status || 500).json({ success: false, error: e.status ? e.message : 'Could not save' }); }
 });
+
+// Retner Pass: OTP login on the storefront, merchant settings, the team's OTP providers.
+passRoutes.mount(app, { getPool, auth, entitlements });
 
 // For the Shopify app: unique coupon codes it still has to create in Shopify, and the result.
 app.get('/my-store/rewards/pending', async (req, res) => {
@@ -1594,6 +1600,8 @@ async function cronHandler(req, res) {
             catch (e) { console.error('Visitor purge error:', e.message); summary.purge = { error: e.message }; }
             try { summary.merges_repaired = await retention.repairMerges(getPool()); }
             catch (e) { console.error('Merge repair error:', e.message); }
+            try { summary.pass_purge = await pass.purge(getPool()); }
+            catch (e) { console.error('Pass purge error:', e.message); }
         }
         res.json({ success: true, summary });
     } catch (e) {
@@ -1820,6 +1828,7 @@ app.get('/privacy', (req, res) => {
             <p><strong>From shoppers who fill in the store's sign-up popup:</strong> the phone number or email you enter, and the channels you agreed to (for example WhatsApp or SMS). The consent box is never pre-ticked. We keep a record of each consent and withdrawal: when it happened, the exact words you were shown, the page, and a one-way hash of your IP address and browser.</p>
             <p><strong>Browsing on the store (only after you allow analytics in the store's cookie banner, where the store shows one):</strong> a random visitor id kept in a first-party cookie, the pages and products you viewed, cart changes, checkout steps and the campaign that brought you (UTM tags, referrer). It stays anonymous until you identify yourself on that store (sign in, fill in the popup, or place an order); after that it is linked to your profile on that store. If you decline or withdraw analytics consent, the script stops and deletes its cookie and stored ids. Anonymous browsing data is deleted after 180 days.</p>
             <p><strong>From the store's checkout:</strong> if the store uses a third-party checkout (for example GoKwik, Shopflo, FlexyPe, Shiprocket Checkout or Breeze), that checkout may send us the phone, email, cart and whether you opted in to WhatsApp, so the store can remind you about a checkout you did not finish. A phone number typed in the browser is never used on its own to decide who you are.</p>
+            <p><strong>From shoppers who log in with a one-time code (where the store offers it):</strong> the phone number you type, and your email if you choose to add it. We send a 6-digit code by WhatsApp, SMS or email through a messaging provider; the code is stored only as a one-way hash and expires in 5 minutes. After you log in we keep a login session for that store (the time, your browser type and when it ends) and show you the name, addresses and recent orders that store already holds for you in Shopify. Addresses and orders are read from the store when you open the page and are not copied into our database. Logging in does not sign you up for marketing; the updates box is separate and you can leave it empty.</p>
             <p><strong>From the merchant's Shopify orders:</strong> when you place an order, the name, email and phone on it are linked to your profile on that store so the merchant sees one record per shopper. Being a customer does not by itself sign you up for marketing.</p>
 
             <h2>2. How We Use It</h2>

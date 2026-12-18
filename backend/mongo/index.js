@@ -13,7 +13,7 @@
 const { MongoClient } = require('mongodb');
 const lib = require('./lib');
 
-const HANDLER_FILES = ['server', 'subscriptions', 'entitlements', 'usage', 'media', 'popups', 'rewards', 'intent', 'webhooks', 'tips', 'profiles', 'analytics', 'automations', 'visitors', 'personas', 'merges', 'checkouts', 'privacy', 'ratelimit', 'retention'];
+const HANDLER_FILES = ['server', 'subscriptions', 'entitlements', 'usage', 'media', 'popups', 'rewards', 'intent', 'webhooks', 'tips', 'profiles', 'analytics', 'automations', 'visitors', 'personas', 'pass', 'merges', 'checkouts', 'privacy', 'ratelimit', 'retention'];
 
 function dbNameFrom(uri) {
   try { const p = new URL(uri).pathname.replace(/^\//, ''); return p || null; } catch { return null; }
@@ -99,6 +99,9 @@ const INDEXES = {
   consent_events: [[{ store_id: 1, profile_id: 1, event_ts: -1 }], [{ store_id: 1, subject_hash: 1 }], [{ profile_id: 1 }]],
   webhook_intent_log: [[{ store_id: 1, kind: 1, ref: 1 }], [{ store_id: 1, kind: 1, created_at: 1 }], [{ kind: 1, created_at: 1 }]],
   rate_counters: [[{ window_start: 1 }, { expireAfterSeconds: 86400 }]],
+  pass_otps: [[{ expires_at: 1 }], [{ store_id: 1, target: 1 }]],
+  pass_sessions: [[{ store_id: 1, profile_id: 1 }], [{ expires_at: 1 }]],
+  pass_events: [[{ store_id: 1, at: -1 }], [{ store_id: 1, profile_id: 1, kind: 1 }]],
   privacy_requests: [[{ store_id: 1, received_at: -1 }]],
   lead_rewards: [[{ store_id: 1, profile_id: 1, created_at: -1 }], [{ store_id: 1, status: 1 }], [{ store_id: 1, code: 1 }], [{ profile_id: 1 }]],
   merchant_tips: [[{ seed_key: 1 }, { unique: true, sparse: true }], [{ active: 1, priority: -1 }]],

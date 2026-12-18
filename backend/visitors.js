@@ -34,7 +34,7 @@ const EVENT_TYPES = [
 // not: a visitor could otherwise claim any phone number. Identification from
 // the storefront goes through the lead popup (consent flow) or login instead.
 const TRUSTED_SOURCES = ['pixel', 'server'];
-const METHODS = ['popup_lead', 'whatsapp_optin', 'checkout_contact', 'customer_login', 'order', 'push_link', 'returning_browser'];
+const METHODS = ['popup_lead', 'whatsapp_optin', 'checkout_contact', 'customer_login', 'otp_login', 'order', 'push_link', 'returning_browser'];
 
 // Theme or merchant events: RetnerEvents.track('wishlist_added') arrives as "custom_wishlist_added".
 const RE_CUSTOM = /^custom_[a-z0-9_]{1,40}$/;

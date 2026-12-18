@@ -11,9 +11,9 @@
   <link rel="preload" href="/app/assets/fonts/Newsreader-Variable.woff2" as="font" type="font/woff2" crossorigin>
   <!-- Same design system as the store dashboard (tokens, shell, cards, buttons). -->
   <link rel="stylesheet" href="/app/app.css?v=29">
-  <link rel="stylesheet" href="/master/master.css?v=1">
+  <link rel="stylesheet" href="/master/master.css?v=2">
   <script src="/app/ui.js?v=3" defer></script>
-  <script src="/master/master.js?v=1" defer></script>
+  <script src="/master/master.js?v=2" defer></script>
 </head>
 <body>
   <!-- LOGIN -->
@@ -39,6 +39,8 @@
         <button type="button" data-view="requests"><span data-i="bill"></span>Plan requests<span class="b hidden" id="navRequests"></span></button>
         <div class="grp"><i style="background:var(--m)"></i>Content</div>
         <button type="button" data-view="tips"><span data-i="spark"></span>Tips &amp; ideas<span class="b n hidden" id="navTips"></span></button>
+        <div class="grp"><i style="background:var(--p)"></i>Integrations</div>
+        <button type="button" data-view="otp"><span data-i="lock"></span>OTP providers<span class="b hidden" id="navOtp"></span></button>
       </nav>
       <button type="button" class="ma-out" id="logoutBtn"><span data-i="out"></span>Log out</button>
     </aside>
@@ -114,6 +116,13 @@
             </div>
             <div id="tipEmpty"></div>
           </section>
+        </section>
+        <!-- OTP PROVIDERS (shopper login codes) -->
+        <section class="view" id="view-otp">
+          <div class="hello">
+            <div><h1>OTP <em>providers.</em></h1><p>The accounts that send login codes for every store’s shopper login: WhatsApp and SMS for the login itself, email for “verify your email”. Keys are stored encrypted and never shown again.</p></div>
+          </div>
+          <div id="otpRoot"></div>
         </section>
       </main>
     </div>

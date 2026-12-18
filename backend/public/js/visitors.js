@@ -55,7 +55,7 @@
     push_prompted: 'Notification prompts', push_subscribed: 'Notification subscribers', push_clicked: 'Notification clicks', customer_logged_in: 'Logins',
     page_engaged: 'Time-on-page reports', signal: 'Micro-behaviours',
   };
-  var METHOD = { popup_lead: 'Lead popup', whatsapp_optin: 'WhatsApp opt-in', checkout_contact: 'Checkout', customer_login: 'Login', order: 'Order', returning_browser: 'Same browser came back', other: 'Other' };
+  var METHOD = { popup_lead: 'Lead popup', whatsapp_optin: 'WhatsApp opt-in', checkout_contact: 'Checkout', customer_login: 'Login', otp_login: 'OTP login', order: 'Order', returning_browser: 'Same browser came back', other: 'Other' };
   // stage -> [label, chip tone]
   var STAGE = { cart: ['Added to cart', 'data'], checkout: ['Started checkout', 'warn'], details: ['Entered details', 'cv'], payment: ['Reached payment', 'rec'] };
   var DEVICE_ICON = { mobile: 'fa-solid fa-mobile-screen-button', tablet: 'fa-solid fa-tablet-screen-button', desktop: 'fa-solid fa-desktop' };

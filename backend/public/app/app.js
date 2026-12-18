@@ -51,6 +51,8 @@
 
   // ------------------------------------------------------------ session
   window.store = null;
+  // Read before the login token is taken out of the address: ?view=, ?segment=, ?tour= and ?tip= are used after start-up.
+  var openedWith = window.location.search;
   var injected = window.__RETNER_STORE__ || null;
   if (injected && typeof injected === 'object') {
     window.store = injected;
@@ -89,11 +91,11 @@
   }
 
   // ------------------------------------------------------------ router + shell
-  var VIEWS = ['home', 'campaigns', 'creator', 'subscribers', 'segments', 'contacts', 'popups', 'integrations', 'analytics', 'visitors', 'live', 'personas', 'intent', 'identified', 'automations', 'plan', 'settings'];
-  var ALIAS = { dashboard: 'home', overview: 'home', campaign: 'creator', history: 'campaigns', 'automation-editor': 'automations', audiences: 'segments', upgrade: 'plan', billing: 'plan', usage: 'plan', webhooks: 'integrations', 'live-activity': 'live', persona: 'personas', 'shopper-personas': 'personas', 'high-intent': 'intent', 'identified-users': 'identified' };
-  var TITLE = { home: 'Overview', campaigns: 'Campaigns', creator: 'New campaign', automations: 'Automations', popups: 'Popups', integrations: 'Integrations', subscribers: 'Subscribers', segments: 'Segments', contacts: 'Contacts', analytics: 'Analytics', visitors: 'Visitor overview', live: 'Live activity', personas: 'Personas', intent: 'High-intent users', identified: 'Identified users', plan: 'Plan & billing', settings: 'Settings' };
-  var GROUP = { campaigns: 'Engage', creator: 'Campaigns', automations: 'Engage', popups: 'Engage', integrations: 'Engage', subscribers: 'Audience', segments: 'Audience', contacts: 'Audience', analytics: 'Insights', visitors: 'Visitors', live: 'Visitors', personas: 'Visitors', intent: 'Visitors', identified: 'Visitors', plan: 'Account', settings: 'Account' };
-  var BNAV_GROUP = { subscribers: 'audience', segments: 'audience', contacts: 'audience', automations: 'more', popups: 'more', integrations: 'more', analytics: 'more', visitors: 'more', live: 'more', personas: 'more', intent: 'more', identified: 'more', plan: 'more', settings: 'more' };
+  var VIEWS = ['home', 'campaigns', 'creator', 'subscribers', 'segments', 'contacts', 'popups', 'integrations', 'analytics', 'visitors', 'live', 'personas', 'intent', 'identified', 'automations', 'pass', 'plan', 'settings'];
+  var ALIAS = { dashboard: 'home', login: 'pass', 'shopper-login': 'pass', otp: 'pass', overview: 'home', campaign: 'creator', history: 'campaigns', 'automation-editor': 'automations', audiences: 'segments', upgrade: 'plan', billing: 'plan', usage: 'plan', webhooks: 'integrations', 'live-activity': 'live', persona: 'personas', 'shopper-personas': 'personas', 'high-intent': 'intent', 'identified-users': 'identified' };
+  var TITLE = { home: 'Overview', campaigns: 'Campaigns', creator: 'New campaign', automations: 'Automations', popups: 'Popups', pass: 'Shopper login', integrations: 'Integrations', subscribers: 'Subscribers', segments: 'Segments', contacts: 'Contacts', analytics: 'Analytics', visitors: 'Visitor overview', live: 'Live activity', personas: 'Personas', intent: 'High-intent users', identified: 'Identified users', plan: 'Plan & billing', settings: 'Settings' };
+  var GROUP = { campaigns: 'Engage', creator: 'Campaigns', automations: 'Engage', popups: 'Engage', pass: 'Engage', integrations: 'Engage', subscribers: 'Audience', segments: 'Audience', contacts: 'Audience', analytics: 'Insights', visitors: 'Visitors', live: 'Visitors', personas: 'Visitors', intent: 'Visitors', identified: 'Visitors', plan: 'Account', settings: 'Account' };
+  var BNAV_GROUP = { subscribers: 'audience', segments: 'audience', contacts: 'audience', automations: 'more', popups: 'more', pass: 'more', integrations: 'more', analytics: 'more', visitors: 'more', live: 'more', personas: 'more', intent: 'more', identified: 'more', plan: 'more', settings: 'more' };
   // Dashboard view -> tab of the visitors module (js/visitors.js).
   var VISITOR_TAB = { visitors: 'overview', live: 'live', personas: 'personas', intent: 'intent', identified: 'identified' };
   var current = null;
@@ -226,7 +228,7 @@
     loadEntitlements().then(function () { renderTrialCard(); if (current === 'segments') applySegmentLock(); if (current === 'creator') renderSegments(); showPrompts(); });
     loadAutomationBadge();
     updateBellDot();
-    var params = new URLSearchParams(window.location.search);
+    var params = new URLSearchParams(openedWith);
     var q = params.get('view');
     // ?segment=key (from the Shopify app's Segments page) preselects the audience.
     if (params.get('segment')) pendingSegment = params.get('segment');
@@ -1035,6 +1037,7 @@
       if (window.RetnerVisitors) window.RetnerVisitors.mount($(view + '-root'), { api: api, tab: VISITOR_TAB[view], toast: toast, onLocked: function () { showUpgradeModal('contacts'); } });
     };
   });
+  loaders.pass = function () { if (window.RetnerLogin) window.RetnerLogin.mount($('pass-root'), { api: api, toast: toast }); };
   loaders.automations = function () { if (window.RetnerAutomations) window.RetnerAutomations.mount($('automations-root'), { store: window.store, api: api }); };
 
   // ------------------------------------------------------------ settings
@@ -1085,10 +1088,10 @@
     }).join('') + '</span>';
   }
   // How shoppers got identified: popup, checkout, login, order.
-  var METHOD_NAME = { popup_lead: 'Lead popup', whatsapp_optin: 'WhatsApp opt-in', checkout_contact: 'Checkout', customer_login: 'Login', order: 'Order', push_link: 'Push link', returning_browser: 'Same browser came back' };
+  var METHOD_NAME = { popup_lead: 'Lead popup', whatsapp_optin: 'WhatsApp opt-in', checkout_contact: 'Checkout', customer_login: 'Login', otp_login: 'OTP login', order: 'Order', push_link: 'Push link', returning_browser: 'Same browser came back' };
   // Provider and source ids shown to merchants as names.
   var PROVIDER_NAME = { gokwik: 'GoKwik', shopflo: 'Shopflo', flexype: 'FlexyPe', fastrr: 'Shiprocket', breeze: 'Breeze', shopify: 'Shopify', custom: 'Custom checkout',
-    popup: 'Popup', popup_lead: 'Lead popup', order: 'Order', push: 'Push', checkout: 'Checkout', import: 'Import', customer_login: 'Login', whatsapp_optin: 'WhatsApp opt-in' };
+    popup: 'Popup', popup_lead: 'Lead popup', order: 'Order', push: 'Push', checkout: 'Checkout', import: 'Import', customer_login: 'Login', otp_login: 'OTP login', pass: 'OTP login', whatsapp_optin: 'WhatsApp opt-in' };
   function srcName(s) { return s ? (PROVIDER_NAME[s] || METHOD_NAME[s] || String(s).replace(/_/g, ' ')) : ''; }
   function minutesText(m) { return m == null ? '—' : m < 1 ? 'under 1 min' : m < 60 ? Math.round(m) + ' min' : Math.round(m / 60) + ' h'; }
   function loadIdentCard() {
@@ -2251,7 +2254,7 @@
 
   // ------------------------------------------------------------ command palette (⌘K)
   var cmdItems = [], cmdSel = 0;
-  var PAGE_ICON = { home: ['phone', 'tg'], campaigns: ['megaphone', 'tm'], creator: ['megaphone', 'tm'], automations: ['alarm', 'tg'], popups: ['ticket', 'tm'], integrations: ['plane', 'tg'], subscribers: ['phone', 'tg'], segments: ['bottle', 'tg'], contacts: ['bag', 'tp'], analytics: ['chart', 'tg'], visitors: ['phone', 'tg'], live: ['bottle', 'tg'], personas: ['medal', 'tm'], intent: ['bag', 'tp'], identified: ['medal', 'tg'], plan: ['medal', 'tg'], settings: ['coins', 'ti'] };
+  var PAGE_ICON = { home: ['phone', 'tg'], campaigns: ['megaphone', 'tm'], creator: ['megaphone', 'tm'], automations: ['alarm', 'tg'], popups: ['ticket', 'tm'], pass: ['medal', 'tg'], integrations: ['plane', 'tg'], subscribers: ['phone', 'tg'], segments: ['bottle', 'tg'], contacts: ['bag', 'tp'], analytics: ['chart', 'tg'], visitors: ['phone', 'tg'], live: ['bottle', 'tg'], personas: ['medal', 'tm'], intent: ['bag', 'tp'], identified: ['medal', 'tg'], plan: ['medal', 'tg'], settings: ['coins', 'ti'] };
   function cmdSource() {
     var out = [];
     VIEWS.forEach(function (v) { out.push({ grp: 'Go to', label: TITLE[v], hint: GROUP[v] || '', icon: PAGE_ICON[v], run: function () { showView(v); } }); });
