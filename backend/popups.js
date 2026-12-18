@@ -43,6 +43,8 @@ const PUSH_DEFAULTS = {
     title: 'Stay in the loop', message: 'Be the first to hear about new drops, restocks and private sales.',
     allow_text: 'Allow notifications', later_text: 'Not now', badge_text: 'Early access to every sale',
     show_bell: false, show_brand: true, delay: 5, later_days: 1, logo_url: '', hide_mobile: false,
+    // On phones: 'sheet' = the popup as a sheet from the bottom, 'topbar' = one slim bar above the store's own top bar.
+    mobile_layout: 'sheet', mobile_text: 'Allow notifications for future discounts and offers', mobile_button: 'Allow',
     ribbon_text: '', fine_print: '', success_title: "You're in", success_message: 'Watch for our next offer on this device.', success_button: 'Continue',
 };
 const DEFAULT_PRIZES = [
@@ -190,6 +192,8 @@ function normalizePush(input, base) {
         title: str(i, 'title', b, 60, PUSH_DEFAULTS.title), message: str(i, 'message', b, 160), allow_text: str(i, 'allow_text', b, 30, PUSH_DEFAULTS.allow_text), later_text: str(i, 'later_text', b, 20, PUSH_DEFAULTS.later_text), badge_text: str(i, 'badge_text', b, 60),
         show_bell: bool(i.show_bell, b.show_bell), show_brand: bool(i.show_brand, b.show_brand), delay: num(i.delay, b.delay, 0, 60), later_days: num(i.later_days, b.later_days, 0, 30), logo_url: url(i, 'logo_url', b),
         hide_mobile: bool(i.hide_mobile, b.hide_mobile), // subscribe popup only; the lead popup keeps its own rules
+        mobile_layout: ['sheet', 'topbar'].indexOf(i.mobile_layout) !== -1 ? i.mobile_layout : (b.mobile_layout === 'topbar' ? 'topbar' : 'sheet'),
+        mobile_text: str(i, 'mobile_text', b, 70, PUSH_DEFAULTS.mobile_text), mobile_button: str(i, 'mobile_button', b, 14, PUSH_DEFAULTS.mobile_button),
         ribbon_text: str(i, 'ribbon_text', b, 40), fine_print: str(i, 'fine_print', b, 90), success_title: str(i, 'success_title', b, 50), success_message: str(i, 'success_message', b, 120), success_button: str(i, 'success_button', b, 24, PUSH_DEFAULTS.success_button),
     };
     return out;
@@ -255,7 +259,7 @@ function applyPreset(kind, key, current) {
     if (!p) throw Object.assign(new Error('Unknown design'), { status: 400 });
     const keep = {};
     if (current) {
-        ['logo_url', 'delay', 'later_days', 'show_brand', 'enabled', 'hide_mobile'].forEach((k) => { if (current[k] !== undefined) keep[k] = current[k]; });
+        ['logo_url', 'delay', 'later_days', 'show_brand', 'enabled', 'hide_mobile', 'mobile_layout', 'mobile_text', 'mobile_button'].forEach((k) => { if (current[k] !== undefined) keep[k] = current[k]; });
         if (kind === 'lead') {
             ['collect', 'required', 'country', 'reward_code', 'trigger', 'max_shows', 'pages', 'prizes', 'reward_mode', 'reward_expiry_days', 'reward_min_order', 'reward_monthly_budget', 'reward_prefix']
                 .forEach((k) => { if (current[k] !== undefined) keep[k] = current[k]; });

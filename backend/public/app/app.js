@@ -1425,6 +1425,10 @@
     '.ppv-scope .ppv-fine{display:none;font-size:11.5px;opacity:.55;margin-top:12px;line-height:1.45}.ppv-scope .ppv-sheet .ppv-fine,.ppv-scope .ppv-center .ppv-fine{display:block}' +
     '.ppv-scope.ppv-phone .ppv,.ppv-scope.ppv-phone .ppv.ppv-corner,.ppv-scope.ppv-phone .ppv.ppv-center,.ppv-scope.ppv-phone .ppv.ppv-sheet{left:0;right:0;bottom:0;top:auto;transform:none;width:auto;max-width:none;border-radius:var(--ppv-radius) var(--ppv-radius) 0 0}' +
     '.ppv-scope.ppv-phone .ppv.ppv-topbar{top:0;bottom:auto;border-radius:0}' +
+    '.ppv-mwrap{position:absolute;top:0;left:0;right:0}.ppv-scope.ppv-phone .ppv-mwrap .ppv.ppv-mbar{position:relative;top:auto;bottom:auto;left:auto;right:auto;border-radius:0;display:flex;align-items:center;gap:8px;padding:8px 6px 8px 12px;box-shadow:0 2px 10px rgba(0,0,0,.14)}' +
+    '.ppv-mbar .ppv-mtext{flex:1;min-width:0;font-size:12px;font-weight:600;line-height:1.3}.ppv-mbar .ppv-allow{flex:none;padding:7px 13px;font-size:12px;border-radius:999px;white-space:nowrap}.ppv-mbar .ppv-mx{flex:none;width:24px;text-align:center;opacity:.6;font-size:12px}' +
+    '.ppv-mstore{background:#1f1a1c;color:#fff;font-size:10px;letter-spacing:.08em;text-align:center;padding:6px 8px;text-transform:uppercase}' +
+    '.ppv-moff{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:#fff;border:1px solid var(--line);border-radius:999px;padding:8px 14px;font-size:12.5px;color:var(--ink3);white-space:nowrap}' +
     '.ppv-scope .ppv-mono{display:inline-flex;align-items:center;justify-content:center;background:var(--ppv-accent);color:var(--ppv-on-accent);font-weight:700;font-size:13px;letter-spacing:-.02em;box-shadow:none}.ppv-scope .ppv-center .ppv-mono,.ppv-scope .ppv-sheet .ppv-mono{width:52px;height:52px;border-radius:14px;font-size:18px}';
   // Footer: "Powered by" + the retner wordmark (bag mark + "etner").
   var PPV_BRAND = '<div class="ppv-brand"><span>Powered by</span><a class="ppv-rt" aria-label="Retner"><svg class="ppv-rm" viewBox="6 18 85 76" aria-hidden="true"><path d="M18 22c1.4 6.4 3.6 8.6 10 10-6.4 1.4-8.6 3.6-10 10-1.4-6.4-3.6-8.6-10-10 6.4-1.4 8.6-3.6 10-10z" fill="#0E7C45"/><path d="M36 41v-9a11 11 0 0 1 22 0v8" stroke="#25B865" stroke-width="6" fill="none" stroke-linecap="round"/><path d="M31 40h30c-6 5-9 12-9 20v32H29a7 7 0 0 1-7-7.5L25 46a6 6 0 0 1 6-6z" fill="#25B865"/><path d="M61 92V66c0-13 8-21 21-21h7v13h-5c-6 0-10 3-10 11v23z" fill="currentColor"/></svg><b>etner</b></a></div>';
@@ -1476,8 +1480,15 @@
   function pp() { return ppData ? ppData[ppKind] : null; }
   function onAccent(hex) { var m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex || ''); if (!m) return '#fff'; var r = parseInt(m[1], 16) / 255, g = parseInt(m[2], 16) / 255, b = parseInt(m[3], 16) / 255; return (0.2126 * r + 0.7152 * g + 0.0722 * b) > 0.6 ? '#111827' : '#ffffff'; }
   // One renderer for both popups: `kind` decides the body (Allow/Later vs field + button).
-  function popupMarkup(d, kind, storeLogo) {
+  function popupMarkup(d, kind, storeLogo, mobile) {
     var logo = d.logo_url || (ppData && ppData.brand && ppData.brand.logo_url) || storeLogo || '';
+    // Phones: hidden, or one slim bar above the store's own top bar.
+    if (kind === 'push' && mobile && d.hide_mobile) return '<div class="ppv-moff">Hidden on phones</div>';
+    if (kind === 'push' && mobile && d.mobile_layout === 'topbar') {
+      return '<div class="ppv-mwrap"><div class="ppv ppv-mbar" style="--ppv-accent:' + d.accent + ';--ppv-bg:' + d.bg + ';--ppv-text:' + d.text + ';--ppv-radius:' + d.radius + 'px;--ppv-on-accent:' + onAccent(d.accent) + '">' +
+        (d.show_bell ? '<span>🔔</span>' : '') + '<span class="ppv-mtext">' + esc(d.mobile_text || d.title) + '</span><span class="ppv-allow">' + esc(d.mobile_button || 'Allow') + '</span><span class="ppv-mx">✕</span></div>' +
+        '<div class="ppv-mstore">Your store’s top bar</div></div>';
+    }
     if (kind === 'lead' && d.layout === 'glass') return glassMarkup(d, logo);
     var style = '--ppv-accent:' + d.accent + ';--ppv-bg:' + d.bg + ';--ppv-text:' + d.text + ';--ppv-radius:' + d.radius + 'px;--ppv-on-accent:' + onAccent(d.accent);
     var header = kind === 'lead' ? 'none' : (d.header || 'band');
@@ -1505,7 +1516,7 @@
   function previewHtml(d, kind, storeLogo, mobile) {
     var glass = kind === 'lead' && d.layout === 'glass';
     var h = mobile ? (glass ? 600 : 520) : (glass ? (d.game === 'spin' ? 560 : 500) : (kind === 'lead' && d.layout === 'sheet' ? 470 : 440));
-    var stage = '<div class="ppv-stage" style="height:' + h + 'px"><div class="ppv-skel"><i></i><div><b></b><b></b><b></b><b></b><b></b><b></b></div></div>' + popupMarkup(d, kind, storeLogo) + '</div>';
+    var stage = '<div class="ppv-stage" style="height:' + h + 'px"><div class="ppv-skel"><i></i><div><b></b><b></b><b></b><b></b><b></b><b></b></div></div>' + popupMarkup(d, kind, storeLogo, mobile) + '</div>';
     if (mobile) return '<div class="pv-phone-stage"><div class="ppv-scope ppv-phone">' + stage + '</div></div>';
     return '<div class="storev"><div class="bar3"><i></i><i></i><i></i><span>' + esc(storeDomain()) + '</span></div><div class="nv"><b>' + esc(initials(storeLabel())) + '</b><span>Shop</span><span>New</span><span>Offers</span></div>' +
       '<div class="ppv-scope ppv-frame">' + stage + '</div></div>';
@@ -1729,8 +1740,12 @@
           (d.layout === 'corner' ? fld('Corner', 'position', 'select', { options: [['right', 'Bottom right'], ['left', 'Bottom left']] }) : '') + colorsField(d) +
           (d.layout !== 'topbar' ? fld('Header', 'header', 'select', { options: [['band', 'Brand colour band'], ['gradient', 'Gradient band'], ['none', 'No band']] }) : '') +
           fld('Corner roundness (px)', 'radius', 'range', { min: 0, max: 32 }) + logoField(d) + fld('Animated bell', 'show_bell', 'check') + brandField()) +
-        acc('timing', 'Timing', d.delay + ' s after load' + (d.hide_mobile ? ' · desktop only' : ''), fld('Show after (seconds on the page)', 'delay', 'range', { min: 0, max: 60 }) +
-          fld('Hide on mobile phones', 'hide_mobile', 'check') + '<p class="hint">Phones skip this popup; the lead popup still shows there as usual.</p>' +
+        acc('phones', 'On phones', d.hide_mobile ? 'Hidden' : (d.mobile_layout === 'topbar' ? 'Slim bar at the top' : 'Sheet from the bottom'),
+          fld('Hide on mobile phones', 'hide_mobile', 'check') + '<p class="hint" style="margin-bottom:14px">Phones skip this popup; the lead popup still shows there as usual.</p>' +
+          (d.hide_mobile ? '' : fld('Show it as', 'mobile_layout', 'select', { options: [['sheet', 'A sheet from the bottom'], ['topbar', 'A slim bar at the very top']] }) +
+            (d.mobile_layout === 'topbar' ? fld('Text on the bar', 'mobile_text', 'text', { max: 70 }) + fld('Button on the bar', 'mobile_button', 'text', { max: 14 }) +
+              '<p class="hint">The bar sits above your store’s own top bar and moves the page down while it shows. It uses the colours from Look. iPhones that still need “Add to Home Screen” get the normal sheet with the steps.</p>' : '')) ) +
+        acc('timing', 'Timing', d.delay + ' s after load', fld('Show after (seconds on the page)', 'delay', 'range', { min: 0, max: 60 }) +
           '<p class="hint">To skip this popup and show the browser prompt directly, turn on “Skip the custom popup” in Settings.</p>') +
         acc('later', 'After “' + esc(d.later_text || 'Later') + '”', 'Hide for ' + d.later_days + ' ' + plural(d.later_days, 'day'), fld('“Later” hides it for (days)', 'later_days', 'range', { min: 0, max: 30 })) +
         '</div>';
@@ -1774,10 +1789,10 @@
     $('ppPreviewCol').innerHTML = '<div class="hd flat"><h3>Live on your <em>store.</em></h3><div class="r"><div class="seg">' +
       '<button data-dev="desktop"' + (ppMobile ? '' : ' class="active"') + '>Desktop</button><button data-dev="phone"' + (ppMobile ? ' class="active"' : '') + '>Mobile</button></div></div></div>' +
       '<div id="ppPreview">' + previewHtml(pp(), ppKind, ppData.store_logo, ppMobile) + '</div>' +
-      '<p class="hint" style="margin-top:10px">' + (ppKind === 'lead' ? 'Shown after the subscribe step. On phones it opens as a sheet from the bottom; the number is saved before anything else happens.' : 'On phones every layout opens as a sheet from the bottom. Allow opens the browser’s own permission prompt.') + '</p>';
+      '<p class="hint" style="margin-top:10px">' + (ppKind === 'lead' ? 'Shown after the subscribe step. On phones it opens as a sheet from the bottom; the number is saved before anything else happens.' : 'On phones it opens as a sheet from the bottom, or as a slim bar at the top if you choose that under “On phones”. Allow opens the browser’s own permission prompt.') + '</p>';
   }
   function refreshPreview() { var el = $('ppPreview'); if (el) el.innerHTML = previewHtml(pp(), ppKind, ppData.store_logo, ppMobile); }
-  var RERENDER = { layout: 1, collect: 1, enabled: 1, trigger: 1, game: 1, reward_mode: 1, reward_type: 1, consent_template: 1 };
+  var RERENDER = { layout: 1, collect: 1, enabled: 1, trigger: 1, game: 1, reward_mode: 1, reward_type: 1, consent_template: 1, mobile_layout: 1, hide_mobile: 1 };
   // Summary text in an accordion header that should follow the field live.
   function refreshSummaries() {
     var d = pp();
@@ -1806,6 +1821,8 @@
     }
     var lab = $('popupEditor').querySelector('[data-pp-val="' + key + '"]'); if (lab) lab.textContent = el.value;
     markDirty(); renderFlow(); refreshSummaries();
+    // A phone setting: show the phone preview, so the change is visible.
+    if ((key === 'mobile_layout' || key === 'hide_mobile' || key === 'mobile_text' || key === 'mobile_button') && !ppMobile) { ppMobile = true; renderPreviewCol(); }
     if (RERENDER[key]) renderEditor(); else refreshPreview();
   });
   $('popupEditor').addEventListener('change', function (e) {

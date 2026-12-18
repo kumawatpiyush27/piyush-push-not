@@ -116,3 +116,18 @@ test('a design switch keeps the merchant consent wording', () => {
     const b = popups.applyPreset('lead', 'glass_login', Object.assign({}, a, { consent_template: 'wa' }));
     assert.strictEqual(b.consent_template, 'wa');
 });
+
+test('phone bar: off by default, only known layouts, short words kept', () => {
+    const d = popups.normalizePush({});
+    assert.equal(d.mobile_layout, 'sheet');
+    assert.equal(d.hide_mobile, false);
+    assert.ok(d.mobile_text.length > 0 && d.mobile_button.length > 0);
+    const on = popups.normalizePush({ mobile_layout: 'topbar', mobile_text: 'Get offers first', mobile_button: 'Yes' });
+    assert.equal(on.mobile_layout, 'topbar');
+    assert.equal(on.mobile_text, 'Get offers first');
+    assert.equal(on.mobile_button, 'Yes');
+    assert.equal(popups.normalizePush({ mobile_layout: 'sideways' }).mobile_layout, 'sheet');
+    const long = popups.normalizePush({ mobile_text: 'x'.repeat(300), mobile_button: 'y'.repeat(80) });
+    assert.ok(long.mobile_text.length <= 70);
+    assert.ok(long.mobile_button.length <= 14);
+});
