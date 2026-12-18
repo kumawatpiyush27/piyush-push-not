@@ -104,7 +104,8 @@ const DEFAULTS = {
     backdrop: 'blur',            // behind the popup: blur (frosted glass) | dim | clear
     logo_url: '',                // the merchant's own logo for the popup
     use_store_logo: true,        // no logo of their own: use the store's logo from Shopify
-    image_url: '',               // the picture side of "split"
+    image_url: '',               // the picture side of "split", the top of "banner"
+    image_fit: 'cover',          // banner: cover = fills the top (edges may be cropped) | whole = the whole picture, nothing cropped
     side_title: 'Your account, one tap away',   // the headline of split, offer and perks
     side_text: 'Log in to track your orders and check out faster.',   // the line under the headline of "offer"
     perks: ['Track your orders', 'Save your addresses', 'Log in without a password'],
@@ -119,6 +120,7 @@ const DEFAULTS = {
     auto_delay: 5,               // seconds after the page opens
     auto_days: 1,                // closed without logging in: show it again after this many days
     custom_html: '',             // the merchant's own HTML around the fields ({{form}})
+    use_custom: true,            // false = the HTML stays saved, but a ready-made popup shows (the merchant picked one)
     custom_css: '',
 };
 const HEX = /^#[0-9a-f]{6}$/i;
@@ -154,7 +156,7 @@ function cleanHtml(v) {
 function cleanSettings(input, base) {
     const s = Object.assign({}, DEFAULTS, base || {}), i = input || {};
     const bool = (k) => { if (i[k] !== undefined) s[k] = i[k] === true || i[k] === 'true'; };
-    ['enabled', 'replace_icon', 'consent_show', 'consent_checked', 'ask_name', 'policy_links', 'welcome_back', 'auto_show', 'use_store_logo'].forEach(bool);
+    ['enabled', 'replace_icon', 'consent_show', 'consent_checked', 'ask_name', 'policy_links', 'welcome_back', 'auto_show', 'use_store_logo', 'use_custom'].forEach(bool);
     const whole = (k, min, max) => { if (i[k] !== undefined) { const n = parseInt(i[k], 10); s[k] = Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : DEFAULTS[k]; } };
     whole('auto_delay', 0, 60); whole('auto_days', 1, 30);
     if (i.button_text !== undefined) s.button_text = clip(String(i.button_text), 24) || DEFAULTS.button_text;
@@ -175,11 +177,13 @@ function cleanSettings(input, base) {
     if (i.dial_show !== undefined && DIAL_SHOW.indexOf(i.dial_show) !== -1) s.dial_show = i.dial_show;
     if (i.logo_url !== undefined) s.logo_url = cleanUrl(i.logo_url);
     if (i.image_url !== undefined) s.image_url = cleanUrl(i.image_url);
+    if (i.image_fit !== undefined) s.image_fit = i.image_fit === 'whole' ? 'whole' : 'cover';
     if (i.side_title !== undefined) s.side_title = clip(String(i.side_title), 60);
     if (Array.isArray(i.perks)) s.perks = i.perks.map((x) => clip(String(x === null || x === undefined ? '' : x), 60)).filter(Boolean).slice(0, 3);
     if (!Array.isArray(s.perks)) s.perks = DEFAULTS.perks.slice();
     if (i.custom_html !== undefined) s.custom_html = cleanHtml(i.custom_html);
     if (i.custom_css !== undefined) s.custom_css = cleanCss(i.custom_css);
+    if (!s.custom_html) s.use_custom = true;   // nothing saved to switch off
     return s;
 }
 async function getSettings(db, storeId) {
@@ -210,13 +214,14 @@ function storefrontConfig(settings, live) {
         channels, country: settings.country, consent: settings.consent_show ? { text: settings.consent_text, checked: !!settings.consent_checked } : null, after_login: settings.after_login,
         no_code: noCode(settings, live) || undefined, shop_logo: settings.use_store_logo === false ? false : undefined,
         design: settings.design, backdrop: settings.backdrop, logo: settings.logo_url || undefined, image: settings.design === 'split' || settings.design === 'banner' ? settings.image_url || undefined : undefined,
+        fit: settings.design === 'banner' && settings.image_url && settings.image_fit === 'whole' ? 'whole' : undefined,
         side_title: side ? settings.side_title : undefined, side_text: settings.design === 'offer' ? settings.side_text || undefined : undefined,
         perks: settings.design === 'split' || settings.design === 'perks' ? settings.perks : undefined,
         button: settings.button_text !== DEFAULTS.button_text ? settings.button_text : undefined, ask_name: settings.ask_name || undefined, policies: settings.policy_links || undefined,
         dial: settings.dial_show && settings.dial_show !== DEFAULTS.dial_show ? settings.dial_show : undefined,
         welcome: settings.welcome_back ? { title: settings.welcome_title, guest: settings.welcome_guest || undefined } : undefined,
         auto: settings.auto_show ? { delay: settings.auto_delay, days: settings.auto_days } : undefined,
-        html: settings.custom_html || undefined, css: settings.custom_css || undefined };
+        html: (settings.use_custom !== false && settings.custom_html) || undefined, css: settings.custom_css || undefined };
 }
 // Whether the Shopify app has been given access to customers and orders (it writes this key).
 async function shopifyAccess(db, storeId) {

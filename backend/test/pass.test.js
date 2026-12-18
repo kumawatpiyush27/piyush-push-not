@@ -167,6 +167,31 @@ test('own HTML and CSS: scripts, handlers and frames never get stored', () => {
     assert.equal(pass.cleanSettings({ custom_html: '' }, s).custom_html, '');
 });
 
+test('banner: the picture fills the top unless the whole picture is asked for', () => {
+    const pass = require('../pass');
+    const live = { whatsapp: true };
+    const base = pass.cleanSettings({ enabled: true, design: 'banner', image_url: 'https://x.example/a.jpg' });
+    assert.equal(base.image_fit, 'cover');
+    assert.equal(pass.storefrontConfig(base, live).fit, undefined);
+    assert.equal(pass.storefrontConfig(pass.cleanSettings({ image_fit: 'whole' }, base), live).fit, 'whole');
+    assert.equal(pass.cleanSettings({ image_fit: 'anything' }, base).image_fit, 'cover');
+    assert.equal(pass.storefrontConfig(pass.cleanSettings({ image_fit: 'whole', image_url: '' }, base), live).fit, undefined, 'no picture, nothing to fit');
+    assert.equal(pass.storefrontConfig(pass.cleanSettings({ image_fit: 'whole', design: 'split' }, base), live).fit, undefined, 'only banner');
+});
+
+test('a ready-made popup can be picked while the merchant\'s own HTML stays saved', () => {
+    const pass = require('../pass');
+    const live = { whatsapp: true };
+    const on = pass.cleanSettings({ enabled: true, custom_html: '<b>x</b>{{form}}' });
+    assert.equal(on.use_custom, true, 'on unless switched off: stores that saved HTML before keep it');
+    assert.equal(pass.storefrontConfig(on, live).html, '<b>x</b>{{form}}');
+    const off = pass.cleanSettings({ use_custom: false, design: 'banner' }, on);
+    assert.equal(off.custom_html, '<b>x</b>{{form}}', 'the HTML is kept');
+    assert.equal(pass.storefrontConfig(off, live).html, undefined, 'but the storefront gets the ready-made popup');
+    assert.equal(pass.storefrontConfig(pass.cleanSettings({ use_custom: true }, off), live).html, '<b>x</b>{{form}}');
+    assert.equal(pass.cleanSettings({ custom_html: '' }, off).use_custom, true, 'nothing saved, nothing to switch off');
+});
+
 test('the storefront gets the design, and the picture side only for the split design', () => {
     const pass = require('../pass');
     const live = { whatsapp: true };

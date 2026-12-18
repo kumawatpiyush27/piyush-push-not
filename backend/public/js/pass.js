@@ -62,11 +62,12 @@
         '.d-perks .main{display:flex;flex-direction:column;justify-content:center;padding:40px 30px 20px}.d-perks .x{top:10px;right:10px;width:30px;height:30px;font-size:18px;background:#fff;color:#111827;box-shadow:0 1px 5px rgba(0,0,0,.28)}' +
         '.d-perks select,.d-perks input[type=tel],.d-perks input[type=text],.d-perks .btn{border-radius:8px}.d-perks form{display:flex;flex-direction:column}.d-perks form>.check{order:3}.d-perks form>.foot{order:4}' +
         // "banner": your picture across the top (or the logo on the button colour) and a plain, square form under it.
-        '.d-banner .card{max-width:400px;border-radius:4px;--line:#9ca3af;box-shadow:0 20px 56px rgba(0,0,0,.32)}' +
+        '.d-banner .card{max-width:400px;border-radius:4px;--line:#d5d8dd;box-shadow:0 20px 56px rgba(0,0,0,.32)}' +
         '.d-banner .side{display:flex;align-items:center;justify-content:center;height:206px;padding:20px;text-align:center;color:var(--onbrand);background-color:var(--brand);background-image:linear-gradient(160deg,rgba(255,255,255,.16),rgba(0,0,0,.2));background-size:cover;background-position:center}' +
         '.d-banner .side .logo{margin:0;max-width:230px;max-height:120px}.d-banner .side .wm{font-size:30px}' +
+        '.d-banner .side.whole{display:block;height:auto;min-height:90px;padding:0;background:var(--soft)}.d-banner .side.whole img{display:block;width:100%;height:auto;max-height:56vh;object-fit:cover}' +
         '.d-banner .main{padding:30px 44px 14px}.d-banner form{display:flex;flex-direction:column}.d-banner form>h2{font-size:22px;font-weight:500;margin-bottom:8px}.d-banner form>h2+p{font-size:13.5px}' +
-        '.d-banner .row{gap:0;margin-top:22px}.d-banner select,.d-banner input[type=tel],.d-banner input[type=text]{height:46px;border-width:1px;border-radius:2px}.d-banner .row select{width:80px;border-right:0;border-radius:2px 0 0 2px}.d-banner .row input{border-radius:0 2px 2px 0}' +
+        '.d-banner .row{gap:0;margin-top:22px;border:1px solid var(--line);border-radius:3px;overflow:hidden}.d-banner .row:focus-within{border-color:#aeb4bd}.d-banner select,.d-banner input[type=tel],.d-banner input[type=text]{height:46px;border-width:1px;border-radius:3px}.d-banner select:focus,.d-banner input:focus{border-color:#aeb4bd;box-shadow:none}.d-banner .row select{height:44px;border:0;border-right:1px solid var(--line);border-radius:0}.d-banner .row input{height:44px;border:0;border-radius:0}' +
         '.d-banner .check{justify-content:center;align-items:center;margin-top:16px}.d-banner .check input{margin:0;accent-color:var(--brand)}' +
         '.d-banner .btn{align-self:center;width:auto;min-width:150px;max-width:100%;height:44px;margin-top:22px;padding:0 28px;border-radius:3px;box-shadow:0 3px 8px rgba(0,0,0,.24)}.d-banner .foot{margin-top:24px}' +
         '.d-banner .x{top:10px;right:10px;width:30px;height:30px;font-size:18px;background:rgba(255,255,255,.92);color:#111827;box-shadow:0 1px 5px rgba(0,0,0,.28)}' +
@@ -76,9 +77,9 @@
         '.mark{width:44px;height:44px;border-radius:12px;background:var(--soft);display:flex;align-items:center;justify-content:center;color:var(--mut);margin-bottom:14px}' +
         '.logo{display:block;max-width:170px;max-height:46px;width:auto;height:auto;object-fit:contain;margin-bottom:14px}' +
         'h2{margin:0 0 6px;font-size:21px;line-height:1.25;font-weight:700;letter-spacing:-.01em;color:var(--ink);overflow-wrap:anywhere}p{margin:0;font-size:14px;line-height:1.5;color:var(--mut);overflow-wrap:anywhere}' +
-        '.row{display:flex;gap:8px;margin-top:18px}select,input[type=tel],input[type=text]{height:50px;border:1.5px solid var(--line);border-radius:12px;background:var(--field);color:var(--ink);font-size:16px;font-family:inherit;padding:0 12px;outline:none;min-width:0}' +
+        '.row{display:flex;gap:8px;margin-top:18px}select,input[type=tel],input[type=text]{height:50px;border:1px solid var(--line);border-radius:12px;background:var(--field);color:var(--ink);font-size:16px;font-family:inherit;padding:0 12px;outline:none;min-width:0}' +
         'option{color:#111827;background:#fff}input::placeholder{color:var(--dim);opacity:1}' +
-        'select{flex:none;width:92px;padding-right:4px}.row select.dial-code{width:80px}.row select.dial-country{width:66px}input[type=tel],input[type=text]{flex:1;width:100%}select:focus,input:focus{border-color:var(--link);box-shadow:0 0 0 3px color-mix(in srgb,var(--link) 22%,transparent)}' +
+        'select{flex:none;width:92px;padding-right:4px}.row select.dial-code{width:80px}.row select.dial-country{width:66px}input[type=tel],input[type=text]{flex:1;width:100%}select:focus,input:focus{border-color:#b6bbc4;border-color:color-mix(in srgb,var(--ink) 20%,var(--line))}select:focus-visible{box-shadow:0 0 0 3px color-mix(in srgb,var(--ink) 10%,transparent)}' +
         '.name{margin-top:18px}.name~.row{margin-top:10px}' +
         '.code{letter-spacing:.5em;text-align:center;font-size:24px!important;font-weight:600;padding-left:.5em!important;margin-top:18px}' +
         '.check{display:flex;gap:10px;align-items:flex-start;margin-top:14px;font-size:13px;line-height:1.45;color:var(--mut);cursor:pointer}.check input{width:18px;height:18px;margin:1px 0 0;flex:none;accent-color:var(--link)}' +
@@ -195,7 +196,12 @@
             card.appendChild(side);
         } else if (design === 'banner') {
             side = mk('div', 'side'); pic = popSafeUrl(c.image, false);
-            if (pic) { side.className = 'side pic'; side.style.backgroundImage = 'url("' + pic + '")'; }
+            if (pic && c.fit === 'whole') {
+                // The whole picture, nothing cropped: the top takes the picture's own shape.
+                side.className = 'side whole'; el = mk('img'); el.alt = ''; el.src = pic; side.appendChild(el);
+                el.onerror = (function (to) { return function () { to.className = 'side'; to.textContent = ''; brand(to); }; })(side);
+            }
+            else if (pic) { side.className = 'side pic'; side.style.backgroundImage = 'url("' + pic + '")'; }
             else brand(side);
             card.appendChild(side);
         }
@@ -318,6 +324,11 @@
   var EXAMPLE_HTML = '<div style="text-align:center">\n  <p style="font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase">Members only</p>\n  <h2>Welcome to {{brand}}</h2>\n  <p>Log in with your mobile number to track orders and check out faster.</p>\n</div>\n\n{{form}}\n\n' +
     '<p style="text-align:center;font-size:12px;margin-top:10px">By continuing you agree to our <a href="/policies/terms-of-service">Terms</a> and <a href="/policies/privacy-policy">Privacy Policy</a>.</p>';
   var EXAMPLE_CSS = '.card { border-radius: 28px; }\n.btn { border-radius: 999px; text-transform: uppercase; letter-spacing: .06em; }\nh2 { font-family: Georgia, serif; }';
+  // The merchant's own HTML shows only while it is switched on; picking a ready-made popup switches it off and keeps it.
+  function ownOn(f) { return !!f.custom_html && f.use_custom !== false; }
+  // Banner's own words, used when the merchant has not written any of their own yet.
+  var FIRST_WORDS = { title: 'Log in or sign up', subtitle: 'Enter your mobile number. We will send you a code.', button_text: 'Continue' };
+  var BANNER_WORDS = { title: 'Sign Up / Login', subtitle: 'Unlock deals you won’t want to miss!', button_text: 'Get Started' };
   function designName(key) { var d = DESIGNS.filter(function (x) { return x[0] === key; })[0]; return d ? d[1] : 'Classic'; }
 
   // One tile per popup. Each shows the real popup, small, with the merchant's own logo, text and colour (see paintMinis).
@@ -327,13 +338,32 @@
         (mini ? '<span class="ps-th mini" data-mini="' + key + '" aria-hidden="true"></span>' : '<span class="ps-th t-' + key + '" aria-hidden="true"><i></i></span>') +
         (on ? '<span class="ps-inuse">In use</span>' : '') + '<b>' + name + '</b><small>' + text + '</small></button>';
     };
-    return '<div class="ps-tiles" role="radiogroup" aria-label="Popup">' + DESIGNS.map(function (d) { return one(d[0], d[1], d[2], f.design === d[0], true); }).join('') +
-      one('custom', 'Your own HTML', f.custom_html ? 'Inside ' + designName(f.design) : 'Write the popup yourself', !!f.custom_html, !!f.custom_html) + '</div>';
+    return '<div class="ps-tiles" role="radiogroup" aria-label="Popup">' + DESIGNS.map(function (d) { return one(d[0], d[1], d[2], f.design === d[0] && !ownOn(f), true); }).join('') +
+      one('custom', 'Your own HTML', ownOn(f) ? 'Inside ' + designName(f.design) : f.custom_html ? 'Saved, not in use' : 'Write the popup yourself', ownOn(f), !!f.custom_html) + '</div>';
   }
   function urlField(id, value, placeholder) {
     var bad = value && !popSafeUrl(value, false);
     return '<input class="input" data-f="' + id + '" maxlength="480" inputmode="url" value="' + esc(value) + '" placeholder="' + placeholder + '">' +
       '<p class="ps-hint' + (bad ? ' bad' : '') + '" data-hint="' + id + '">' + (bad ? 'This link will not be used. It must start with https://' : 'Upload it in Shopify admin → Content → Files, then paste the link here.') + '</p>';
+  }
+  // A picture: upload it, paste a link, or choose one uploaded before (the picker from media.js).
+  var PICS = { image_url: ['hero', 1600, 'a wide picture works best, about 800 \u00d7 400'], logo_url: ['logo', 512, 'a see-through PNG works best'] };
+  function picField(id, value, placeholder) {
+    if (!window.RetnerMedia) return urlField(id, value, placeholder);
+    return '<input type="hidden" data-f="' + id + '" value="' + esc(value) + '"><div data-pic="' + id + '"></div>';
+  }
+  function attachPics() {
+    if (!window.RetnerMedia || !S.el || !S.form) return;
+    Array.prototype.forEach.call(S.el.querySelectorAll('[data-pic]'), function (box) {
+      var id = box.getAttribute('data-pic'), o = PICS[id];
+      window.RetnerMedia.create(box, { value: S.form[id] || '', purpose: o[0], maxSide: o[1], hint: o[2], onChange: function (url) {
+        if (!S.form || !S.el) return;
+        S.form[id] = url;
+        var hidden = S.el.querySelector('input[data-f="' + id + '"]'); if (hidden) hidden.value = url;
+        if (!S.el.contains(box)) { if (S.page === 'popup') render(); return; }   // the page was redrawn while the picture was uploading
+        paintPreview(); paintMinis();
+      } });
+    });
   }
   function codeBox(id, value, max, placeholder) {
     return '<textarea class="input ps-code" data-f="' + id + '" maxlength="' + max + '" rows="8" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="' + esc(placeholder) + '">' + esc(value) + '</textarea>' +
@@ -344,8 +374,8 @@
   // What the storefront script receives, built from the form (same names as storefrontConfig in pass.js).
   function popConfig(f) {
     var store = (S.data && S.data.store) || {};   // the store's own name and logo, as saved from Shopify
-    return { design: f.design, backdrop: f.backdrop, accent: f.accent, title: f.title, subtitle: f.subtitle, brand_name: f.brand_name || store.name || '', logo: f.logo_url || (f.use_store_logo !== false && store.logo && S.storeLogoOk === store.logo ? store.logo : ''), image: f.image_url, side_title: f.side_title, side_text: f.side_text,
-      perks: f.perks, policies: !!f.policy_links, html: f.custom_html, css: f.custom_css };
+    return { design: f.design, backdrop: f.backdrop, accent: f.accent, title: f.title, subtitle: f.subtitle, brand_name: f.brand_name || store.name || '', logo: f.logo_url || (f.use_store_logo !== false && store.logo && S.storeLogoOk === store.logo ? store.logo : ''), image: f.image_url, fit: f.image_fit, side_title: f.side_title, side_text: f.side_text,
+      perks: f.perks, policies: !!f.policy_links, html: ownOn(f) ? f.custom_html : '', css: f.custom_css };
   }
   function iconNode(size) { var d = document.createElement('div'); d.innerHTML = icon(size); return d.firstChild; }
   var SAMPLE_NUMBER = '+91 ••••••1209';
@@ -415,7 +445,7 @@
   function paintMini(th, f) {
     var key = th.getAttribute('data-mini'), root = th.shadowRoot || th.attachShadow({ mode: 'open' });
     var c = popConfig(f), css = document.createElement('style'), fit = document.createElement('div'), own, shade, card, imgs, i;
-    if (key !== 'custom') { c.design = key; c.html = ''; }
+    if (key !== 'custom') { c.design = key; c.html = ''; } else c.html = f.custom_html;
     root.textContent = '';
     css.textContent = POP_CSS + MINI_CSS; root.appendChild(css);
     if (c.css) { own = document.createElement('style'); own.textContent = popSafeCss(c.css); root.appendChild(own); }
@@ -483,7 +513,7 @@
         saveBar() +
       '</div></div>' +
       '<div class="ps-right"><div class="card ps-side"><h4>The popup shoppers see</h4>' +
-        '<div class="ps-now"><span class="ps-th mini" data-mini="' + (f.custom_html ? 'custom' : esc(f.design)) + '" aria-hidden="true"></span><div><b>' + esc(designName(f.design)) + (f.custom_html ? ' · your own HTML' : '') + '</b>' +
+        '<div class="ps-now"><span class="ps-th mini" data-mini="' + (ownOn(f) ? 'custom' : esc(f.design)) + '" aria-hidden="true"></span><div><b>' + esc(designName(f.design)) + (ownOn(f) ? ' · your own HTML' : '') + '</b>' +
         '<small>' + (f.welcome_back ? 'Welcome back is on' : 'Welcome back is off') + ' · ' + (f.auto_show ? 'opens by itself' : 'opens on a tap') + '</small></div></div>' +
         '<button class="btn o ps-wideb" type="button" data-view="passpopup">Choose the popup</button></div>' +
         '<div class="card ps-side mt"><h4>Good to know</h4><ul class="ps-list">' +
@@ -506,19 +536,20 @@
       note +
       '<div class="ps-cols mt"><div><div class="card">' +
         '<div class="ps-sec"><h3>Choose a popup</h3><p>Pick a ready-made popup, then make it yours. The preview changes as you go.</p></div>' +
-        '<div class="ps-pick">' + tiles(f) + (f.custom_html ? '<p class="ps-hint">Your own HTML is in use, so the title and text of the ready-made popup are replaced by it. Clear it below to go back.</p>' : '') + '</div>' +
+        '<div class="ps-pick">' + tiles(f) + (ownOn(f) ? '<p class="ps-hint">Your own HTML is in use, so its words show in place of the title and text. Pick any popup above to go back to a ready-made one (your HTML stays saved), or <button class="link" type="button" data-act="goto-own">change the words in your HTML</button>.</p>' : '') + '</div>' +
         (side ? row('Headline', f.design === 'offer' ? 'The big line above the form, for example “You’ve got 10% off”. Only promise an offer you really give.' : 'The line next to the form, for example “Welcome! Log in for the best deals”.',
             '<input class="input" data-f="side_title" maxlength="60" value="' + esc(f.side_title) + '" placeholder="Headline">') : '') +
         (f.design === 'offer' ? row('Line under the headline', 'One short line, for example “To claim, log in now”.', '<input class="input" data-f="side_text" maxlength="90" value="' + esc(f.side_text) + '">') : '') +
         (f.design === 'split' || f.design === 'perks' ? row(f.design === 'perks' ? 'Benefits' : 'Lines on the picture', f.design === 'perks' ? 'Up to three, shown one at a time, for example “Free shipping”. Leave a line empty to hide it.' : 'Up to three short lines. Leave any of them empty to hide it.',
             perks.map(function (p, n) { return '<input class="input' + (n ? ' mt-s' : '') + '" data-perk="' + n + '" maxlength="60" value="' + esc(p) + '" placeholder="Line ' + (n + 1) + '">'; }).join('')) : '') +
-        (f.design === 'split' ? row('Picture', 'Fills one side of the popup (the top on phones). Without a picture that side uses your button colour.', urlField('image_url', f.image_url, 'https://cdn.shopify.com/…/login.jpg')) : '') +
-        (f.design === 'banner' ? row('Picture', 'Shown across the top of the popup. A wide picture works best (about 800 × 400). Without a picture the top shows your logo on your button colour.', urlField('image_url', f.image_url, 'https://cdn.shopify.com/…/login.jpg')) : '') +
+        (f.design === 'split' ? row('Picture', 'Fills one side of the popup (the top on phones). Without a picture that side uses your button colour.', picField('image_url', f.image_url, 'https://cdn.shopify.com/…/login.jpg')) : '') +
+        (f.design === 'banner' ? row('Picture on top', 'Fills the whole top of the popup, edge to edge. A wide picture works best (about 800 × 400). Without a picture the top shows your logo on your button colour.', picField('image_url', f.image_url, 'https://cdn.shopify.com/…/login.jpg')) +
+          row('How the picture fits', '<b>Fill the top</b>: the picture covers the whole top; its edges can be cut off. <b>Show the whole picture</b>: nothing is cut off, and the top takes the picture’s own shape.', sel('image_fit', [['cover', 'Fill the top'], ['whole', 'Show the whole picture']], f.image_fit || 'cover')) : '') +
         row('Your store’s logo', 'Uses the logo from your Shopify store (Settings → Brand, or the logo in your theme’s header) when you add none of your own below. Turn off to show ' + ((side && f.design !== 'split') || f.design === 'banner' ? 'your brand name' : 'the login icon') + ' instead.' + (f.design === 'banner' ? ' In Banner the logo shows only when there is no picture.' : ''),
           sw('use_store_logo', f.use_store_logo !== false, 'Use my store’s logo') + (f.use_store_logo !== false && !f.logo_url ? '<p class="ps-hint">' + (store.logo && S.storeLogoOk === store.logo ? 'Found: shown in the preview.' : 'The preview cannot show it here; your store shows the logo from Shopify.') + '</p>' : '')) +
-        row('A different logo', 'Optional. A picture link used in place of the store’s logo.', urlField('logo_url', f.logo_url, 'https://cdn.shopify.com/…/logo.png')) +
-        row('Title', f.custom_html ? 'Your own HTML is in use: this shows only where it says <code>{{title}}</code>.' : 'The heading above the number field.', '<input class="input" data-f="title" maxlength="60" value="' + esc(f.title) + '">') +
-        row('Text under the title', f.custom_html ? 'Your own HTML is in use: this shows only where it says <code>{{subtitle}}</code>.' : 'One short line that says what happens next. Leave empty to hide it.', '<input class="input" data-f="subtitle" maxlength="140" value="' + esc(f.subtitle) + '">') +
+        row('A different logo', 'Optional. Upload a logo, or paste a link, to use in place of the store’s logo.', picField('logo_url', f.logo_url, 'https://cdn.shopify.com/…/logo.png')) +
+        row('Title', ownOn(f) ? 'Your own HTML is in use: this shows only where it says <code>{{title}}</code>.' : 'The heading above the number field.', '<input class="input" data-f="title" maxlength="60" value="' + esc(f.title) + '">') +
+        row('Text under the title', ownOn(f) ? 'Your own HTML is in use: this shows only where it says <code>{{subtitle}}</code>.' : 'One short line that says what happens next. Leave empty to hide it.', '<input class="input" data-f="subtitle" maxlength="140" value="' + esc(f.subtitle) + '">') +
         row('Button text', 'The button under the number, for example Continue or Submit.', '<input class="input" data-f="button_text" maxlength="24" value="' + esc(f.button_text) + '">') +
         row('Button colour', 'The button and highlights in the popup and on the account page.', '<div class="ps-inline"><input type="color" class="ps-color" data-f="accent" value="' + esc(f.accent) + '" aria-label="Button colour"><span class="mono">' + esc(f.accent) + '</span></div>') +
         row('Behind the popup', 'What shoppers see around the popup while it is open.', sel('backdrop', BACKDROPS, f.backdrop)) +
@@ -540,7 +571,8 @@
       '<div class="card mt" id="ps-own"><div class="ps-sec"><h3>Your own HTML and CSS</h3><p>For full control. Both are optional and work with every popup above.</p></div>' +
         '<div class="srow ps-wide"><div><h4>Your own HTML</h4><p>Takes the place of the icon, title and text. Write <code>{{form}}</code> where the number field and button should go; <code>{{brand}}</code>, <code>{{title}}</code> and <code>{{subtitle}}</code> are filled in for you. ' +
           'Text, pictures (https), links and <code>&lt;style&gt;</code> are kept. Scripts, forms and embedded frames are removed, because this popup handles phone numbers and login codes.</p></div>' +
-          '<div class="ctl">' + codeBox('custom_html', f.custom_html, 6000, '<h2>Welcome to {{brand}}</h2>\n{{form}}') + '</div></div>' +
+          '<div class="ctl">' + (f.custom_html && !ownOn(f) ? '<div class="note mb-s">' + U().i('info', 16) + '<div><b>Saved, but not in use.</b> A ready-made popup is showing on your store. <button class="link" type="button" data-act="use-own">Use my HTML</button></div></div>' : '') +
+            codeBox('custom_html', f.custom_html, 6000, '<h2>Welcome to {{brand}}</h2>\n{{form}}') + '</div></div>' +
         '<div class="srow ps-wide"><div><h4>Your own CSS</h4><p>Added after ours, so your rules win. Useful names: <code>.card</code> the popup, <code>.main</code> the form side, <code>.side</code> and <code>.hero</code> the headline side, <code>h2</code>, <code>p</code>, <code>input</code>, <code>.btn</code> the button, <code>.foot</code>.</p></div>' +
           '<div class="ctl">' + codeBox('custom_css', f.custom_css, 6000, '.btn { border-radius: 999px; }') + '</div></div>' +
       '</div></div>' +
@@ -552,6 +584,7 @@
     S.el.innerHTML = S.page === 'popup' ? renderPopup() : renderLogin();
     paintPreview();
     paintMinis();
+    attachPics();
     if (keepY) window.scrollTo(0, keepY);
   }
 
@@ -613,6 +646,7 @@
     });
   }
 
+  function gotoOwn() { var box = S.el.querySelector('#ps-own'); if (box && box.scrollIntoView) box.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
   function onClick(e) {
     var t = e.target.closest ? e.target.closest('[data-design]') : null;
     if (t && S.el.contains(t) && S.data) {
@@ -621,11 +655,15 @@
       if (key === 'custom') {
         // "Your own HTML" starts from the example; the box is further down the page.
         if (!S.form.custom_html) S.form.custom_html = EXAMPLE_HTML;
+        S.form.use_custom = true;
         render();
-        var box = S.el.querySelector('#ps-own'); if (box && box.scrollIntoView) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        gotoOwn();
         return;
       }
-      S.form.design = key; render();
+      // A ready-made popup: the merchant's own HTML is switched off (and kept), so the popup they picked is what shows.
+      S.form.design = key; if (S.form.custom_html) S.form.use_custom = false;
+      if (key === 'banner' && Object.keys(FIRST_WORDS).every(function (w) { return S.form[w] === FIRST_WORDS[w]; })) Object.keys(BANNER_WORDS).forEach(function (w) { S.form[w] = BANNER_WORDS[w]; });
+      render();
       var again = S.el.querySelector('[data-design="' + key + '"]'); if (again) again.focus();
       return;
     }
@@ -636,9 +674,11 @@
     if (act === 'discard') { S.form = JSON.parse(JSON.stringify(S.data.settings)); render(); }
     if (act === 'view-phone' || act === 'view-desktop') { readForm(); S.view = act === 'view-desktop' ? 'desktop' : 'phone'; render(); }
     if (act === 'screen-login' || act === 'screen-welcome') { readForm(); S.screen = act === 'screen-welcome' ? 'welcome' : 'login'; render(); }
-    if (act === 'example-custom_html') { readForm(); S.form.custom_html = EXAMPLE_HTML; render(); }
+    if (act === 'example-custom_html') { readForm(); S.form.custom_html = EXAMPLE_HTML; S.form.use_custom = true; render(); }
+    if (act === 'use-own') { readForm(); S.form.use_custom = true; render(); }
+    if (act === 'goto-own') gotoOwn();
     if (act === 'example-custom_css') { readForm(); S.form.custom_css = EXAMPLE_CSS; render(); }
-    if (act === 'clear-custom_html') { readForm(); S.form.custom_html = ''; render(); }
+    if (act === 'clear-custom_html') { readForm(); S.form.custom_html = ''; S.form.use_custom = true; render(); }
     if (act === 'clear-custom_css') { readForm(); S.form.custom_css = ''; render(); }
   }
   // Switches, lists and the colour change what the page shows (consent rows, preview): redraw, keeping what was typed.

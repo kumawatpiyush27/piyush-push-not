@@ -1049,7 +1049,7 @@ a.vz-prod:hover{border-color:var(--ink4)}
 .ps-color{width:44px;height:44px;border:1px solid var(--line2);border-radius:12px;background:#fff;padding:3px;cursor:pointer}
 .ps-chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
 .ps-dim{color:var(--ink3)}
-.mt-s{margin-top:10px}
+.mt-s{margin-top:10px}.mb-s{margin-bottom:10px}
 .ps-list{margin:0;padding-left:18px;color:var(--ink2);font-size:13px;display:grid;gap:8px}
 .ps-list code,.srow code{background:var(--sunk);border-radius:6px;padding:1px 6px;font-size:12px}
 @media (max-width:1100px){.ps-cols{grid-template-columns:minmax(0,1fr)}.ps-right{position:static}}
