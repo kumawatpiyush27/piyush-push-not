@@ -75,7 +75,7 @@ const jsonOf = (v) => { if (typeof v === 'string') { try { return JSON.parse(v);
 // ------------------------------------------------------------ settings (per store)
 const DEFAULTS = {
     enabled: false,
-    replace_icon: true,          // take over the theme's account icon and links
+    replace_icon: false,         // take over the theme's account icon and links (the merchant turns it on)
     brand_name: '',
     accent: '#111827',
     title: 'Log in or sign up',

@@ -104,6 +104,20 @@ test('daily limit: the saved number is used when it is sensible', () => {
     assert.equal(providers.dailyLimit({}), providers.DAILY_DEFAULT);
 });
 
+test('nothing is on by default: login and the account icon are both switched on by the merchant', () => {
+    const base = pass.cleanSettings(null);
+    assert.equal(base.enabled, false);
+    assert.equal(base.replace_icon, false);
+    const off = pass.storefrontConfig(base, { whatsapp: true, sms: true });
+    assert.equal(off.enabled, false);
+    assert.equal(off.replace_icon, false);
+    const icon = pass.cleanSettings({ replace_icon: true }, base);
+    assert.equal(icon.enabled, false);
+    assert.equal(pass.storefrontConfig(icon, { whatsapp: true }).enabled, false);
+    const both = pass.cleanSettings({ enabled: true }, icon);
+    assert.equal(pass.storefrontConfig(both, { whatsapp: true }).replace_icon, true);
+});
+
 // ------------------------------------------------------------ popup design settings
 test('design settings: only known designs and backdrops, https pictures, short lines', () => {
     const pass = require('../pass');

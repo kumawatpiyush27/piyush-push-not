@@ -185,6 +185,9 @@
     if (!live.whatsapp && !live.sms) {
       out += '<div class="note warn mt-s">' + U().i('clock', 16) + '<div><b>Codes cannot be sent yet.</b> The Retner team is still connecting WhatsApp and SMS for login codes. Until then the login stays hidden on your store, even when it is turned on here.</div></div>';
     }
+    if (d.settings.enabled && !d.settings.replace_icon) {
+      out += '<div class="note mt-s">' + U().i('ucheck', 16) + '<div><b>Login is on, but nothing on your store opens it yet.</b> Turn on <b>Replace the account icon</b> below, or link any menu item or button in your theme to <code>#retner-pass</code>.</div></div>';
+    }
     var sh = d.shopify || {};
     if (!sh.customers || !sh.orders) {
       out += '<div class="note mt-s">' + U().i('layers', 16) + '<div><b>' + (sh.customers ? 'Orders are' : 'Addresses and orders are') + ' not shown on the account page yet.</b> Open the Retner SmartPush app in your Shopify admin, go to <b>Login</b> and allow access to customers and orders. ' +
@@ -279,7 +282,7 @@
       '</div>' +
       '<div class="ps-cols mt"><div><div class="card">' +
         row('Turn on shopper login', 'Shows the login on your store. Needs the Retner app embed switched on in your theme.', sw('enabled', f.enabled, 'Turn on shopper login')) +
-        row('Replace the account icon', 'The account icon in your theme header becomes this icon and opens the login popup instead of Shopify’s login page. Turn off to keep your theme’s own icon; you can still open the login from any link with <code>#retner-pass</code>.',
+        row('Replace the account icon', 'Off: your theme’s own account icon and Shopify’s login page stay as they are. On: the account icon in your theme header becomes this icon and opens the login popup. Either way, any link to <code>#retner-pass</code> opens the popup.',
           '<div class="ps-inline">' + sw('replace_icon', f.replace_icon, 'Replace the account icon') + '<span class="ps-iconbox">' + icon(26) + '</span></div>') +
         row('Brand name', 'Used in the code message: “123456 is your verification code for <i>Brand</i>”.', '<input class="input" data-f="brand_name" maxlength="40" value="' + esc(f.brand_name) + '" placeholder="Your store name">') +
         row('Send the code by', 'The first channel is tried first. The shopper can also switch on the code screen.', sel('channels', ORDERS, f.channels.join(',')) + '<div class="ps-chips">' + chanChips + '</div>') +
