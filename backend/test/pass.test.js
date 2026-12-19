@@ -75,44 +75,6 @@ test('provider status: a missing required field or a switched-off channel is not
     assert.ok(providers.resolved(cfg, 'whatsapp').missing.length > 0);
 });
 
-test('Retner WhatsApp: the code goes in the body and the button, Retner errors are shown as they are', async () => {
-    const def = providers.CHANNELS.whatsapp.providers.retner;
-    assert.equal(def.fields.find((x) => x.key === 'api_key').secret, true);
-    const cfg = { whatsapp: { provider: 'retner', enabled: true, values: { api_key: secretbox.seal('Bearer sk_live_abc') } }, sms: null, email: null, test: null };
-    const r0 = providers.resolved(cfg, 'whatsapp');
-    assert.equal(r0.ready, true);
-    assert.equal(r0.values.template_name, 'shopper_login_otp');
-    assert.equal(JSON.stringify(providers.adminView(cfg)).includes('sk_live_abc'), false);
-    const real = global.fetch;
-    let seen = null, answer = { status: 200, body: { success: true, data: { message_id: 'wamid.x', status: 'sent' } } };
-    global.fetch = async (url, init) => { seen = { url, init }; return { ok: answer.status < 300, status: answer.status, text: async () => JSON.stringify(answer.body) }; };
-    try {
-        const ok = await providers.send(null, 'whatsapp', { to: '+91 98123 45678', code: '482913', brand: 'Shop', minutes: 5 }, { cfg });
-        assert.deepEqual(ok, { ok: true, provider: 'retner' });
-        assert.equal(seen.url, 'https://app.retner.ai/api/v1/messages/send-template');
-        assert.equal(seen.init.headers.Authorization, 'Bearer sk_live_abc');
-        const body = JSON.parse(seen.init.body);
-        assert.equal(body.template_name, 'shopper_login_otp');
-        assert.equal(body.to, '919812345678');
-        assert.equal(body.language_code, 'en');
-        assert.deepEqual(body.components, [{ type: 'body', parameters: [{ type: 'text', text: '482913' }] },
-            { type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: '482913' }] }]);
-        assert.equal(body.body_parameters, undefined);
-
-        cfg.whatsapp.values.copy_button = false;
-        await providers.send(null, 'whatsapp', { to: '+919812345678', code: '111222' }, { cfg });
-        assert.equal(JSON.parse(seen.init.body).components.length, 1);
-
-        answer = { status: 400, body: { success: false, error: { code: 'TEMPLATE_NOT_APPROVED', message: 'Template "shopper_login_otp" is not approved. Current status: PENDING' } } };
-        const bad = await providers.send(null, 'whatsapp', { to: '+919812345678', code: '111222' }, { cfg });
-        assert.equal(bad.ok, false);
-        assert.match(bad.error, /^TEMPLATE_NOT_APPROVED: Template "shopper_login_otp" is not approved/);
-
-        answer = { status: 200, body: { success: false, error: { code: 'MESSAGE_SEND_FAILED', message: 'Meta refused it' } } };
-        assert.equal((await providers.send(null, 'whatsapp', { to: '+919812345678', code: '111222' }, { cfg })).ok, false);
-    } finally { global.fetch = real; }
-});
-
 test('custom gateway: only public https addresses, placeholders are filled', () => {
     assert.ok(providers.safeUrl('https://api.example.com/send?x=1'));
     for (const bad of ['http://api.example.com/send', 'https://localhost/send', 'https://127.0.0.1/send', 'https://10.0.0.8/x', 'https://[::1]/x', 'https://box.internal/x', 'ftp://example.com', 'not a url']) {

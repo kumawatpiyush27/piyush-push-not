@@ -26,23 +26,13 @@ const CHANNELS = {
     whatsapp: {
         label: 'WhatsApp',
         providers: {
-            retner: {
-                label: 'Retner (WhatsApp)',
-                help: 'Sends the code from your Retner WhatsApp number. Needs an API key of that Retner account, an approved template of the Authentication category in it, and wallet balance.',
-                fields: [
-                    f('api_key', 'Retner API key', { secret: true, required: true, placeholder: 'sk_live_...' }),
-                    f('template_name', 'Authentication template name', { required: true, default: 'shopper_login_otp' }),
-                    f('language', 'Template language code', { default: 'en' }),
-                    f('copy_button', 'Template has a copy-code button', { type: 'checkbox', default: true }),
-                ],
-            },
             meta_cloud: {
                 label: 'WhatsApp Cloud API (Meta)',
                 help: 'Needs an approved template of the Authentication category. The code is sent as its only variable.',
                 fields: [
-                    f('phone_number_id', 'Phone number ID', { required: true }),
+                    f('phone_number_id', 'Phone number ID', { required: true, default: '1630246273497809' }),   // the platform's own OTP number
                     f('access_token', 'Access token', { secret: true, required: true }),
-                    f('template_name', 'Authentication template name', { required: true }),
+                    f('template_name', 'Authentication template name', { required: true, default: 'shopper_login_otp' }),
                     f('language', 'Template language code', { default: 'en' }),
                     f('graph_version', 'Graph API version', { default: 'v22.0' }),
                     f('copy_button', 'Template has a copy-code button', { type: 'checkbox', default: true }),
@@ -331,23 +321,7 @@ const emailParts = (msg) => {
 };
 const fromHeader = (v, msg) => { const name = String(v.from_name || msg.brand || '').replace(/["<>\r\n]/g, '').trim(); return name ? '"' + name + '" <' + v.from + '>' : v.from; };
 
-// Retner's public API (app.retner.ai). The template is sent in Meta's own component format: the simple
-// body_parameters / button_parameters format of that API does not know the button of an Authentication template.
-const RETNER_SEND = 'https://app.retner.ai/api/v1/messages/send-template';
-
 const SENDERS = {
-    'whatsapp:retner': async (v, msg) => {
-        const components = [{ type: 'body', parameters: [{ type: 'text', text: msg.code }] }];
-        if (v.copy_button !== false && v.copy_button !== 'false') components.push({ type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: msg.code }] });
-        const r = await http(RETNER_SEND, {
-            method: 'POST', headers: { Authorization: 'Bearer ' + String(v.api_key).replace(/^Bearer\s+/i, '').trim(), 'Content-Type': 'application/json' },
-            body: JSON.stringify({ template_name: v.template_name, to: String(msg.to).replace(/\D/g, ''), language_code: v.language || 'en', components }),
-        });
-        const j = jsonOf(r.text), e = j && j.error;
-        if (r.ok && j && j.success === true) return { ok: true, provider: 'retner' };
-        // Retner answers { success: false, error: { code, message } }: show that, it says what to fix.
-        return { ok: false, provider: 'retner', status: r.status, error: e && e.message ? (e.code ? e.code + ': ' : '') + String(e.message).slice(0, 300) : (r.status ? 'HTTP ' + r.status + ': ' : '') + r.text };
-    },
     'whatsapp:meta_cloud': async (v, msg) => {
         const components = [{ type: 'body', parameters: [{ type: 'text', text: msg.code }] }];
         if (v.copy_button !== false && v.copy_button !== 'false') components.push({ type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: msg.code }] });
