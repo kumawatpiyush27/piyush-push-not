@@ -411,14 +411,15 @@ async function send(db, channel, msg, opts = {}) {
         return { ok: false, provider: r.provider, error: String(e.message || e).slice(0, 200) };
     }
 }
-// "Send test" in the master admin: a real message with a sample code; the outcome is kept for the card.
+// "Send test" in the master admin: a real message with a fresh random code (it logs nobody in); the outcome is kept for the card.
 async function test(db, channel, to) {
     const cfg = await load(db);
     const target = clip(to, 200).trim();
     if (channel === 'email' ? !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(target) : !/^\+\d{8,15}$/.test(target)) {
         throw Object.assign(new Error(channel === 'email' ? 'Enter an email address.' : 'Enter the number with country code, like +919999999999.'), { status: 400 });
     }
-    const r = await send(db, channel, { to: target, code: '123456', brand: 'Retner Pass test', minutes: 5 }, { cfg });
+    const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+    const r = Object.assign({ code }, await send(db, channel, { to: target, code, brand: 'Retner Pass test', minutes: 5 }, { cfg }));
     if (cfg[channel]) { cfg[channel].last_test = { ok: !!r.ok, at: new Date().toISOString(), error: r.ok ? null : clip(r.error, 300) }; await store(db, cfg); }
     return r;
 }

@@ -149,7 +149,7 @@ function mount(app, { getPool, auth, entitlements }) {
         try {
             const db = getPool();
             const r = await providers.test(db, req.params.channel, (req.body || {}).to);
-            res.json(Object.assign({ success: true, sent: !!r.ok, provider: r.provider || null, send_error: r.ok ? null : String(r.error || 'Not sent').slice(0, 300) }, providers.adminView(await providers.load(db))));
+            res.json(Object.assign({ success: true, sent: !!r.ok, code: r.ok ? r.code : null, provider: r.provider || null, send_error: r.ok ? null : String(r.error || 'Not sent').slice(0, 300) }, providers.adminView(await providers.load(db))));
         } catch (e) { superError(res, e, 'Could not send the test'); }
     });
     app.post('/api/super/pass/test-number', auth.requireSuper, async (req, res) => {

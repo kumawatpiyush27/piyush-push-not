@@ -230,7 +230,7 @@
     S.otpBusy = ch; renderOtp();
     api('/pass/providers/' + ch + '/test', { method: 'POST', body: { to: to } }).then(function (r) {
       var sent = r.data && r.data.sent, why = r.data && r.data.send_error;
-      if (otpApply(r, '')) toast(sent ? 'Test sent to ' + to + '. The code in it is 123456.' : 'The test was not sent: ' + (why || 'unknown error'), sent ? 'ok' : 'err');
+      if (otpApply(r, '')) toast(sent ? 'Test sent to ' + to + '.' + (r.data.code ? ' The code in it is ' + r.data.code + '.' : '') : 'The test was not sent: ' + (why || 'unknown error'), sent ? 'ok' : 'err');
     }).catch(function (e) { S.otpBusy = ''; renderOtp(); quiet(e); });
   }
 

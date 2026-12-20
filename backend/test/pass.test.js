@@ -75,6 +75,18 @@ test('provider status: a missing required field or a switched-off channel is not
     assert.ok(providers.resolved(cfg, 'whatsapp').missing.length > 0);
 });
 
+test('"Send test" sends a fresh random 6-digit code, not a fixed one', async () => {
+    const cfg = { whatsapp: { provider: 'meta_cloud', enabled: true, values: { access_token: secretbox.seal('tok') } }, sms: null, email: null, test: null };
+    const db = { query: async (sql) => (/^SELECT/.test(sql) ? { rows: [{ value: cfg }] } : { rows: [] }) };
+    const real = global.fetch, seen = [];
+    global.fetch = async (url, init) => { seen.push(JSON.parse(init.body).template.components[0].parameters[0].text); return { ok: true, status: 200, text: async () => '{}' }; };
+    try {
+        const codes = new Set();
+        for (let i = 0; i < 6; i++) { const r = await providers.test(db, 'whatsapp', '+919812345678'); assert.equal(r.ok, true); assert.match(r.code, /^\d{6}$/); assert.equal(r.code, seen[i]); codes.add(r.code); }
+        assert.ok(codes.size > 1);
+    } finally { global.fetch = real; }
+});
+
 test('custom gateway: only public https addresses, placeholders are filled', () => {
     assert.ok(providers.safeUrl('https://api.example.com/send?x=1'));
     for (const bad of ['http://api.example.com/send', 'https://localhost/send', 'https://127.0.0.1/send', 'https://10.0.0.8/x', 'https://[::1]/x', 'https://box.internal/x', 'ftp://example.com', 'not a url']) {
