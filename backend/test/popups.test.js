@@ -131,3 +131,41 @@ test('phone bar: off by default, only known layouts, short words kept', () => {
     assert.ok(long.mobile_text.length <= 70);
     assert.ok(long.mobile_button.length <= 14);
 });
+
+test('the on/off switch saves by itself: only "enabled" is sent and nothing else changes', () => {
+    // An own wording that still needs review, and one whose channels were confirmed.
+    const review = popups.normalizeLead({ enabled: true, title: 'Want 10% off?', consent_template: 'custom', consent_text: 'Keep me posted about sales and offers', delay: 12 });
+    assert.equal(review.consent_needs_review, true);
+    const confirmed = popups.normalizeLead({ consent_template: 'custom', consent_text: 'Keep me posted', consent_channels: ['email'], consent_channels_confirmed: true }, review);
+    assert.equal(confirmed.consent_needs_review, false);
+    for (const base of [review, confirmed]) {
+        const off = popups.normalizeLead({ enabled: false }, base);
+        assert.deepEqual(off, Object.assign({}, base, { enabled: false }));
+        assert.deepEqual(popups.normalizeLead({ enabled: true }, off), base);
+    }
+    const push = popups.normalizePush({ title: 'Stay in the loop', mobile_layout: 'topbar', mobile_text: 'Allow alerts' });
+    assert.deepEqual(popups.normalizePush({ enabled: !push.enabled }, push), Object.assign({}, push, { enabled: !push.enabled }));
+});
+
+test('an own consent wording confirmed once stays confirmed after it is saved and read back', async () => {
+    let row = null;
+    const db = { query: async (sql, args) => { if (/^UPDATE/.test(sql)) { row = args[1]; return { rows: [] }; } if (/^SELECT/.test(sql)) return { rows: [{ popup_settings: row, logo_url: '' }] }; return { rows: [] }; } };
+    await popups.save(db, 's1', { lead: { enabled: true, consent_template: 'custom', consent_text: 'Keep me posted' } });
+    let got = await popups.get(db, 's1');
+    assert.equal(got.lead.consent_needs_review, true, 'not confirmed yet');
+    await popups.save(db, 's1', { lead: { consent_channels: ['email'], consent_channels_confirmed: true } });
+    got = await popups.get(db, 's1');
+    assert.equal(got.lead.consent_needs_review, false);
+    assert.deepEqual(got.lead.consent_channels, ['email']);
+    // a later save that only switches the popup off keeps it, and so does another read
+    await popups.save(db, 's1', { lead: { enabled: false } });
+    got = await popups.get(db, 's1');
+    assert.equal(got.lead.enabled, false);
+    assert.equal(got.lead.consent_needs_review, false);
+    assert.deepEqual(got.lead.consent_channels, ['email']);
+    assert.equal(got.lead.consent_text, 'Keep me posted');
+    // a row whose stored channels are not valid is not trusted
+    row = JSON.stringify({ v: 3, push: {}, lead: { consent_template: 'custom', consent_text: 'x', consent_needs_review: false, consent_channels: ['fax'] } });
+    got = await popups.get(db, 's1');
+    assert.equal(got.lead.consent_needs_review, true);
+});

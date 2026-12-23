@@ -179,6 +179,13 @@ function consentOf(i, b) {
     return { consent_template: 'custom', consent_text: text, consent_channels: ['whatsapp', 'sms'], consent_needs_review: true };
 }
 
+// A saved own wording whose channels the merchant confirmed stays confirmed when the row is read back
+// (without this, every read turned it into "needs review" with WhatsApp + SMS, whatever was ticked).
+function savedConsent(l) {
+    return l && l.consent_template === 'custom' && l.consent_needs_review === false
+        ? { consent_template: 'custom', consent_text: l.consent_text, consent_channels: l.consent_channels, consent_needs_review: false } : undefined;
+}
+
 function normalizePush(input, base) {
     const i = input && typeof input === 'object' ? input : {};
     const b = Object.assign({}, PUSH_DEFAULTS, base || {});
@@ -234,7 +241,7 @@ function normalizeLead(input, base) {
 function migrate(saved) {
     if (!saved || typeof saved !== 'object') return null;
     if (saved.v === 3 && saved.push) {
-        return { brand: normalizeBrand(saved.brand || {}), push: normalizePush(saved.push), lead: normalizeLead(saved.lead || {}), icon: normalizeIcon(saved.icon || {}) };
+        return { brand: normalizeBrand(saved.brand || {}), push: normalizePush(saved.push), lead: normalizeLead(saved.lead || {}, savedConsent(saved.lead)), icon: normalizeIcon(saved.icon || {}) };
     }
     let push, lead;
     if (saved.v === 2 && saved.push) { push = normalizePush(saved.push); lead = normalizeLead(legacyLead(saved.lead)); }

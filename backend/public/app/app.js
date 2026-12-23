@@ -1572,8 +1572,21 @@
     var t = e.target.closest('[data-pp-toggle]'); if (!t) return;
     var kind = t.getAttribute('data-pp-toggle'), on = t.checked;
     if (kind === 'lead' && on && leadLocked()) { t.checked = false; showUpgradeModal('lead_popup'); return; }
-    if (!selectKind(kind)) { t.checked = !on; return; }
-    ppData[kind].enabled = on; markDirty(); renderFlow(); renderEditor();
+    // On / off saves by itself, at once: nothing else on the page (the consent line, unsaved edits) has to be ready for it.
+    var body = {}; body[kind] = { enabled: on };
+    t.disabled = true;
+    api('/my-store/popup', { method: 'POST', body: body }).then(function (r) {
+      if (!r.ok || !r.data.success) {
+        t.disabled = false; t.checked = !on;
+        if (r.data.locked) return showUpgradeModal(r.data.locked);
+        return toast(r.data.error || 'Could not save.', 'err');
+      }
+      if (ppDirty) ppData[kind].enabled = on;                       // unsaved edits in the editor stay as they are
+      else { ppData.push = r.data.push; ppData.lead = r.data.lead; if (kind !== ppKind) { ppKind = kind; ppConsentPick = null; renderGallery(); } }
+      ppData.saved = true; $('popupNotice').classList.add('hidden');
+      renderFlow(); renderEditor(); if (!ppDirty) setSaved(true);
+      toast((kind === 'lead' ? 'Lead popup' : 'Subscribe popup') + ' is ' + (on ? 'on' : 'off') + '. Shoppers see the change within 5 minutes.', 'ok');
+    });
   });
   // Brand: every design drawn in the store's own colour (picked from the logo, or chosen here).
   // Kept per browser; applying a design saves the colour into that design.
@@ -1694,7 +1707,7 @@
     if (d.consent_template === 'custom') tpls.push(['custom', 'Your own wording (needs review)']);
     var out = fld('Consent line next to the tick box', 'consent_template', 'select', { options: tpls, help: 'Shoppers agree only to the channels this line names. The box always starts unticked; that is required by law and cannot be changed.' });
     if (d.consent_template === 'custom') {
-      var pick = ppConsentPick || [];
+      var pick = ppConsentPick || (d.consent_needs_review === false ? d.consent_channels || [] : []);
       out += '<div class="note warn" style="margin:0 0 12px">' + U.i('info', 16) + '<span>Your current wording (“' + esc(d.consent_text) + '”) does not name the channels. Pick one of the lines above, or tick below exactly which channels your wording covers. You cannot save until you choose.</span></div>' +
         '<fieldset class="pp-ch"><legend>Channels this wording covers <span class="muted">(required)</span></legend>' +
         [['whatsapp', 'WhatsApp'], ['sms', 'SMS'], ['email', 'Email']].map(function (c) {
@@ -1844,7 +1857,7 @@
   });
   $('popupSave').addEventListener('click', savePopup);
   function savePopup() {
-    if (ppKind === 'lead' && pp().consent_template === 'custom') {
+    if (ppKind === 'lead' && pp().consent_template === 'custom' && !(ppConsentPick === null && pp().consent_needs_review === false && (pp().consent_channels || []).length)) {
       if (!ppConsentPick || !ppConsentPick.length) {
         var acc = $('popupEditor').querySelector('details[data-acc="consent"]'); if (acc) { acc.open = true; var f = acc.querySelector('[data-pp-ch]'); if (f) f.focus(); }
         return toast('Tick which channels your consent wording covers before saving.', 'err');

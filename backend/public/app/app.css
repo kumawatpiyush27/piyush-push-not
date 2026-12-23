@@ -908,7 +908,8 @@ input[type=range]{accent-color:var(--kd);width:100%}
 .vz-sum{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
 .vz-sum .chip .dot{margin-right:2px}
 .vz-live{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:18px;align-items:start}
-.vz-detail{position:sticky;top:86px;max-height:calc(100vh - 110px);overflow-y:auto}
+/* .card.clip hides overflow and is more specific than .vz-detail alone: name both, or the panel cannot scroll. */
+.card.clip.vz-detail{position:sticky;top:86px;max-height:calc(100vh - 110px);overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain}
 .vz-av{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;flex:none;background:var(--sunk);color:var(--ink3);font-size:12.5px;font-weight:600;letter-spacing:.02em}
 .vz-av.known{background:var(--kt);color:var(--kd)}
 .vz-av.lg{width:46px;height:46px;font-size:14px}
@@ -1023,7 +1024,7 @@ a.vz-prod:hover{border-color:var(--ink4)}
 .feed-tools .inp{height:34px}
 @media (max-width:1100px){
   .vz-live{grid-template-columns:minmax(0,1fr)}
-  .vz-detail{position:static;max-height:none}
+  .card.clip.vz-detail{position:static;max-height:none}
 }
 @media (max-width:899px){
   .vz-tl{padding:0 16px 16px}

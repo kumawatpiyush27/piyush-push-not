@@ -301,3 +301,19 @@ test('the store logo from Shopify is used unless the merchant turns it off', () 
     const off = pass.storefrontConfig(pass.cleanSettings({ enabled: true, use_store_logo: false }), { whatsapp: true });
     assert.equal(off.shop_logo, false);
 });
+
+test('account orders: the order ids tied to the contact go to the app, cleaned, newest first; a DB error gives none', async () => {
+    const pass = require('../pass');
+    const seen = [];
+    const db = { query: async (sql, args) => {
+        seen.push(sql);
+        if (/FROM push_profiles WHERE id = \$1 AND store_id = \$2/.test(sql)) return { rows: args[0] === 7 ? [{ id: 7, phone: '+919812345678' }] : [] };
+        if (/FROM push_orders WHERE profile_id = \$1/.test(sql)) { assert.equal(args[0], 7); return { rows: [{ order_id: '6001' }, { order_id: 6002 }, { order_id: 'abc' }, { order_id: null }] }; }
+        return { rows: [] };
+    } };
+    assert.deepEqual(await pass.orderIds(db, 's1', { profileId: 7 }), ['6001', '6002']);
+    assert.deepEqual(await pass.orderIds(db, 's1', { profileId: 8 }), [], 'no such contact');
+    assert.deepEqual(await pass.orderIds({ query: async () => { throw new Error('down'); } }, 's1', { profileId: 7 }), []);
+    // the exact statement the Mongo layer already handles (the contact page uses it too)
+    assert.ok(seen.includes('SELECT order_id, total_price, currency, created_at FROM push_orders WHERE profile_id = $1 ORDER BY created_at DESC LIMIT 20'));
+});

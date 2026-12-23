@@ -67,7 +67,7 @@ function mount(app, { getPool, auth, entitlements }) {
         try {
             const db = getPool();
             const s = await pass.requireSession(db, req.storeId, str((req.body || {}).token, 60));
-            res.json({ success: true, profile: await pass.profileView(db, req.storeId, s), session: { phone: s.phone, customer_id: s.customerId, expires_at: s.expiresAt } });
+            res.json({ success: true, profile: await pass.profileView(db, req.storeId, s), session: { phone: s.phone, customer_id: s.customerId, expires_at: s.expiresAt, order_ids: await pass.orderIds(db, req.storeId, s) } });
         } catch (e) { sendError(res, e); }
     });
     app.post('/my-store/pass/name', appOnly, async (req, res) => {

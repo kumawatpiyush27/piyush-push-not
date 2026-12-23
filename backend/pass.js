@@ -306,6 +306,18 @@ async function profileView(db, storeId, session) {
     };
 }
 
+// Shopify orders that this store's order webhooks tied to the same contact (the order carried their phone or email),
+// newest first. The orders may sit on another Shopify customer (one known by email, with the phone only on the address).
+// The app shows only those that really carry the phone or the email the shopper has proven.
+async function orderIds(db, storeId, session) {
+    try {
+        const p = await profileRow(db, storeId, session.profileId);
+        if (!p) return [];
+        const { rows } = await db.query('SELECT order_id, total_price, currency, created_at FROM push_orders WHERE profile_id = $1 ORDER BY created_at DESC LIMIT 20', [p.id]);
+        return rows.map((r) => String(r.order_id || '')).filter((id) => /^\d{1,20}$/.test(id));
+    } catch (e) { console.error('Pass order ids:', e.message); return []; }
+}
+
 // ------------------------------------------------------------ codes
 async function limits(db, storeId, target, ip, daily) {
     if (ip && !(await rl.allowShared(db, 'pass:ip:' + storeId + ':' + ip, { windowMs: 600000, max: 20 }))) return 'Too many tries from this network. Please wait a few minutes.';
@@ -532,4 +544,4 @@ async function loginHistory(db, storeId, profileId) {
 }
 
 module.exports = { DEFAULTS, DESIGNS, BACKDROPS, cleanUrl, cleanCss, cleanHtml, LOGIN_CHANNELS, OTP_TTL_MS, RESEND_MS, MAX_TRIES, ensureTables, getSettings, saveSettings, cleanSettings, storefrontConfig, liveChannels, canRun, shopifyAccess, setShopifyAccess,
-    requestOtp, verifyLogin, quickLogin, noCode, storeInfo, verifyEmail, countEvent, COUNT_KINDS, updateName, linkCustomer, sessionOf, requireSession, logout, profileView, loginHistory, stats, purge, _codeHash: codeHash };
+    requestOtp, verifyLogin, quickLogin, noCode, storeInfo, verifyEmail, countEvent, COUNT_KINDS, updateName, linkCustomer, sessionOf, requireSession, logout, profileView, orderIds, loginHistory, stats, purge, _codeHash: codeHash };
