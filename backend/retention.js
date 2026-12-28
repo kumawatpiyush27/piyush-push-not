@@ -18,7 +18,7 @@ async function purge(db, { now = new Date() } = {}) {
     out.webhook_deliveries = n(await db.query('DELETE FROM webhook_deliveries WHERE created_at < $1', [before(KEEP.webhook_events)]).catch((e) => { ignoreMissing(e); }));
     out.webhook_events = n(await db.query('DELETE FROM webhook_events WHERE created_at < $1', [before(KEEP.webhook_events)]).catch((e) => { ignoreMissing(e); }));
     // Not 'subscribe' (once per browser, kept while the browser is).
-    out.intent_log = n(await db.query("DELETE FROM webhook_intent_log WHERE kind IN ('cart', 'checkout', 'browse', 'checkout_in', 'order') AND created_at < $1", [before(KEEP.intent_log)]).catch((e) => { ignoreMissing(e); }));
+    out.intent_log = n(await db.query("DELETE FROM webhook_intent_log WHERE kind IN ('cart', 'checkout', 'browse', 'checkout_in', 'order', 'visit') AND created_at < $1", [before(KEEP.intent_log)]).catch((e) => { ignoreMissing(e); }));
     out.identity_log = n(await db.query('DELETE FROM push_identity_log WHERE at < $1', [before(KEEP.identity_log)]).catch((e) => { ignoreMissing(e); }));
     out.profile_events = n(await db.query('DELETE FROM push_profile_events WHERE at < $1', [before(KEEP.profile_events)]).catch((e) => { ignoreMissing(e); }));
     out.abandoned_checkouts = n(await db.query('DELETE FROM abandoned_checkouts WHERE updated_at < $1', [before(KEEP.abandoned_checkouts)]).catch((e) => { ignoreMissing(e); }));

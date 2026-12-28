@@ -15,6 +15,7 @@
 const LAYOUTS = ['corner', 'center', 'topbar', 'sheet', 'glass'];
 const POSITIONS = ['right', 'left'];
 const HEX = /^#[0-9a-fA-F]{6}$/;
+const smartPopups = require('./smart-popups');
 const clamp = (v, n) => String(v == null ? '' : v).trim().slice(0, n);
 
 const GAMES = ['form', 'spin', 'scratch'];
@@ -241,7 +242,7 @@ function normalizeLead(input, base) {
 function migrate(saved) {
     if (!saved || typeof saved !== 'object') return null;
     if (saved.v === 3 && saved.push) {
-        return { brand: normalizeBrand(saved.brand || {}), push: normalizePush(saved.push), lead: normalizeLead(saved.lead || {}, savedConsent(saved.lead)), icon: normalizeIcon(saved.icon || {}) };
+        return { brand: normalizeBrand(saved.brand || {}), push: normalizePush(saved.push), lead: normalizeLead(saved.lead || {}, savedConsent(saved.lead)), icon: normalizeIcon(saved.icon || {}), smart: smartPopups.normalize(saved.smart) };
     }
     let push, lead;
     if (saved.v === 2 && saved.push) { push = normalizePush(saved.push); lead = normalizeLead(legacyLead(saved.lead)); }
@@ -257,7 +258,7 @@ function migrate(saved) {
         }
     }
     const brand = normalizeBrand({ logo_url: push.logo_url || lead.logo_url || '', accent: lead.enabled ? lead.accent : push.accent });
-    return { brand, push, lead, icon: normalizeIcon({}) };
+    return { brand, push, lead, icon: normalizeIcon({}), smart: smartPopups.normalize({}) };
 }
 
 function applyPreset(kind, key, current) {
@@ -296,15 +297,16 @@ async function get(db, storeId) {
     const lead = m ? m.lead : normalizeLead({});
     const brand = m ? m.brand : normalizeBrand({ logo_url: row.logo_url && /^https:\/\//.test(row.logo_url) ? row.logo_url : '' });
     const icon = m ? m.icon : normalizeIcon({});
-    return { brand, push, lead, icon, saved: !!m, version: saved && saved.v ? saved.v : null, store_logo: row.logo_url || '' };
+    const smart = m ? m.smart : smartPopups.normalize({});
+    return { brand, push, lead, icon, smart, saved: !!m, version: saved && saved.v ? saved.v : null, store_logo: row.logo_url || '' };
 }
 
-// input: { brand }, { push }, { lead }, { icon } and/or { apply_preset: { kind, key } } (or legacy flat push fields).
+// input: { brand }, { push }, { lead }, { icon }, { smart } (see smart-popups.js) and/or { apply_preset: { kind, key } } (or legacy flat push fields).
 async function save(db, storeId, input) {
     await ensureColumn(db);
     const cur = await get(db, storeId);
     const i = input && typeof input === 'object' ? input : {};
-    let { brand, push, lead, icon } = cur;
+    let { brand, push, lead, icon, smart } = cur;
     if (i.apply_preset) {
         const ap = typeof i.apply_preset === 'string' ? { kind: 'push', key: i.apply_preset } : i.apply_preset;
         if (ap.kind === 'lead') lead = applyPreset('lead', String(ap.key), lead); else push = applyPreset('push', String(ap.key), push);
@@ -313,8 +315,9 @@ async function save(db, storeId, input) {
     if (i.push) push = normalizePush(i.push, push);
     if (i.lead) lead = normalizeLead(i.lead, lead);
     if (i.icon) icon = normalizeIcon(i.icon, icon);
+    if (i.smart) smart = smartPopups.normalize(i.smart, smart);
     if (!i.push && !i.lead && !i.brand && !i.icon && !i.apply_preset && (i.title !== undefined || i.layout !== undefined)) push = normalizePush(i, push); // legacy flat body
-    const next = { v: 3, brand, push, lead, icon };
+    const next = { v: 3, brand, push, lead, icon, smart };
     await db.query('UPDATE stores SET popup_settings = $2::jsonb WHERE store_id = $1', [storeId, JSON.stringify(next)]);
     return next;
 }
@@ -327,7 +330,7 @@ function storefrontConfig(settings) {
     // Odds stay on the server; the storefront only draws the slices.
     if (Array.isArray(lead.prizes)) lead.prizes = lead.prizes.map((p) => ({ label: p.label }));
     if (lead.reward_mode === 'unique') delete lead.reward_code;
-    return { v: 3, brand: s.brand, push: s.push, lead, icon: s.icon };
+    return { v: 3, brand: s.brand, push: s.push, lead, icon: s.icon, smart: smartPopups.storefront(s.smart, s.lead, s.brand) };
 }
 
 function publicPresets() {

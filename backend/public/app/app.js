@@ -91,11 +91,11 @@
   }
 
   // ------------------------------------------------------------ router + shell
-  var VIEWS = ['home', 'campaigns', 'creator', 'subscribers', 'segments', 'contacts', 'popups', 'integrations', 'analytics', 'visitors', 'live', 'personas', 'intent', 'identified', 'automations', 'pass', 'passpopup', 'plan', 'settings'];
-  var ALIAS = { dashboard: 'home', login: 'pass', 'shopper-login': 'pass', otp: 'pass', 'shopper-popup': 'passpopup', 'login-popup': 'passpopup', overview: 'home', campaign: 'creator', history: 'campaigns', 'automation-editor': 'automations', audiences: 'segments', upgrade: 'plan', billing: 'plan', usage: 'plan', webhooks: 'integrations', 'live-activity': 'live', persona: 'personas', 'shopper-personas': 'personas', 'high-intent': 'intent', 'identified-users': 'identified' };
-  var TITLE = { home: 'Overview', campaigns: 'Campaigns', creator: 'New campaign', automations: 'Automations', popups: 'Popups', pass: 'Shopper login', passpopup: 'Shopper popup', integrations: 'Integrations', subscribers: 'Subscribers', segments: 'Segments', contacts: 'Contacts', analytics: 'Analytics', visitors: 'Visitor overview', live: 'Live activity', personas: 'Personas', intent: 'High-intent users', identified: 'Identified users', plan: 'Plan & billing', settings: 'Settings' };
-  var GROUP = { campaigns: 'Engage', creator: 'Campaigns', automations: 'Engage', popups: 'Engage', pass: 'Engage', passpopup: 'Engage', integrations: 'Engage', subscribers: 'Audience', segments: 'Audience', contacts: 'Audience', analytics: 'Insights', visitors: 'Visitors', live: 'Visitors', personas: 'Visitors', intent: 'Visitors', identified: 'Visitors', plan: 'Account', settings: 'Account' };
-  var BNAV_GROUP = { subscribers: 'audience', segments: 'audience', contacts: 'audience', automations: 'more', popups: 'more', pass: 'more', passpopup: 'more', integrations: 'more', analytics: 'more', visitors: 'more', live: 'more', personas: 'more', intent: 'more', identified: 'more', plan: 'more', settings: 'more' };
+  var VIEWS = ['home', 'campaigns', 'creator', 'subscribers', 'segments', 'contacts', 'popups', 'integrations', 'analytics', 'visitors', 'live', 'personas', 'intent', 'identified', 'automations', 'pass', 'passpopup', 'smartpopups', 'plan', 'settings'];
+  var ALIAS = { dashboard: 'home', login: 'pass', 'shopper-login': 'pass', otp: 'pass', 'shopper-popup': 'passpopup', 'login-popup': 'passpopup', 'smart-popups': 'smartpopups', smart: 'smartpopups', overview: 'home', campaign: 'creator', history: 'campaigns', 'automation-editor': 'automations', audiences: 'segments', upgrade: 'plan', billing: 'plan', usage: 'plan', webhooks: 'integrations', 'live-activity': 'live', persona: 'personas', 'shopper-personas': 'personas', 'high-intent': 'intent', 'identified-users': 'identified' };
+  var TITLE = { home: 'Overview', campaigns: 'Campaigns', creator: 'New campaign', automations: 'Automations', popups: 'Popups', pass: 'Shopper login', passpopup: 'Shopper popup', smartpopups: 'Smart popups', integrations: 'Integrations', subscribers: 'Subscribers', segments: 'Segments', contacts: 'Contacts', analytics: 'Analytics', visitors: 'Visitor overview', live: 'Live activity', personas: 'Personas', intent: 'High-intent users', identified: 'Identified users', plan: 'Plan & billing', settings: 'Settings' };
+  var GROUP = { campaigns: 'Engage', creator: 'Campaigns', automations: 'Engage', popups: 'Engage', pass: 'Engage', passpopup: 'Engage', smartpopups: 'Engage', integrations: 'Engage', subscribers: 'Audience', segments: 'Audience', contacts: 'Audience', analytics: 'Insights', visitors: 'Visitors', live: 'Visitors', personas: 'Visitors', intent: 'Visitors', identified: 'Visitors', plan: 'Account', settings: 'Account' };
+  var BNAV_GROUP = { subscribers: 'audience', segments: 'audience', contacts: 'audience', automations: 'more', popups: 'more', pass: 'more', passpopup: 'more', smartpopups: 'more', integrations: 'more', analytics: 'more', visitors: 'more', live: 'more', personas: 'more', intent: 'more', identified: 'more', plan: 'more', settings: 'more' };
   // Dashboard view -> tab of the visitors module (js/visitors.js).
   var VISITOR_TAB = { visitors: 'overview', live: 'live', personas: 'personas', intent: 'intent', identified: 'identified' };
   var current = null;
@@ -1038,6 +1038,7 @@
     };
   });
   loaders.pass = function () { if (window.RetnerLogin) window.RetnerLogin.mount($('pass-root'), { api: api, toast: toast, page: 'login' }); };
+  loaders.smartpopups = function () { if (window.RetnerSmartPopups) window.RetnerSmartPopups.mount($('smartpopups-root'), { api: api, toast: toast }); };
   loaders.passpopup = function () { if (window.RetnerLogin) window.RetnerLogin.mount($('passpopup-root'), { api: api, toast: toast, page: 'popup' }); };
   loaders.automations = function () { if (window.RetnerAutomations) window.RetnerAutomations.mount($('automations-root'), { store: window.store, api: api }); };
 
@@ -1912,7 +1913,38 @@
     'checkout.abandoned': ['Checkout abandoned', 'Checkout started, no order.'],
     'order.placed': ['Order placed', 'Stop abandonment journeys and send a thank-you.'],
     'push.subscribed': ['Push subscribed', 'A shopper allowed notifications.'],
+    'visitor.identified': ['Visitor identified', 'A visitor gave a phone or email. Carries the page they were on, the product, the pages before it, the cart and what we read from their behaviour.'],
+    'visit.ended': ['Visit ended', 'A known contact left the store. Carries where they stopped, the likely reason, the pages, the product they cared about most and which message fits.'],
   };
+  // One webhook for each thing a known contact does, as it happens (backend/live-events.js).
+  var WH_LIVE = {
+    'page.viewed': ['Page viewed', 'Any page of the store was opened.'],
+    'product.viewed': ['Product viewed', 'A product page was opened: product, price.'],
+    'collection.viewed': ['Collection viewed', 'A collection page was opened.'],
+    'search.performed': ['Searched', 'The shopper searched the store: the words they typed.'],
+    'cart.item_added': ['Added to cart', 'A product went into the cart: product, quantity, cart value.'],
+    'cart.item_removed': ['Removed from cart', 'A product was taken out of the cart.'],
+    'cart.viewed': ['Cart viewed', 'The cart page was opened.'],
+    'checkout.started': ['Checkout started', 'The shopper reached checkout.'],
+    'checkout.contact_entered': ['Checkout: contact entered', 'Phone or email was filled in at checkout.'],
+    'checkout.address_entered': ['Checkout: address entered', 'The delivery address was filled in.'],
+    'checkout.payment_selected': ['Checkout: payment chosen', 'A payment method was picked.'],
+    'checkout.closed': ['Checkout closed', 'The checkout window was closed without an order.'],
+    'popup.shown': ['Popup shown', 'One of your popups appeared.'],
+    'popup.closed': ['Popup closed', 'The shopper closed a popup.'],
+    'popup.submitted': ['Popup submitted', 'The shopper filled in a popup.'],
+    'push.prompted': ['Push asked', 'The allow-notifications question was shown.'],
+    'push.clicked': ['Push clicked', 'The shopper opened one of your notifications.'],
+    'customer.logged_in': ['Logged in', 'The shopper signed in to their store account.'],
+    'page.engaged': ['Time on page', 'How long they stayed on a page and how far they scrolled. One per page view.'],
+    'behaviour.detected': ['Micro behaviour', 'A single moment: size chart opened, reviews read, price compared, delivery checked, exit intent and more.'],
+    'custom.event': ['Custom event', 'An event your theme sends with RetnerEvents.track().']
+  };
+  var whName = function (e) { return (WH_EVENTS[e] || WH_LIVE[e] || [e])[0]; };
+  var whBox = function (k, o, ev) {
+    return '<label class="wh-ev"><input type="checkbox" data-wh-ev="' + k + '"' + (o === WH_LIVE ? ' data-wh-live="1"' : '') + (ev.indexOf(k) !== -1 ? ' checked' : '') + '><span><b>' + esc(o[k][0]) + '</b><small>' + esc(o[k][1]) + '</small><code>' + k + '</code></span></label>';
+  };
+
   var whData = null, whEditing = null;
   loaders.integrations = function () { loadCheckouts(); loadWebhooks(); renderInbound(); };
 
@@ -2132,7 +2164,8 @@
     var list = whData.destinations || [];
     var rows = list.map(function (d) {
       return '<tr><td><b>' + esc(d.name) + '</b><br><small class="muted">' + esc(d.url) + '</small></td>' +
-        '<td>' + d.events.map(function (e) { return U.chip(esc((WH_EVENTS[e] || [e])[0]), 'data sm'); }).join(' ') + '</td>' +
+        '<td>' + d.events.filter(function (e) { return !WH_LIVE[e]; }).map(function (e) { return U.chip(esc(whName(e)), 'data sm'); }).join(' ') +
+          (function (n) { return n ? ' ' + U.chip(n + ' live event' + (n === 1 ? '' : 's'), 'ok sm') : ''; })(d.events.filter(function (e) { return WH_LIVE[e]; }).length) + '</td>' +
         '<td>' + whStatus(d) + (d.send_pii ? '' : '<br><small class="muted">No phone or email</small>') + '</td>' +
         '<td>' + (d.last_success_at ? esc(ago(d.last_success_at)) : '<span class="muted">Never</span>') + '</td>' +
         '<td class="r"><div class="wh-acts"><button class="btn sm o" data-wh-test="' + d.id + '">Send test</button> <button class="btn sm o" data-wh-log="' + d.id + '">Log</button> ' +
@@ -2152,9 +2185,10 @@
       '<div class="grid g2" style="gap:12px"><div class="field"><label>Name</label><input class="input" id="whName" maxlength="60" value="' + esc(d ? d.name : 'Retner WhatsApp') + '"></div>' +
       '<div class="field"><label>Type</label><select class="input" id="whPreset"><option value="retner"' + (!d || d.preset === 'retner' ? ' selected' : '') + '>Retner WhatsApp / SMS / email</option><option value="custom"' + (d && d.preset === 'custom' ? ' selected' : '') + '>Another platform (custom URL)</option></select></div></div>' +
       '<div class="field"><label>Webhook URL</label><input class="input" id="whUrl" maxlength="490" placeholder="https://…" value="' + esc(d ? d.url : '') + '"><div class="help">Public https only.</div></div>' +
-      '<div class="field"><label>Events</label><div class="wh-events">' + Object.keys(WH_EVENTS).map(function (k) {
-        return '<label class="wh-ev"><input type="checkbox" data-wh-ev="' + k + '"' + (ev.indexOf(k) !== -1 ? ' checked' : '') + '><span><b>' + esc(WH_EVENTS[k][0]) + '</b><small>' + esc(WH_EVENTS[k][1]) + '</small><code>' + k + '</code></span></label>';
-      }).join('') + '</div></div>' +
+      '<div class="field"><label>Events</label><div class="wh-events">' + Object.keys(WH_EVENTS).map(function (k) { return whBox(k, WH_EVENTS, ev); }).join('') + '</div></div>' +
+      '<div class="field"><div class="wh-live-hd"><label>Live events</label><button class="btn sm o" type="button" id="whLiveAll">Tick all</button></div>' +
+      '<div class="help" style="margin:0 0 8px">One webhook for each thing a known contact does on the store, sent as it happens, so the other platform can start its own journeys. Only for contacts who agreed to be messaged. A visitor who is still anonymous is not sent; when they give their details, “Visitor identified” carries what they did before.</div>' +
+      '<div class="wh-events">' + Object.keys(WH_LIVE).map(function (k) { return whBox(k, WH_LIVE, ev); }).join('') + '</div></div>' +
       '<label class="chk"><span>Include phone and email <small class="muted">(only for channels the shopper agreed to)</small></span><span class="switch"><input type="checkbox" id="whPii"' + (!d || d.send_pii ? ' checked' : '') + '><span></span></span></label>' +
       '<div style="margin-top:14px"><button class="btn k" type="button" id="whSave">' + (d ? 'Save' : 'Add destination') + '</button></div></div>';
     box.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -2207,6 +2241,13 @@
     var t = e.target;
     if (t.closest('[data-wh-new]')) return openWhForm(null);
     if (t.closest('#whCancel')) { $('whForm').classList.add('hidden'); whEditing = null; return; }
+    if (t.closest('#whLiveAll')) {
+      var lv = $('whForm').querySelectorAll('[data-wh-live]'), allOn = true;
+      lv.forEach(function (c) { if (!c.checked) allOn = false; });
+      lv.forEach(function (c) { c.checked = !allOn; });
+      t.closest('#whLiveAll').textContent = allOn ? 'Tick all' : 'Clear all';
+      return;
+    }
     if (t.closest('#whSave')) return saveWh();
     if (t.closest('#whSecretHide')) { $('whSecret').classList.add('hidden'); $('whSecret').innerHTML = ''; return; }
     if (t.closest('#whCopy')) { try { navigator.clipboard.writeText($('whSecretVal').textContent); toast('Copied.', 'ok'); } catch (err) { /* ignore */ } return; }
@@ -2285,7 +2326,7 @@
 
   // ------------------------------------------------------------ command palette (⌘K)
   var cmdItems = [], cmdSel = 0;
-  var PAGE_ICON = { home: ['phone', 'tg'], campaigns: ['megaphone', 'tm'], creator: ['megaphone', 'tm'], automations: ['alarm', 'tg'], popups: ['ticket', 'tm'], pass: ['medal', 'tg'], passpopup: ['ticket', 'tm'], integrations: ['plane', 'tg'], subscribers: ['phone', 'tg'], segments: ['bottle', 'tg'], contacts: ['bag', 'tp'], analytics: ['chart', 'tg'], visitors: ['phone', 'tg'], live: ['bottle', 'tg'], personas: ['medal', 'tm'], intent: ['bag', 'tp'], identified: ['medal', 'tg'], plan: ['medal', 'tg'], settings: ['coins', 'ti'] };
+  var PAGE_ICON = { home: ['phone', 'tg'], campaigns: ['megaphone', 'tm'], creator: ['megaphone', 'tm'], automations: ['alarm', 'tg'], popups: ['ticket', 'tm'], pass: ['medal', 'tg'], passpopup: ['ticket', 'tm'], smartpopups: ['ticket', 'tm'], integrations: ['plane', 'tg'], subscribers: ['phone', 'tg'], segments: ['bottle', 'tg'], contacts: ['bag', 'tp'], analytics: ['chart', 'tg'], visitors: ['phone', 'tg'], live: ['bottle', 'tg'], personas: ['medal', 'tm'], intent: ['bag', 'tp'], identified: ['medal', 'tg'], plan: ['medal', 'tg'], settings: ['coins', 'ti'] };
   function cmdSource() {
     var out = [];
     VIEWS.forEach(function (v) { out.push({ grp: 'Go to', label: TITLE[v], hint: GROUP[v] || '', icon: PAGE_ICON[v], run: function () { showView(v); } }); });

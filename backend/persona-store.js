@@ -12,9 +12,21 @@
 // arrived after the last estimate, and once more when the visit has ended. When the
 // visitor is a known contact, the result is also written on the contact as tags
 // (persona:<key>, left:<stage>), so segments, exports and webhooks can use it.
+//
+// The estimate also carries the visitor's path (journey.js: entry page, exit
+// page, pages, products by interest, micro-behaviour). When a known, reachable
+// contact's visit ends, the whole reading goes out once as a `visit.ended`
+// webhook, so the receiving platform can pick the message.
 const personas = require('./personas');
 const visitors = require('./visitors');
 const profiles = require('./profiles');
+const journey = require('./journey');
+const webhooks = require('./webhooks');
+const intent = require('./intent');
+
+const VISIT_EVENT = 'visit.ended';
+const VISIT_LOOKBACK_MS = 48 * 3600e3;   // a visit that ended longer ago is not news any more
+const Q_WANTS = "SELECT id FROM webhook_destinations WHERE store_id = $1 AND status = 'active' AND $2 = ANY(events)";
 
 const Q_EVENTS = 'SELECT type, props, page_url, ts, sid FROM push_events WHERE store_id = $1 AND vid = $2 AND ts >= $3 ORDER BY ts DESC LIMIT 400';
 const Q_SAVE = 'UPDATE push_visitors SET persona = $3, persona_tags = $4::text[], personas = $5, persona_at = NOW(), persona_final = $6 WHERE store_id = $1 AND vid = $2';
@@ -58,6 +70,7 @@ async function estimate(db, v, { now = new Date() } = {}) {
         orders = profile ? Number(profile.orders_count) || 0 : 0;
     }
     const analysis = personas.analyze(rows, { now, source: jsonOf(v.first_source) || {}, sessions: v.sessions, orders });
+    analysis.journey = journey.read(rows, { now });
     return { analysis, profile };
 }
 
@@ -81,14 +94,47 @@ async function tagContact(db, profile, analysis) {
     return true;
 }
 
-async function refresh(db, v, { now = new Date() } = {}) {
+// Does this store have a destination that asked for visit.ended? (`cache`: one answer per run.)
+async function wantsVisit(db, storeId, cache) {
+    if (cache && cache.has(storeId)) return cache.get(storeId);
+    await webhooks.ensureTables(db);
+    const { rows } = await db.query(Q_WANTS, [storeId, VISIT_EVENT]);
+    if (cache) cache.set(storeId, rows.length > 0);
+    return rows.length > 0;
+}
+
+// visit.ended, once per finished visit of a contact who agreed to be messaged.
+async function announce(db, v, profile, analysis, { now = new Date(), wants } = {}) {
+    const lastAt = analysis.metrics.last_at;
+    if (!lastAt || new Date(now).getTime() - new Date(lastAt).getTime() > VISIT_LOOKBACK_MS) return false;
+    if (!intent.reachable(profile) || !(await wantsVisit(db, v.store_id, wants))) return false;
+    await intent.ensureTables(db);
+    if (v.identified_on === undefined) {   // the cron's pick lists do not carry it
+        const { rows } = await db.query('SELECT * FROM push_visitors WHERE store_id = $1 AND vid = $2', [v.store_id, v.vid]);
+        v = Object.assign({}, v, { identified_on: rows[0] ? rows[0].identified_on || null : null });
+    }
+    const ref = v.vid + ':' + lastAt;
+    if (!(await intent.claim(db, v.store_id, 'visit', ref, profile.id))) return false;
+    // A failed emit gives the slot back so the next run retries it.
+    try {
+        await webhooks.emit(db, v.store_id, VISIT_EVENT, Object.assign(
+            { customer: intent.customerOf(profile), visitor_id: v.vid, source: jsonOf(v.first_source) || {}, identified_on: jsonOf(v.identified_on) }, journey.payload(analysis)));
+    } catch (e) { await intent.release(db, v.store_id, 'visit', ref).catch(() => {}); throw e; }
+    return true;
+}
+
+async function refresh(db, v, { now = new Date(), wants } = {}) {
     const { analysis, profile } = await estimate(db, v, { now });
     const empty = analysis.metrics.events === 0;
     const final = empty || analysis.left || analysis.ordered;
     await db.query(Q_SAVE, [v.store_id, v.vid, empty ? null : analysis.primary, empty ? [] : analysis.tags, JSON.stringify(analysis), final]);
-    let tagged = false;
-    if (final && !empty && profile) tagged = await tagContact(db, profile, analysis);
-    return { final, tagged, primary: analysis.primary };
+    let tagged = false, sent = false;
+    if (final && !empty && profile) {
+        tagged = await tagContact(db, profile, analysis);
+        try { sent = await announce(db, v, profile, analysis, { now, wants }); }
+        catch (e) { console.error('visit.ended webhook:', v.store_id, e.message); }
+    }
+    return { final, tagged, sent, primary: analysis.primary };
 }
 
 // ------------------------------------------------------------ cron
@@ -101,14 +147,15 @@ async function run(db, { now = new Date(), limit = 400, concurrency = 6 } = {}) 
     const ended = (await db.query(Q_ENDED, [idle, since, half])).rows;
     const active = (await db.query(Q_ACTIVE, [idle, Math.max(1, limit - ended.length)])).rows;
     const list = ended.concat(active);
-    const out = { analyzed: 0, finished: 0, tagged: 0, errors: 0 };
+    const out = { analyzed: 0, finished: 0, tagged: 0, sent: 0, errors: 0 };
+    const wants = new Map();
     let next = 0;
     const worker = async () => {
         while (next < list.length) {
             const v = list[next++];
             try {
-                const r = await refresh(db, v, { now });
-                out.analyzed++; if (r.final) out.finished++; if (r.tagged) out.tagged++;
+                const r = await refresh(db, v, { now, wants });
+                out.analyzed++; if (r.final) out.finished++; if (r.tagged) out.tagged++; if (r.sent) out.sent++;
             } catch (e) { out.errors++; if (out.errors <= 3) console.error('Persona error:', v.store_id, e.message); }
         }
     };
@@ -127,6 +174,7 @@ function view(a) {
         primary: a.primary || null, concern: a.concern || null, style: a.style || null, summary: personas.summaryOf(a),
         personas: (a.personas || []).map((p) => Object.assign({}, p, { means: (personas.CATALOGUE[p.key] || {}).means || null, action: (personas.CATALOGUE[p.key] || {}).action || null, short: (personas.CATALOGUE[p.key] || {}).short || p.label })),
         focus: a.focus || null, metrics: a.metrics,
+        journey: a.journey || null, message: journey.messageFor(a),
     };
 }
 // One line for a list row. "Left" is worked out now: the saved estimate may be from while they were still browsing.
@@ -142,6 +190,9 @@ function brief(row, now = Date.now()) {
         concern: a.concern || null, style: a.style || null, stage: a.stage, stage_label: personas.stageLabel(a.stage, left), ordered: !!a.ordered, left,
         summary: personas.summaryOf(b), others: (a.personas || []).filter((p) => p.key !== a.primary).slice(0, 3).map((p) => ({ key: p.key, label: p.label, short: (personas.CATALOGUE[p.key] || {}).short || p.label, group: p.group })),
         focus: a.focus ? { title: a.focus.title, url: a.focus.url } : null,
+        entry: a.journey && a.journey.entry ? { type: a.journey.entry.type, title: a.journey.entry.title, path: a.journey.entry.path } : null,
+        exit: a.journey && a.journey.exit ? { type: a.journey.exit.type, title: a.journey.exit.title, path: a.journey.exit.path } : null,
+        message: (() => { const m = journey.messageFor(b); return m ? { type: m.type, label: m.label } : null; })(),
     };
 }
 
@@ -212,4 +263,4 @@ async function overview(db, storeId, opts = {}) {
     };
 }
 
-module.exports = { ensureColumns, estimate, forVisitor, refresh, run, attach, overview, view, brief, tagContact, MAX_ROWS };
+module.exports = { ensureColumns, estimate, forVisitor, refresh, run, attach, overview, view, brief, tagContact, announce, VISIT_EVENT, MAX_ROWS };

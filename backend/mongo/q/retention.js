@@ -13,8 +13,8 @@ module.exports = [
   ['DELETE FROM push_identity_log WHERE at < $1', del('push_identity_log', 'at')],
   ['DELETE FROM push_profile_events WHERE at < $1', del('push_profile_events', 'at')],
   ['DELETE FROM abandoned_checkouts WHERE updated_at < $1', del('abandoned_checkouts', 'updated_at')],
-  ["DELETE FROM webhook_intent_log WHERE kind IN ('cart', 'checkout', 'browse', 'checkout_in', 'order') AND created_at < $1", async ([before], ctx) => {
-    const r = await ctx.db.collection('webhook_intent_log').deleteMany({ kind: { $in: ['cart', 'checkout', 'browse', 'checkout_in', 'order'] }, created_at: { $lt: L.toDate(before) } });
+  ["DELETE FROM webhook_intent_log WHERE kind IN ('cart', 'checkout', 'browse', 'checkout_in', 'order', 'visit') AND created_at < $1", async ([before], ctx) => {
+    const r = await ctx.db.collection('webhook_intent_log').deleteMany({ kind: { $in: ['cart', 'checkout', 'browse', 'checkout_in', 'order', 'visit'] }, created_at: { $lt: L.toDate(before) } });
     return L.affected(r.deletedCount);
   }],
   ['SELECT id, store_id, merged_into, customer_id, email, phone FROM push_profiles WHERE merged_into IS NOT NULL AND (phone IS NOT NULL OR email IS NOT NULL OR customer_id IS NOT NULL) LIMIT $1', async ([limit], ctx) => {

@@ -842,6 +842,7 @@ input[type=range]{accent-color:var(--kd);width:100%}
 /* Lead popup v3: prize table, integrations page */
 .pp-prizes td{padding:6px 6px;vertical-align:middle}.pp-prizes th{padding:6px}.pp-prizes .input{height:34px;padding:0 8px;font-size:13px;min-width:0;width:100%}
 .pp-prizes td:nth-child(1){width:30%}.pp-prizes td:nth-child(3),.pp-prizes td:nth-child(4){width:16%}
+.wh-live-hd{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:4px}.wh-live-hd label{margin:0}
 .wh-events{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .wh-ev{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--line);border-radius:12px;cursor:pointer}
 .wh-ev input{margin-top:3px}.wh-ev span{display:flex;flex-direction:column;gap:2px}.wh-ev small{color:var(--ink2);font-size:12px;line-height:1.4}.wh-ev code{font-size:11px;color:var(--ink3,#8a8f98)}
@@ -1003,6 +1004,13 @@ a.vz-prod:hover{border-color:var(--ink4)}
 .pz-sum small{color:var(--ink3);font-size:12.5px}
 .pz-focus{margin:0;font-size:13px;color:var(--ink2)}
 .pz-focus a{color:inherit;text-decoration:underline;text-underline-offset:2px}
+.pz-path small{font-weight:400}
+.pz-box>.pz-act{margin:0}
+.vz-pages{display:flex;flex-direction:column;gap:6px;padding:0 24px 16px}
+.vz-pages:empty{display:none}
+.vz-pages b{font-size:13px;font-weight:500}
+.vz-pages small{color:var(--ink3);font-size:12.5px}
+.vz-pages-c{display:flex;gap:6px;flex-wrap:wrap}
 .pz-p{border:1px solid var(--line);border-radius:16px;padding:12px 14px;background:#fff}
 .pz-ph{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .pz-ph b{font-weight:500;font-size:13.5px;flex:1;min-width:120px}
@@ -1015,6 +1023,7 @@ a.vz-prod:hover{border-color:var(--ink4)}
   .pz-two{grid-template-columns:minmax(0,1fr)}
   .pz-two>div+div{border-left:0}
   .pz-box{padding:0 16px 16px}
+  .vz-pages{padding:0 16px 14px}
   .pz-reason{padding:12px 16px}
   .pz-none.pad{padding:4px 16px 18px}
   .pz-stage{grid-template-columns:30px minmax(0,104px) minmax(0,1fr) 36px;gap:8px}

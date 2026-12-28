@@ -19,11 +19,26 @@ const plans = require('./plans');
 const entitlements = require('./entitlements');
 const tips = require('./tips');
 const popups = require('./popups');
+const smartPopups = require('./smart-popups');
 const profiles = require('./profiles');
 const rewards = require('./rewards');
 const webhooks = require('./webhooks');
 const intent = require('./intent');
 const visitors = require('./visitors');
+const liveEvents = require('./live-events');
+// Live event webhooks go out now, not at the next cron (every 5 minutes): one
+// delivery run per store at a time, a second after the events were queued.
+const liveRuns = new Set();
+function deliverLive(storeId) {
+    if (!storeId || liveRuns.has(storeId)) return;
+    liveRuns.add(storeId);
+    const t = setTimeout(() => {
+        webhooks.deliverDue(getPool(), { limit: 50, onlyStore: storeId })
+            .catch((e) => console.error('Live webhook delivery:', e.message))
+            .finally(() => liveRuns.delete(storeId));
+    }, 1000);
+    if (t.unref) t.unref();
+}
 const insights = require('./visitor-insights');
 const personaStore = require('./persona-store');
 const checkouts = require('./checkouts');
@@ -336,6 +351,7 @@ app.post('/apps/push/e', express.text({ type: ['text/plain', 'application/octet-
     try {
         const r = await visitors.ingest(getPool(), storeId, body, { source: 'script', userAgent: req.get('user-agent') });
         res.status(r.error ? 400 : 204).end();
+        if (r.live) deliverLive(storeId);
     } catch (e) { console.error('Collector error:', e.message); res.status(500).end(); }
 });
 
@@ -844,6 +860,8 @@ app.get('/my-store/popup', async (req, res) => {
             storefront: popups.storefrontConfig(r),
             plan: ent.plan.key, can_remove_branding: ent.can_remove_branding, lead_popup_unlocked: ent.lead_popup_unlocked,
             pass: await passRoutes.storefront(getPool(), req.storeId, ent),
+            smart: r.smart, smart_catalogue: smartPopups.catalogue(), smart_ready: Object.fromEntries(smartPopups.CONCERNS.map((k) => [k, smartPopups.readiness(k, r.smart.rules[k], r.smart.facts)])),
+            smart_can_give_code: smartPopups.canGiveCode(r.lead),
         });
     } catch (e) { console.error('Popup get error:', e.message); res.status(500).json({ success: false, error: 'Could not load the popup design' }); }
 });
@@ -855,13 +873,16 @@ app.post('/my-store/popup', async (req, res) => {
         const wantsLeadOn = (b.lead && b.lead.enabled === true) || (b.apply_preset && b.apply_preset.kind === 'lead' && !(b.lead && b.lead.enabled === false));
         const ent = await entitlements.get(getPool(), req.storeId);
         if (wantsLeadOn && !ent.lead_popup_unlocked) return res.status(403).json({ success: false, error: 'The lead popup is part of the Growth plan ($29/month) and above.', locked: 'lead_popup' });
+        // Smart popups collect numbers the same way: designed on every plan, switched on from Growth up.
+        if (b.smart && b.smart.enabled === true && !ent.lead_popup_unlocked) return res.status(403).json({ success: false, error: 'Smart popups are part of the Growth plan ($29/month) and above.', locked: 'lead_popup' });
         if (!ent.can_remove_branding) {
             // "Powered by Retner" is part of Free: keep it on server-side, the editors only disable the toggle.
             if (b.push && typeof b.push === 'object') b.push.show_brand = true;
             if (b.lead && typeof b.lead === 'object') b.lead.show_brand = true;
         }
         const settings = await popups.save(getPool(), req.storeId, b);
-        res.json({ success: true, brand: settings.brand, push: settings.push, lead: settings.lead, icon: settings.icon, storefront: popups.storefrontConfig(settings) });
+        res.json({ success: true, brand: settings.brand, push: settings.push, lead: settings.lead, icon: settings.icon, storefront: popups.storefrontConfig(settings),
+            smart: settings.smart, smart_ready: Object.fromEntries(smartPopups.CONCERNS.map((k) => [k, smartPopups.readiness(k, settings.smart.rules[k], settings.smart.facts)])) });
     } catch (e) { console.error('Popup save error:', e.message); res.status(e.status || 500).json({ success: false, error: e.status ? e.message : 'Could not save the popup design' }); }
 });
 
@@ -905,6 +926,20 @@ app.get('/my-store/contacts/:id', async (req, res) => {
     }
     catch (e) { res.status(e.status || 500).json({ success: false, error: e.status ? e.message : 'Could not load the contact' }); }
 });
+// concern:<key> on the contact; one per concern, older ones stay.
+async function tagConcern(db, profileId, concern) {
+    const { rows } = await db.query('SELECT * FROM push_profiles WHERE id = $1', [profileId]);
+    if (!rows[0]) return;
+    const have = Array.isArray(rows[0].tags) ? rows[0].tags.map(String) : [];
+    const tag = 'concern:' + concern;
+    if (have.indexOf(tag) !== -1) return;
+    await db.query('UPDATE push_profiles SET tags = $2::text[] WHERE id = $1', [profileId, have.concat(tag)]);
+}
+// Smart popups: how often each one was shown, how many numbers and orders followed.
+app.get('/my-store/smart-popups/stats', async (req, res) => {
+    try { res.json(Object.assign({ success: true }, await smartPopups.stats(getPool(), req.storeId, req.query.days))); }
+    catch (e) { console.error('Smart popup stats error:', e.message); res.status(500).json({ success: false, error: 'Could not load the results' }); }
+});
 // Storefront lead (popup phone/email) and login identification, relayed by the Shopify app with its app token.
 app.post('/my-store/lead', async (req, res) => {
     try {
@@ -923,10 +958,15 @@ app.post('/my-store/lead', async (req, res) => {
         // Consent wording and channels come from the saved popup, not from the browser.
         const settings = await popups.get(db, req.storeId);
         const lead = settings.lead;
-        const noticeVersion = [lead.preset, lead.consent_template, crypto.createHash('sha256').update(String(lead.consent_text || '')).digest('hex').slice(0, 12)].join(':');
+        // A smart popup (smart-popups.js) names the concern it answered; anything else is the lead popup.
+        const concern = typeof b.smart === 'string' && smartPopups.CONCERNS.indexOf(b.smart) !== -1 && settings.smart.enabled && settings.smart.rules[b.smart].enabled ? b.smart : null;
+        const rule = concern ? settings.smart.rules[concern] : null;
+        const variant = concern ? (b.variant === 'b' && rule.ab ? 'b' : 'a') : null;
+        const preset = concern ? 'smart_' + concern : lead.preset;
+        const noticeVersion = [preset, lead.consent_template, crypto.createHash('sha256').update(String(lead.consent_text || '')).digest('hex').slice(0, 12)].join(':');
         const r = await profiles.fromLead(db, req.storeId, {
             phone: b.phone, email: b.email, name: b.name, consent: b.consent === true || b.consent === 'true',
-            consentText: lead.consent_text, consentChannels: lead.consent_channels, noticeVersion, preset: lead.preset, game: lead.game,
+            consentText: lead.consent_text, consentChannels: lead.consent_channels, noticeVersion, preset, game: concern ? null : lead.game,
             endpoint: b.endpoint, customerId: b.customer_id, country: b.country || lead.country, page: b.page,
             ip: b.client_ip, userAgent: b.user_agent, eventTs: b.event_ts,
             visitorProfileId: visitors.validVid(b.vid) ? await visitors.profileOf(db, req.storeId, b.vid) : null,
@@ -936,16 +976,24 @@ app.post('/my-store/lead', async (req, res) => {
             const link = r.weak ? visitors.setHint(db, req.storeId, b.vid, r.phone) : visitors.afterResolve(db, req.storeId, b.vid, r.id, 'popup_lead');
             await Promise.resolve(link).catch((e) => console.error('Visitor link (lead) failed:', e.message));
         }
+        // The concern stays on the contact as a tag, so segments and the receiving platform can use it.
+        if (concern && !r.weak) await tagConcern(db, r.id, concern).catch((e) => console.error('Concern tag failed:', e.message));
         let reward = null;
-        try { reward = await rewards.issue(db, req.storeId, lead, { profileId: r.id }); }
-        catch (e) { console.error('Reward issue error:', e.message); }
+        // A smart popup gives the lead popup's reward only where the merchant asked for it.
+        // (A smart popup the merchant has just switched off still saves the number, without a reward.)
+        const viaSmart = typeof b.smart === 'string' && b.smart.length > 0;
+        if (concern ? (rule.ask && rule.give_code && smartPopups.canGiveCode(lead)) : !viaSmart) {
+            try { reward = await rewards.issue(db, req.storeId, lead, { profileId: r.id }); }
+            catch (e) { console.error('Reward issue error:', e.message); }
+        }
         // A code already given to that contact is not shown to another browser.
         const showReward = reward && !(r.weak && reward.reused);
         // Webhook: phone/email go out only for channels the shopper agreed to.
         const customer = { profile_id: r.id, consent: { whatsapp: r.granted.includes('whatsapp'), sms: r.granted.includes('sms'), email: r.granted.includes('email') }, verified: false };
         if (r.phone && (customer.consent.whatsapp || customer.consent.sms)) customer.phone = r.phone;
         if (r.email && customer.consent.email) customer.email = r.email;
-        const data = { customer, source: { popup: lead.preset, game: lead.game, page: typeof b.page === 'string' ? b.page.slice(0, 300) : null },
+        const data = { customer, source: concern ? { popup: 'smart', concern, variant, game: null, page: typeof b.page === 'string' ? b.page.slice(0, 300) : null }
+            : { popup: lead.preset, game: lead.game, page: typeof b.page === 'string' ? b.page.slice(0, 300) : null },
             reward: reward ? { code: reward.code, label: reward.label, type: reward.type, value: reward.value, expires_at: reward.expires_at } : null };
         webhooks.emit(db, req.storeId, 'lead.captured', data).catch((e) => console.error('Webhook emit error:', e.message));
         if (reward && !reward.reused) webhooks.emit(db, req.storeId, 'reward.claimed', data).catch((e) => console.error('Webhook emit error:', e.message));
@@ -972,15 +1020,15 @@ app.post('/my-store/rewards/synced', async (req, res) => {
 // Outgoing webhooks (see webhooks.js).
 const whErr = (res, e, msg) => res.status(e.status || 500).json({ success: false, error: e.status ? e.message : msg });
 app.get('/my-store/webhooks', async (req, res) => {
-    try { res.json({ success: true, destinations: await webhooks.list(getPool(), req.storeId), events: webhooks.EVENTS }); }
+    try { res.json({ success: true, destinations: await webhooks.list(getPool(), req.storeId), events: webhooks.EVENTS, live_events: webhooks.LIVE_NAMES }); }
     catch (e) { whErr(res, e, 'Could not load webhooks'); }
 });
 app.post('/my-store/webhooks', async (req, res) => {
-    try { res.json({ success: true, destination: await webhooks.create(getPool(), req.storeId, req.body) }); }
+    try { const destination = await webhooks.create(getPool(), req.storeId, req.body); liveEvents.forget(req.storeId); res.json({ success: true, destination }); }
     catch (e) { whErr(res, e, 'Could not add the webhook'); }
 });
 app.patch('/my-store/webhooks/:id', async (req, res) => {
-    try { res.json({ success: true, destination: await webhooks.update(getPool(), req.storeId, parseInt(req.params.id, 10), req.body) }); }
+    try { const destination = await webhooks.update(getPool(), req.storeId, parseInt(req.params.id, 10), req.body); liveEvents.forget(req.storeId); res.json({ success: true, destination }); }
     catch (e) { whErr(res, e, 'Could not save the webhook'); }
 });
 app.post('/my-store/webhooks/:id/rotate', async (req, res) => {
@@ -1067,6 +1115,7 @@ app.post('/my-store/track', async (req, res) => {
         const r = await visitors.ingest(getPool(), req.storeId, req.body, { source, userAgent: req.body && req.body.ua });
         if (r.error) return res.status(400).json({ success: false, error: r.error });
         res.json({ success: true, accepted: r.accepted, contact_id: r.profile_id || null });
+        if (r.live) deliverLive(req.storeId);
     } catch (e) { console.error('Track relay error:', e.message); res.status(500).json({ success: false, error: 'Could not save' }); }
 });
 
@@ -1594,7 +1643,7 @@ async function cronHandler(req, res) {
         catch (e) { console.error('Persona run error:', e.message); summary.personas = { error: e.message }; }
         try { summary.webhooks = await webhooks.deliverDue(getPool(), { limit: 200 }); }
         catch (e) { console.error('Webhook delivery error:', e.message); summary.webhooks = { error: e.message }; }
-        // Retention: events after 90 days, never-identified visitors after 180 (once an hour).
+        // Retention: anonymous events after 90 days, never-identified visitors after 180; a contact's events stay (once an hour).
         if (new Date().getUTCMinutes() < 5) {
             try { summary.purge = await visitors.purge(getPool()); summary.purge.checkouts = await checkouts.purge(getPool()); summary.purge.other = await retention.purge(getPool()); }
             catch (e) { console.error('Visitor purge error:', e.message); summary.purge = { error: e.message }; }
@@ -1846,7 +1895,8 @@ app.get('/privacy', (req, res) => {
 
             <h2>4. How Long We Keep It</h2>
             <ul>
-                <li>Storefront events: 90 days. Visitors who never identified themselves: 180 days.</li>
+                <li>Storefront events of visitors who never identified themselves: 90 days; those visitors: 180 days.</li>
+                <li>Storefront events of a contact (a visitor who identified themselves): kept with the contact's profile, for as long as the profile is kept.</li>
                 <li>Third-party checkout records: 90 days; their raw webhook payloads: 30 days.</li>
                 <li>Copies of events sent to the merchant's connected tools: 30 days.</li>
                 <li>A contact's profile: while the merchant uses the app, until you ask for deletion, or until 48 hours after the merchant uninstalls it (then all of that store's data is deleted).</li>

@@ -8,11 +8,15 @@
 // to that profile, the link is written to push_identity_log, and a
 // `visitor.identified` webhook tells Retner what they looked at.
 //
-// Tables: push_visitors, push_events (90-day expiry), push_identity_log.
+// Tables: push_visitors, push_events (anonymous events expire after 90 days,
+// a known contact's events are kept), push_identity_log.
 const crypto = require('crypto');
 const profiles = require('./profiles');
 const webhooks = require('./webhooks');
+const liveEvents = require('./live-events');
 
+// Events of a visitor nobody identified are deleted after this long. Once a
+// visitor is a known contact their events are kept (see purge).
 const EVENT_RETENTION_DAYS = 90;
 const ANON_RETENTION_DAYS = 180;
 const MAX_BATCH = 50;
@@ -90,6 +94,8 @@ function ensureTables(db) {
             // Browser and operating system, for the Live activity list (visitor-insights.js).
             await db.query('ALTER TABLE push_visitors ADD COLUMN IF NOT EXISTS browser TEXT');
             await db.query('ALTER TABLE push_visitors ADD COLUMN IF NOT EXISTS os TEXT');
+            // The page (and product) the visitor was on when they gave a phone or email (journey.identifiedOn).
+            await db.query('ALTER TABLE push_visitors ADD COLUMN IF NOT EXISTS identified_on JSONB');
             await db.query('CREATE INDEX IF NOT EXISTS push_visitors_identified_idx ON push_visitors (store_id, identified_at) WHERE identified_at IS NOT NULL');
             await db.query('CREATE INDEX IF NOT EXISTS push_visitors_hint_idx ON push_visitors (store_id, contact_hint) WHERE contact_hint IS NOT NULL');
             await db.query('CREATE INDEX IF NOT EXISTS push_visitors_anon_idx ON push_visitors (last_seen_at) WHERE identified_at IS NULL');
@@ -206,6 +212,19 @@ async function profileOf(db, storeId, vid) {
 }
 
 // ------------------------------------------------------------ linking
+const Q_EVENTS = 'SELECT id, type, props, page_url, source, ts, vid FROM push_events WHERE store_id = $1 AND vid = $2 ORDER BY ts DESC LIMIT $3';
+const jsonOf = (v) => { if (typeof v !== 'string') return v || null; try { return JSON.parse(v); } catch (e) { return null; } };
+
+// Where the visitor was when they were identified: the page of their latest
+// event, and the product that page (or the visit so far) was about.
+async function markPage(db, storeId, vid) {
+    const { rows } = await db.query(Q_EVENTS, [storeId, vid, 80]);
+    const on = require('./journey').identifiedOn(rows);
+    if (!on) return null;
+    await db.query('UPDATE push_visitors SET identified_on = $3 WHERE store_id = $1 AND vid = $2', [storeId, vid, JSON.stringify(on)]);
+    return on;
+}
+
 // Links a visitor to a profile. Returns { linked, previous, first } where `first`
 // is true the first time this visitor is identified.
 async function link(db, storeId, vid, profileId, method, ref) {
@@ -232,6 +251,7 @@ async function link(db, storeId, vid, profileId, method, ref) {
             'UPDATE push_visitors SET profile_id = $3, identified_by = $4, identified_at = NOW(), last_seen_at = NOW() WHERE store_id = $1 AND vid = $2 AND identified_at IS NULL RETURNING vid',
             [storeId, vid, profileId, m]);
         first = won.length > 0;
+        if (first) await markPage(db, storeId, vid).catch((e) => console.error('Identified-on page:', e.message));
         if (!first) {
             await db.query(
                 `UPDATE push_visitors SET profile_id = $3, identified_by = CASE WHEN identified_at IS NULL THEN $4 ELSE identified_by END, identified_at = COALESCE(identified_at, NOW()), last_seen_at = NOW() WHERE store_id = $1 AND vid = $2`,
@@ -265,7 +285,19 @@ async function summary(db, storeId, vid) {
         }
     }
     const first = v ? new Date(v.first_seen_at) : null;
-    return {
+    // The page they gave their details on, the path so far, what they cared about and what we read from it.
+    let read = {};
+    try {
+        const journey = require('./journey'), personas = require('./personas');
+        const all = (await db.query(Q_EVENTS, [storeId, vid, 200])).rows;
+        const a = personas.analyze(all, { source: v ? jsonOf(v.first_source) || {} : {}, sessions: v ? v.sessions : 1 });
+        a.journey = journey.read(all);
+        read = journey.payload(a);
+        delete read.metrics;
+    } catch (e) { console.error('Visitor summary read:', e.message); }
+    return Object.assign({
+        identified_on: v ? jsonOf(v.identified_on) : null,
+    }, read, {
         visitor_id: vid,
         first_seen_at: first ? first.toISOString() : null,
         minutes_to_identify: first ? Math.max(0, Math.round((Date.now() - first.getTime()) / 60000)) : null,
@@ -274,7 +306,7 @@ async function summary(db, storeId, vid) {
         device: v ? v.device : null,
         viewed_products: viewed,
         cart,
-    };
+    });
 }
 
 async function announce(db, storeId, vid, profileId, method) {
@@ -387,24 +419,28 @@ async function ingest(db, storeId, body, { source = 'script', userAgent, now = D
             // webhook: the contact is not new, only the cookie is).
             await db.query('INSERT INTO push_identity_log (store_id, vid, from_profile, to_profile, method, ref) VALUES ($1, $2, $3, $4, $5, $6)',
                 [storeId, vid, null, rows[0].profile_id, 'returning_browser', clampStr(cid, 80)]);
+            if (!v.identified_at) await markPage(db, storeId, vid).catch((e) => console.error('Identified-on page:', e.message));
             v = await visitor(db, storeId, vid);
         }
     }
     const profileId = v.profile_id ? await profiles.canonical(db, v.profile_id) : null;
 
     let accepted = 0;
+    const fresh = [];   // newly stored events, for the live webhooks
     const toIdentify = [];
     const fromCheckoutScript = [];
     for (const e of list) {
         if (!e || (EVENT_TYPES.indexOf(e.type) === -1 && !RE_CUSTOM.test(String(e.type || '')))) continue;
         const id = typeof e.id === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(e.id) ? e.id : crypto.randomUUID();
         const props = cleanProps(e.props);
+        const stored = withoutContact(props), url = clampStr(e.url, 500), ts = clampTs(e.ts, now);
         const r = await db.query(
             `INSERT INTO push_events (id, store_id, vid, sid, profile_id, type, props, page_url, source, ts) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
              ON CONFLICT (id) DO NOTHING RETURNING id`,
-            [storeId + ':' + id, storeId, vid, sid, profileId, e.type, JSON.stringify(withoutContact(props)), clampStr(e.url, 500), source, clampTs(e.ts, now)]);
+            [storeId + ':' + id, storeId, vid, sid, profileId, e.type, JSON.stringify(stored), url, source, ts]);
         if (!r.rows.length) continue;   // duplicate delivery
         accepted++;
+        fresh.push({ id, type: e.type, props: stored, url, ts });
         // Third-party checkout steps read from the storefront data layer (GoKwik, Shopflo, …).
         if (source === 'script' && props.provider && CHECKOUT_STEP_TYPES.indexOf(e.type) !== -1) fromCheckoutScript.push({ type: e.type, props });
         if (TRUSTED_SOURCES.indexOf(source) === -1) continue;
@@ -426,7 +462,13 @@ async function ingest(db, storeId, body, { source = 'script', userAgent, now = D
         try { identified = await identify(db, storeId, vid, t.ident, t.method, t.ref); }
         catch (err) { console.error('Visitor identify failed:', err.message); }
     }
-    return { accepted, new_visitor: isNew, profile_id: identified ? identified.id : profileId };
+    // A known contact's events also go out one by one to the destinations that asked for them.
+    let live = 0;
+    if (profileId && fresh.length) {
+        try { live = await liveEvents.forward(db, storeId, { vid, sid, profileId, source, events: fresh }, { now }); }
+        catch (err) { console.error('Live events failed:', err.message); }
+    }
+    return { accepted, new_visitor: isNew, profile_id: identified ? identified.id : profileId, live };
 }
 
 // ------------------------------------------------------------ reading
@@ -470,8 +512,7 @@ async function visitorEvents(db, storeId, vid, { limit = 100 } = {}) {
     if (!validVid(vid)) return [];
     await ensureTables(db);
     const { rows } = await db.query(
-        'SELECT id, type, props, page_url, source, ts, vid FROM push_events WHERE store_id = $1 AND vid = $2 ORDER BY ts DESC LIMIT $3',
-        [storeId, vid, Math.min(200, Math.max(1, Number(limit) || 100))]);
+        Q_EVENTS, [storeId, vid, Math.min(200, Math.max(1, Number(limit) || 100))]);
     return rows.map(publicId);
 }
 
@@ -508,7 +549,8 @@ async function purge(db, { now = new Date() } = {}) {
     await ensureTables(db);
     const eventsBefore = new Date(now.getTime() - EVENT_RETENTION_DAYS * 86400000);
     const anonBefore = new Date(now.getTime() - ANON_RETENTION_DAYS * 86400000);
-    const e = await db.query('DELETE FROM push_events WHERE received_at < $1', [eventsBefore]);
+    // Only events nobody was identified for: a known contact's history is kept for as long as the contact is.
+    const e = await db.query('DELETE FROM push_events WHERE profile_id IS NULL AND received_at < $1', [eventsBefore]);
     const v = await db.query("DELETE FROM push_visitors WHERE identified_at IS NULL AND (profile_id IS NULL OR identified_by = 'push_link') AND last_seen_at < $1", [anonBefore]);
     return { events: e.rowCount || 0, visitors: v.rowCount || 0 };
 }
@@ -517,5 +559,5 @@ module.exports = {
     fromCheckout, hintOf, setHint, visitorByHint, CHECKOUT_STEP_TYPES,
     EVENT_TYPES, METHODS, TRUSTED_SOURCES, EVENT_RETENTION_DAYS, ANON_RETENTION_DAYS,
     ensureTables, validVid, isBot, clientOf, ingest, identify, afterResolve, pushLink, vidOfOrder, link, profileOf, summary,
-    timeline, identityOf, anonymous, visitorEvents, stats, purge,
+    timeline, identityOf, anonymous, visitorEvents, stats, purge, markPage,
 };

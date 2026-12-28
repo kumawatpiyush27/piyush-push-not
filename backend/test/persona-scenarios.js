@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const crypto = require('crypto');
 const visitors = require('../visitors');
 const store = require('../persona-store');
+const webhooks = require('../webhooks');
 
 const DESKTOP = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const vid = () => crypto.randomUUID();
@@ -12,6 +13,8 @@ const ev = (type, props, url) => ({ id: crypto.randomUUID(), type, ts: new Date(
 const LATER = () => new Date(Date.now() + 45 * 60000);   // the visit is over by then
 const row = async (db, s, v) => (await db.query('SELECT * FROM push_visitors WHERE store_id = $1 AND vid = $2', [s, v])).rows[0];
 const json = (v) => (typeof v === 'string' ? JSON.parse(v) : v);
+// One second apart, the last one now: the order of the pages is then certain.
+const spaced = (list) => list.map((e, i) => Object.assign(e, { ts: new Date(Date.now() - (list.length - 1 - i) * 1000).toISOString() }));
 
 // Looked at a product, added it, read the shipping policy and checked the pincode.
 const deliveryWorry = () => [ev('page_viewed', { page_type: 'product', path: '/products/whey' }), ev('product_viewed', { product_id: '11', title: 'Whey Protein', price: 1999 }),
@@ -87,6 +90,59 @@ module.exports = function scenarios(test, env, prefix) {
         assert.deepEqual([...tags].sort(), ['left:checkout', 'persona:ready_buyer', 'persona:shipping_concern', 'vip']);
         // Same result again: no second write.
         assert.equal((await store.refresh(db, await row(db, s, v), { now: LATER() })).tagged, false);
+    });
+
+    test('visitor.identified and visit.ended carry the page, the path, the persona and the message that fits', async () => {
+        const { db } = env; const s = S('visit'); const v = vid();
+        const dest = await webhooks.create(db, s, { url: 'https://hooks.example.com/retner', events: ['visitor.identified', 'visit.ended'] });
+        await visitors.ingest(db, s, { vid: v, sid: 's1', context: { utm_source: 'meta', landing: '/products/whey' }, events: spaced(deliveryWorry()) }, { userAgent: DESKTOP });
+        // Gives the number in the login popup on the product page, with consent.
+        const who = await visitors.identify(db, s, v, { phone: '9876512388', consent: { whatsapp: true }, consentText: 'Send me offers on WhatsApp.' }, 'otp_login');
+        assert.equal(who.first, true);
+        const saved = await row(db, s, v);
+        const on = json(saved.identified_on);
+        assert.equal(on.type, 'product', 'back on the product page after reading the shipping policy');
+        assert.equal(on.path, '/products/whey'); assert.equal(on.product.title, 'Whey Protein'); assert.equal(on.product_from, 'page');
+        // Still on the store: nothing is sent about the visit yet.
+        assert.equal((await store.refresh(db, saved)).sent, false);
+        const done = await store.refresh(db, await row(db, s, v), { now: LATER() });
+        assert.equal(done.final, true); assert.equal(done.sent, true);
+        assert.equal((await store.refresh(db, await row(db, s, v), { now: LATER() })).sent, false, 'once per visit');
+        const sent = {};
+        for (const d of await webhooks.deliveries(db, s, dest.id)) {
+            const { rows } = await db.query('SELECT payload FROM webhook_events WHERE id = $1', [d.event_id]);
+            sent[d.type] = json(rows[0].payload).data;
+        }
+        assert.deepEqual(Object.keys(sent).sort(), ['visit.ended', 'visitor.identified']);
+        const idn = sent['visitor.identified'];
+        assert.equal(idn.method, 'otp_login'); assert.equal(idn.customer.phone.slice(-10), '9876512388');
+        assert.equal(idn.identified_on.type, 'product'); assert.equal(idn.identified_on.product.product_id, '11');
+        assert.equal(idn.journey.entry.type, 'product'); assert.equal(idn.journey.exit.type, 'product');
+        assert.equal(idn.interest.top_product.title, 'Whey Protein'); assert.equal(idn.left, false);
+        assert.equal(idn.source.utm_source, 'meta'); assert.equal(idn.viewed_products[0].title, 'Whey Protein');
+        const end = sent['visit.ended'];
+        assert.equal(end.visitor_id, v); assert.equal(end.customer.consent.whatsapp, true);
+        assert.equal(end.stage, 'cart'); assert.equal(end.left, true); assert.equal(end.ordered, false);
+        assert.equal(end.persona.key, 'shipping_concern'); assert.deepEqual(end.left_reason, { key: 'shipping_concern', label: 'Worried about delivery' });
+        assert.equal(end.suggested_message.type, 'delivery_info'); assert.equal(end.suggested_message.product.title, 'Whey Protein');
+        assert.ok(end.personas.some((p) => p.key === 'shipping_concern' && p.reasons.length));
+        assert.deepEqual(end.journey.steps.map((x) => x.type), ['product', 'policy', 'product']);
+        assert.equal(end.micro_behaviours[0].kind, 'pincode_checked'); assert.equal(end.identified_on.type, 'product');
+        assert.equal(end.metrics.cart_value, 1999); assert.equal(end.source.utm_source, 'meta');
+        // The saved estimate carries the path for the dashboard.
+        const view = await store.forVisitor(db, s, v, { now: LATER() });
+        assert.equal(view.journey.entry.path, '/products/whey'); assert.equal(view.message.type, 'delivery_info');
+    });
+
+    test('visit.ended is not sent for a contact who did not agree to messages, or without a destination asking for it', async () => {
+        const { db } = env; const s = S('quiet'), s2 = S('nodest'); const v = vid(), v2 = vid();
+        await webhooks.create(db, s, { url: 'https://hooks.example.com/retner', events: ['visit.ended'] });
+        await visitors.ingest(db, s, { vid: v, sid: 's1', events: deliveryWorry() }, { userAgent: DESKTOP });
+        await visitors.identify(db, s, v, { phone: '9876512377' }, 'checkout_contact');
+        assert.equal((await store.refresh(db, await row(db, s, v), { now: LATER() })).sent, false);
+        await visitors.ingest(db, s2, { vid: v2, sid: 's1', events: deliveryWorry() }, { userAgent: DESKTOP });
+        await visitors.identify(db, s2, v2, { phone: '9876512366', consent: { whatsapp: true }, consentText: 'ok' }, 'otp_login');
+        assert.equal((await store.refresh(db, await row(db, s2, v2), { now: LATER() })).sent, false);
     });
 
     test('an order ends the journey: no "left", no exit reason', async () => {

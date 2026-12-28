@@ -59,7 +59,11 @@ const stageLabel = (stage, left) => (left ? STAGE_LABEL[stage] : STAGE_NOW[stage
 // What the storefront script may send as a `signal` (props.kind).
 const SIGNAL_KINDS = ['reviews_read', 'review_interaction', 'size_chart_opened', 'shipping_info_opened', 'returns_info_opened', 'payment_info_opened', 'offers_opened', 'info_opened',
     'pincode_checked', 'coupon_tried', 'variant_switched', 'quantity_raised', 'gallery_browsed', 'video_played', 'sold_out_seen', 'notify_me_clicked', 'chat_opened', 'contact_tapped',
-    'social_checked', 'wishlist_added', 'exit_intent', 'text_copied', 'rage_click', 'search_no_results', 'buy_now_clicked', 'gift_option_used', 'compare_used'];
+    'social_checked', 'wishlist_added', 'exit_intent', 'text_copied', 'rage_click', 'search_no_results', 'buy_now_clicked', 'gift_option_used', 'compare_used',
+    // the moments people leave on
+    'went_idle', 'scrolled_up_fast', 'coupon_failed', 'pincode_unserviceable', 'dead_click', 'slow_page', 'cart_emptied', 'checkout_returned'];
+// Signals that say "about to go" or "the page let them down", not what they were looking into.
+const LEAVING_KINDS = ['exit_intent', 'rage_click', 'went_idle', 'scrolled_up_fast', 'dead_click', 'slow_page', 'cart_emptied', 'checkout_returned'];
 
 // ------------------------------------------------------------ words
 // English and the Hinglish shoppers type into store search.
@@ -281,7 +285,9 @@ function features(list) {
                 const kind = String(p.kind || '');
                 if (SIGNAL_KINDS.indexOf(kind) === -1) break;
                 const s = { kind, p, t: e.t, productId: p.product_id ? String(p.product_id) : null };
-                if (s.productId) { const r = product(s.productId, p, e); r.signals.set(kind, (r.signals.get(kind) || 0) + 1); }
+                // A slow page or a quiet minute says nothing about interest in the product it happened on.
+                const about = LEAVING_KINDS.indexOf(kind) === -1 || kind === 'exit_intent' || kind === 'rage_click';
+                if (s.productId && about) { const r = product(s.productId, p, e); r.signals.set(kind, (r.signals.get(kind) || 0) + 1); }
                 f.signals.push(s);
                 break;
             }
@@ -482,6 +488,8 @@ function score(f, ctx, stage) {
                 else S.add('product_doubt', 1, 'Copied text from the product page', o('copytext', 1));
                 break;
             }
+            case 'coupon_failed': S.add('price_sensitive', 3, 'A coupon code they tried did not work', o('couponfail', 3)); break;
+            case 'pincode_unserviceable': S.add('shipping_concern', 4, 'Their pincode is not served' + on, o('nopin', 4)); break;
             case 'rage_click': S.add('search_frustrated', 2, 'Clicked the same spot again and again (something did not respond)', o('rage', 2)); break;
             case 'search_no_results': S.add('search_frustrated', 4, 'Searched' + (p.query ? ' “' + short(p.query, 30) + '”' : '') + ' and got no results', o('noresults', 5)); break;
             case 'buy_now_clicked': S.add('ready_buyer', 3, 'Clicked Buy now' + on, o('buynow', 3)); break;
@@ -494,7 +502,7 @@ function score(f, ctx, stage) {
     if (sizeMax >= 3) S.add('size_unsure', 3, 'Switched size ' + sizeMax + ' times' + (sizeProd ? ' on ' + named(sizeProd) : ''), { id: 'sizeswitch', product: sizeProd });
     if (variantMax >= 7) S.add('variant_undecided', 5, 'Changed the option ' + variantMax + ' times' + (variantProd ? ' on ' + named(variantProd) : ''), { id: 'switch', product: variantProd });
     else if (variantMax >= 4) S.add('variant_undecided', 3, 'Changed the option ' + variantMax + ' times' + (variantProd ? ' on ' + named(variantProd) : ''), { id: 'switch', product: variantProd });
-    const exits = f.signals.filter((s) => s.kind === 'exit_intent');
+    const exits = f.signals.filter((s) => s.kind === 'exit_intent' || s.kind === 'scrolled_up_fast');
 
     // ---- across concerns: someone who checked everything
     const checked = ['trust_seeker', 'shipping_concern', 'returns_concern', 'product_doubt', 'size_unsure', 'payment_concern'].filter((k) => S.by.has(k) && S.by.get(k).score >= MIN_SCORE).length;
@@ -510,7 +518,7 @@ function score(f, ctx, stage) {
     if (/^\/products\//.test(String((src.landing || '')).toLowerCase()) && f.adds > 0) S.add('ready_buyer', 1, null, { id: 'landing' });
 
     // ---- browsing with no intent
-    const deep = f.signals.filter((s) => s.kind !== 'exit_intent' && s.kind !== 'rage_click').length + f.searches.length + Object.keys(f.kinds).length;
+    const deep = f.signals.filter((s) => LEAVING_KINDS.indexOf(s.kind) === -1).length + f.searches.length + Object.keys(f.kinds).length;
     if (noCart && !f.checkout.started && stage !== 'ordered') {
         const known = viewed.filter((r) => r.activeMs > 0);
         const avg = known.length ? known.reduce((s, r) => s + r.activeMs, 0) / known.length : null;
@@ -609,4 +617,4 @@ function contactTags(a) {
     return out;
 }
 
-module.exports = { VERSION, IDLE_MIN, STALL_MIN, WINDOW_DAYS, MAX_EVENTS, MIN_SCORE, CATALOGUE, GROUPS, STAGES, STAGE_LABEL, STAGE_NOW, stageLabel, SIGNAL_KINDS, INFO_LABEL, TAG_RE, analyze, summaryOf, contactTags, features, _dur: dur };
+module.exports = { VERSION, IDLE_MIN, STALL_MIN, WINDOW_DAYS, MAX_EVENTS, MIN_SCORE, CATALOGUE, GROUPS, STAGES, STAGE_LABEL, STAGE_NOW, stageLabel, SIGNAL_KINDS, LEAVING_KINDS, INFO_LABEL, TAG_RE, analyze, summaryOf, contactTags, features, normalize, _dur: dur };

@@ -46,6 +46,8 @@
     gallery_browsed: 'Went through the photos', video_played: 'Watched the product video', sold_out_seen: 'Found it sold out', notify_me_clicked: 'Asked to be told when it is back',
     chat_opened: 'Opened the chat', contact_tapped: 'Tapped a contact link', social_checked: 'Went to the brand’s social page', wishlist_added: 'Saved for later', exit_intent: 'Was about to leave',
     text_copied: 'Copied text', rage_click: 'Clicked again and again', search_no_results: 'Search found nothing', buy_now_clicked: 'Clicked Buy now', gift_option_used: 'Used the gift option', compare_used: 'Used the compare tool',
+    went_idle: 'Went quiet for 30 seconds', scrolled_up_fast: 'Flicked back to the top (about to leave)', coupon_failed: 'A coupon code did not work', pincode_unserviceable: 'Pincode is not served',
+    dead_click: 'Clicked something that did nothing', slow_page: 'The page was slow to load', cart_emptied: 'Emptied the cart', checkout_returned: 'Came back from checkout',
   };
   var INFO_TOPIC = { ingredients: 'Ingredients', how_to_use: 'How to use', specs: 'Specifications', description: 'Description', faq: 'FAQs', benefits: 'Benefits', materials: 'Materials and care', nutrition: 'Nutrition facts', compatibility: 'Compatibility', dimensions: 'Dimensions', certification: 'Certificates' };
   var EV_PLURAL = {
@@ -190,7 +192,7 @@
   function timeline(events) {
     if (!events) return loading(3);
     if (events.error) return U().empty('', 'Could not load the activity', 'Try again in a moment.');
-    if (!events.length) return U().empty('bottle', 'No activity kept', 'Storefront events are kept for 90 days.');
+    if (!events.length) return U().empty('bottle', 'No activity kept', 'Events of visitors we do not know are kept for 90 days; a known contact keeps theirs.');
     return '<ul class="vz-tl">' + events.map(eventItem).join('') + '</ul>';
   }
 
@@ -313,7 +315,8 @@
     var c = v.contact;
     var info = '<ul class="cd-list vz-info">' +
       (c ? '<li><span>Phone</span><b>' + esc(c.phone || '—') + '</b></li><li><span>Email</span><b>' + esc(c.email || '—') + '</b></li><li><span>Consent</span>' + consentChips(c) + '</li>' +
-        '<li><span>Orders</span><b>' + num(c.orders_count) + (c.orders_count ? ' · ' + esc(money(c.total_spent, c.currency)) : '') + '</b></li><li><span>Identified by</span><b>' + esc(METHOD[v.identified_by] || v.identified_by || '—') + '</b></li>' : '') +
+        '<li><span>Orders</span><b>' + num(c.orders_count) + (c.orders_count ? ' · ' + esc(money(c.total_spent, c.currency)) : '') + '</b></li><li><span>Identified by</span><b>' + esc(METHOD[v.identified_by] || v.identified_by || '—') + '</b></li>' +
+        (v.identified_on && v.identified_on.type ? '<li><span>Identified on</span><b>' + esc(onLine(v.identified_on)) + '</b></li>' : '') : '') +
       '<li><span>Device</span><b>' + deviceLine(v) + '</b></li>' +
       '<li><span>Came from</span><b>' + esc(sourceName(v.source)) + (v.campaign ? ' · ' + esc(v.campaign) : '') + '</b></li>' +
       (v.landing ? '<li><span>Landed on</span><b>' + esc(pathOf(v.landing).slice(0, 60)) + '</b></li>' : '') +
@@ -429,7 +432,11 @@
         '<ul>' + (x.reasons || []).map(function (r) { return '<li>' + esc(r) + '</li>'; }).join('') + '</ul>' +
         (x.action ? '<p class="pz-act">' + U().i('spark', 13) + '<span>' + esc(x.action) + '</span></p>' : '') + '</div>';
     }).join('');
-    return '<div class="pz-box">' + head + focus + (list || '<p class="pz-none">No clear persona yet: nothing in the behaviour points one way.</p>') + '</div>';
+    var j = p.journey, step = function (s) { return esc(String(s.title || (s.type === 'home' ? 'Home' : s.path) || '').slice(0, 60)) + ' <small class="muted">' + esc(s.label || s.type) + '</small>'; };
+    var path = j && j.entry && j.exit ? '<ul class="cd-list pz-path"><li><span>Entered on</span><b>' + step(j.entry) + '</b></li><li><span>' + (p.ordered ? 'Last page' : p.left ? 'Left from' : 'Now on') + '</span><b>' + step(j.exit) + '</b></li>' +
+      '<li><span>Pages this visit</span><b>' + num(j.visit.pages) + (j.visit.seconds ? ' · ' + esc(durText(j.visit.seconds * 1000)) + ' active' : '') + '</b></li></ul>' : '';
+    var msg = p.message && p.message.label ? '<p class="pz-act">' + U().i('spark', 13) + '<span>Message that fits: <b>' + esc(p.message.label) + '</b>' + (p.message.why ? ' · ' + esc(p.message.why) : '') + '</span></p>' : '';
+    return '<div class="pz-box">' + head + focus + path + msg + (list || '<p class="pz-none">No clear persona yet: nothing in the behaviour points one way.</p>') + '</div>';
   }
   function personaRow(p, total, sel) {
     var ic = PERSONA_ICON[p.key] || ['bottle', 'ti'];
@@ -575,10 +582,10 @@
       path: '/my-store/visitors/identified', file: 'identified-users', search: true,
       presets: [[7, '7 days'], [30, '30 days'], [90, '90 days'], ['all', 'All time']],
       sorts: [['recent', 'Recently identified'], ['active', 'Recently active'], ['visits', 'Most visits'], ['spent', 'Top spenders']],
-      cols: [['Contact'], ['Phone & email'], ['Identified'], ['Came from'], ['Device'], ['Visits', 'r'], ['Last seen']],
+      cols: [['Contact'], ['Phone & email'], ['Identified'], ['Identified on'], ['Came from'], ['Device'], ['Visits', 'r'], ['Last seen']],
       cells: function (u) {
         return [who(u), contactCell(u),
-          '<span class="vz-two" title="' + esc(fullTime(u.identified_at)) + '"><span>' + esc(dateShort(u.identified_at)) + '</span><small>' + esc(METHOD[u.identified_by] || u.identified_by || '') + '</small></span>',
+          '<span class="vz-two" title="' + esc(fullTime(u.identified_at)) + '"><span>' + esc(dateShort(u.identified_at)) + '</span><small>' + esc(METHOD[u.identified_by] || u.identified_by || '') + '</small></span>', onCell(u.identified_on),
           '<span class="vz-two"><span>' + esc(sourceName(u.source)) + '</span>' + (u.campaign ? '<small>' + esc(String(u.campaign).slice(0, 30)) + '</small>' : '') + '</span>',
           deviceIcons(u), num(u.sessions), '<span class="muted" title="' + esc(fullTime(u.last_seen_at)) + '">' + esc(ago(u.last_seen_at)) + '</span>'];
       },
@@ -587,6 +594,27 @@
       empty: ['medal', 'No one identified in this period', 'Visitors are identified when they leave a phone or email in a popup, at checkout, by logging in or by ordering.'],
     },
   };
+  // The page a contact was on when they gave their phone or email.
+  function onWhat(o) {
+    if (!o || !o.type) return '';
+    if (o.type === 'checkout') return o.product && o.product.title ? 'Last viewed: ' + o.product.title : '';
+    return o.title || (o.type === 'home' ? '' : o.path) || '';
+  }
+  function onCell(o) {
+    if (!o || !o.type) return '<span class="muted">—</span>';
+    var what = onWhat(o);
+    return '<span class="vz-two" title="' + esc(o.path || '') + '"><span>' + esc(o.label || o.type) + '</span>' + (what ? '<small class="vz-clip">' + esc(String(what).slice(0, 60)) + '</small>' : '') + '</span>';
+  }
+  function onLine(o) { var what = onWhat(o); return (o.label || o.type) + (what ? ' · ' + String(what).slice(0, 60) : ''); }
+  // Which pages the period's contacts gave their details on.
+  function pagesStrip(d) {
+    var p = d && !d.error ? d.pages : null;
+    if (!p || !p.recorded) return '';
+    var chips = p.by_type.map(function (x) { return U().chip(esc(x.label) + ' · ' + num(x.contacts) + ' (' + x.share + '%)', 'out sm'); }).join(' ');
+    var top = p.top_pages.filter(function (x) { return x.title || x.path; }).slice(0, 3).map(function (x) { return esc(String(x.title || x.path).slice(0, 40)) + ' (' + num(x.contacts) + ')'; }).join(' · ');
+    return '<div class="vz-pages"><b>Where they gave their details</b><div class="vz-pages-c">' + chips + '</div>' + (top ? '<small>Top pages: ' + top + '</small>' : '') +
+      (p.recorded < p.total ? '<small>' + num(p.total - p.recorded) + ' identified before pages were recorded.</small>' : '') + '</div>';
+  }
   function who(u) {
     var name = u.name || 'Contact #' + u.id;
     return '<div class="vz-who"><span class="vz-av known">' + (u.name ? esc(initials(u.name)) : U().i('card', 16)) + '</span><div><b>' + esc(name) + '</b>' + consentChips(u) + '</div></div>';
@@ -628,7 +656,7 @@
       '<span class="vz-dates"><input type="date" data-act="from" value="' + esc(st.from || r.from || '') + '" aria-label="From date"><em>to</em><input type="date" data-act="to" value="' + esc(st.to || r.to || '') + '" aria-label="To date"></span>' +
       refreshBtn() + '<button class="btn sm o" type="button" data-act="csv">' + U().i('dl', 14) + 'Download CSV</button>';
     S.el.innerHTML = shell(right, lockNote(d) +
-      '<section class="card clip"><div class="hd"><div><h3>' + cfg.title + '</h3><p id="vzSum">' + (d && !d.error ? cfg.summary(d) : 'Loading…') + '</p></div><div class="r feed-tools">' + tools + '</div></div><div id="vzList">' + listBody() + '</div></section>' +
+      '<section class="card clip"><div class="hd"><div><h3>' + cfg.title + '</h3><p id="vzSum">' + (d && !d.error ? cfg.summary(d) : 'Loading…') + '</p></div><div class="r feed-tools">' + tools + '</div></div><div id="vzPages">' + pagesStrip(d) + '</div><div id="vzList">' + listBody() + '</div></section>' +
       '<section class="card clip mt' + (st.open ? '' : ' hidden') + '" id="vzDetail" tabindex="-1">' + detailCard() + '</section>');
   }
   // Only the rows, summary and detail: the toolbar (and the search box focus) stays as it is.
@@ -637,6 +665,7 @@
     var a = byId('vzList'), b = byId('vzSum'), c = byId('vzDetail');
     if (!a || !b || !c) return renderList();
     a.innerHTML = listBody();
+    var pg = byId('vzPages'); if (pg) pg.innerHTML = pagesStrip(d);
     b.innerHTML = d && !d.error ? cfg.summary(d) : d ? '' : 'Loading…';
     c.classList.toggle('hidden', !st.open); c.innerHTML = detailCard();
   }

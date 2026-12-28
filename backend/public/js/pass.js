@@ -9,6 +9,8 @@
   'use strict';
   var S = { el: null, api: null, toast: null, data: null, form: null, saving: false, days: 30, view: 'phone', page: 'login', screen: 'login' };
   var U = function () { return window.RUI; };
+  // The Retner logo for the "Secured by" line of the popup preview (the storefront gets its own copy from the app).
+  if (!window.__retnerPassLogo) window.__retnerPassLogo = '/retner-wordmark.png';
   var esc = function (s) { return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   var num = function (n) { return (Number(n) || 0).toLocaleString('en-IN'); };
   var COUNTRIES = [['IN', 'India (+91)'], ['US', 'United States (+1)'], ['GB', 'United Kingdom (+44)'], ['AE', 'UAE (+971)'], ['SA', 'Saudi Arabia (+966)'], ['SG', 'Singapore (+65)'], ['AU', 'Australia (+61)'], ['CA', 'Canada (+1)'],
@@ -86,7 +88,7 @@
         '.btn{display:block;width:100%;height:50px;margin-top:16px;border:0;border-radius:12px;background:var(--a);color:var(--on);font-size:16px;font-weight:600;font-family:inherit;cursor:pointer}.btn[disabled]{opacity:.55;cursor:default}' +
         '.err{min-height:20px;margin-top:10px;font-size:13px;line-height:1.4;color:var(--bad)}' +
         '.links{display:flex;flex-wrap:wrap;gap:6px 16px;justify-content:center;margin-top:12px;font-size:14px;color:var(--dim)}.link{border:0;background:none;padding:6px 2px;font:inherit;color:var(--link);font-weight:600;cursor:pointer;text-decoration:underline;text-underline-offset:3px}.link[disabled]{color:var(--dim);text-decoration:none;cursor:default;font-weight:400}' +
-        '.foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:4px 14px;margin-top:14px;font-size:11.5px;color:var(--dim)}.foot.two{justify-content:space-between}.foot a{color:inherit;text-decoration:none}.foot a:hover{text-decoration:underline}.foot .sec{white-space:nowrap}.foot .rt{display:inline-flex;align-items:baseline;color:var(--mut)}.foot .rt svg{display:block;flex:none;width:15px;height:13px}.foot .rt b{margin-left:-.5px;font:800 12.5px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;letter-spacing:-.04em}.d-midnight .foot .rt path:first-child{fill:#25B865}.ok{width:56px;height:56px;border-radius:50%;background:#dcfce7;color:#15803d;display:flex;align-items:center;justify-content:center;font-size:28px;margin:6px auto 14px}.center{text-align:center}' +
+        '.foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:4px 14px;margin-top:14px;font-size:11.5px;color:var(--dim)}.foot.two{justify-content:space-between}.foot a{color:inherit;text-decoration:none}.foot a:hover{text-decoration:underline}.foot .sec{white-space:nowrap}.foot .rt{display:inline-flex;align-items:baseline;color:var(--mut)}.foot .rt svg{display:block;flex:none;width:15px;height:13px}.foot .rt b{margin-left:-.5px;font:800 12.5px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;letter-spacing:-.04em}.d-midnight .foot .rt path:first-child{fill:#25B865}.foot .rt.pic{align-items:center;vertical-align:middle}.foot .rt img{width:auto;height:18px;max-width:none;margin:-2px 0 0 1px;border:0;border-radius:0;box-shadow:none}.ok{width:56px;height:56px;border-radius:50%;background:#dcfce7;color:#15803d;display:flex;align-items:center;justify-content:center;font-size:28px;margin:6px auto 14px}.center{text-align:center}' +
         '.html{color:var(--ink);overflow-wrap:anywhere}.html img{max-width:100%;height:auto}.html a{color:var(--link)}.html h1,.html h3,.html h4{margin:0 0 6px;line-height:1.25;color:var(--ink)}.slot{display:block}.slot>form>h2:first-child{margin-top:16px}';
     // Added on top of POP_CSS on small screens: the popup becomes a sheet at the bottom.
     var POP_CSS_PHONE = '.shade{align-items:flex-end;justify-content:center;padding:0}.card,.d-split .card,.d-corner .card,.d-offer .card,.d-perks .card{max-width:none;max-height:92vh;border-radius:22px 22px 0 0}.main{padding-bottom:max(18px,env(safe-area-inset-bottom))}' +
@@ -255,6 +257,17 @@
         }
         logo.appendChild(svg);
         p = document.createElement('b'); p.setAttribute('aria-hidden', 'true'); p.textContent = 'etner'; logo.appendChild(p);
+        // The Retner logo itself (a small picture: window.__retnerPassLogo, set by the page), where its dark letters can
+        // be read. On the dark design, on a page that does not pass the picture, or if it does not load, the drawn mark above stays.
+        var pic = /^(https:\/\/|\/)/.test(String(window.__retnerPassLogo || '')) && !(c && c.design === 'midnight') ? document.createElement('img') : null;
+        if (pic) {
+            var drawn = [svg, p];
+            pic.alt = ''; pic.width = 63; pic.height = 18; pic.decoding = 'async';
+            pic.onload = function () { if (pic.naturalWidth < 8) return; drawn.forEach(function (n) { n.style.display = 'none'; }); pic.style.display = 'block'; logo.className = 'rt pic'; };
+            pic.style.display = 'none';
+            pic.src = window.__retnerPassLogo;
+            logo.appendChild(pic);
+        }
         s.appendChild(logo);
         f.appendChild(s);
         return f;

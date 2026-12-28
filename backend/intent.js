@@ -329,4 +329,4 @@ async function subscribed(db, storeId, endpoint) {
     return true;
 }
 
-module.exports = { cartsFromEvents, browsesFromEvents, run, subscribed, ensureTables, claim, release, customerOf, reachable, KINDS, IDLE_MIN, LOOKBACK_H };
+module.exports = { cartsFromEvents, browsesFromEvents, run, subscribed, ensureTables, claim, release, customerOf, reachable, profileById, KINDS, IDLE_MIN, LOOKBACK_H };
