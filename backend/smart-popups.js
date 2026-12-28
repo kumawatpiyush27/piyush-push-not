@@ -17,17 +17,18 @@
 const CONCERNS = ['discount', 'delivery', 'trust', 'stock', 'cart_exit', 'returns', 'size', 'option', 'payment', 'help', 'not_found', 'compare', 'bulk'];
 
 // Store facts. Text facts are placed as typed; yes/no facts become a fixed line.
+// sample: shown only in the dashboard preview while the fact is empty; never sent to a store.
 const FACTS = {
-    delivery_days: { type: 'text', max: 20, label: 'Delivery time, in days', hint: 'e.g. 3–5' },
-    free_shipping_above: { type: 'text', max: 20, label: 'Free delivery above', hint: 'e.g. ₹499' },
+    delivery_days: { type: 'text', max: 20, label: 'Delivery time, in days', hint: 'e.g. 3–5', sample: '3–5' },
+    free_shipping_above: { type: 'text', max: 20, label: 'Free delivery above', hint: 'e.g. ₹499', sample: '₹499' },
     cod: { type: 'bool', label: 'Cash on delivery is available', line: 'Cash on delivery available' },
-    return_days: { type: 'text', max: 10, label: 'Return window, in days', hint: 'e.g. 7' },
+    return_days: { type: 'text', max: 10, label: 'Return window, in days', hint: 'e.g. 7', sample: '7' },
     free_exchange: { type: 'bool', label: 'Exchange is free', line: 'Wrong size? Exchange is free' },
-    rating: { type: 'text', max: 6, label: 'Average rating', hint: 'e.g. 4.8' },
-    review_count: { type: 'text', max: 14, label: 'Number of reviews', hint: 'e.g. 2,300' },
-    customers: { type: 'text', max: 14, label: 'Number of customers', hint: 'e.g. 12,000+' },
-    review_quote: { type: 'text', max: 110, label: 'One short review', hint: 'A real line from a customer' },
-    payment_methods: { type: 'text', max: 60, label: 'Ways to pay', hint: 'e.g. UPI, cards and EMI' },
+    rating: { type: 'text', max: 6, label: 'Average rating', hint: 'e.g. 4.8', sample: '4.8' },
+    review_count: { type: 'text', max: 14, label: 'Number of reviews', hint: 'e.g. 2,300', sample: '2,300' },
+    customers: { type: 'text', max: 14, label: 'Number of customers', hint: 'e.g. 12,000+', sample: '12,000+' },
+    review_quote: { type: 'text', max: 110, label: 'One short review', hint: 'A real line from a customer', sample: 'Lovely quality and it came on time' },
+    payment_methods: { type: 'text', max: 60, label: 'Ways to pay', hint: 'e.g. UPI, cards and EMI', sample: 'UPI, cards and EMI' },
 };
 const FACT_KEYS = Object.keys(FACTS);
 
@@ -186,7 +187,7 @@ function storefront(smart, lead, brand) {
 function catalogue() {
     return {
         concerns: CONCERNS.map((k) => ({ key: k, label: CATALOGUE[k].label, fallback_title: CATALOGUE[k].fallback_title || CATALOGUE[k].label, when: CATALOGUE[k].when, persona: CATALOGUE[k].persona, defaults: ruleDefaults(k) })),
-        facts: FACT_KEYS.map((k) => ({ key: k, type: FACTS[k].type, label: FACTS[k].label, hint: FACTS[k].hint || '', max: FACTS[k].max || 0, line: FACTS[k].line || '' })),
+        facts: FACT_KEYS.map((k) => ({ key: k, type: FACTS[k].type, label: FACTS[k].label, hint: FACTS[k].hint || '', max: FACTS[k].max || 0, line: FACTS[k].line || '', sample: FACTS[k].sample || '' })),
     };
 }
 
