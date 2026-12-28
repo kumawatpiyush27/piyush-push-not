@@ -113,6 +113,22 @@ module.exports = [
     return L.result(doc ? [{ '?column?': 1 }] : []);
   }],
 
+  // ---------------------------------------------------------- push.clicked (automationClicked, campaignClicked)
+  ['SELECT store_id, automation, ref_id, endpoint FROM push_automation_log WHERE id = $1', async ([id], ctx) => {
+    const doc = await ctx.db.collection('push_automation_log').findOne({ _id: L.toNum(id) }, { projection: { store_id: 1, automation: 1, ref_id: 1, endpoint: 1 } });
+    return L.result(doc ? [L.row(doc, ['store_id', 'automation', 'ref_id', 'endpoint'])] : []);
+  }],
+
+  ['SELECT store_id, profile_id FROM subscriptions WHERE id = $1', async ([id], ctx) => {
+    const doc = await ctx.db.collection('subscriptions').findOne({ _id: L.toNum(id) }, { projection: { store_id: 1, profile_id: 1 } });
+    return L.result(doc ? [L.row(doc, ['store_id', 'profile_id'])] : []);
+  }],
+
+  ['SELECT store_id, title FROM campaigns WHERE id = $1', async ([id], ctx) => {
+    const doc = await ctx.db.collection('campaigns').findOne({ _id: L.toNum(id) }, { projection: { store_id: 1, title: 1 } });
+    return L.result(doc ? [L.row(doc, ['store_id', 'title'])] : []);
+  }],
+
   ['SELECT profile_id FROM subscriptions WHERE store_id = $1 AND endpoint = $2 LIMIT 1', async ([storeId, endpoint], ctx) => {
     const doc = await ctx.db.collection('subscriptions').findOne({ store_id: storeId, endpoint: String(endpoint) }, { projection: { profile_id: 1 } });
     return L.result(doc ? [{ profile_id: doc.profile_id === undefined ? null : doc.profile_id }] : []);

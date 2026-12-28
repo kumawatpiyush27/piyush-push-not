@@ -32,6 +32,10 @@ const privacy = require('./privacy');
 const retention = require('./retention');
 const passRoutes = require('./pass-routes');
 const pass = require('./pass');
+const retnerLink = require('./retner-link');
+// Webhook events go out right after they are written (a short timer per store, see
+// webhooks.js); the 5-minute cron stays as the retry path.
+webhooks.autoDeliver = true;
 
 const app = express();
 
@@ -392,7 +396,7 @@ app.post('/apps/push/withdraw', async (req, res) => {
     try {
         const db = getPool();
         const r = await profiles.withdraw(db, storeId, { phone: f.phone, email: f.email, channels: f.channels, source: 'withdraw_page', text: 'Stop marketing messages' });
-        if (r.found) webhooks.emit(db, storeId, 'consent.changed', { customer: { profile_id: r.profile_id }, status: 'withdrawn', channels: r.withdrawn, source: 'withdraw_page' }).catch(() => {});
+        if (r.found) webhooks.emit(db, storeId, 'consent.changed', { customer: { profile_id: r.profile_id }, status: 'withdrawn', channels: r.withdrawn, source: 'withdraw_page', contact: r.contact }).catch(() => {});
         res.send(withdrawPage.doneHtml(f.channels));
     } catch (e) {
         console.error('Withdraw page error:', e.message);
@@ -417,7 +421,7 @@ app.post('/my-store/withdraw', auth.requireStore, async (req, res) => {
     try {
         const db = getPool();
         const r = await profiles.withdraw(db, req.storeId, { phone: f.phone, email: f.email, channels: f.channels, source: 'withdraw_page', text: 'Stop marketing messages' });
-        if (r.found) webhooks.emit(db, req.storeId, 'consent.changed', { customer: { profile_id: r.profile_id }, status: 'withdrawn', channels: r.withdrawn, source: 'withdraw_page' }).catch(() => {});
+        if (r.found) webhooks.emit(db, req.storeId, 'consent.changed', { customer: { profile_id: r.profile_id }, status: 'withdrawn', channels: r.withdrawn, source: 'withdraw_page', contact: r.contact }).catch(() => {});
         res.send(withdrawPage.doneHtml(f.channels));
     } catch (e) {
         console.error('Withdraw page error:', e.message);
@@ -515,6 +519,9 @@ app.get('/track-click', async (req, res) => {
             db.query('UPDATE campaigns SET clicks = COALESCE(clicks, 0) + 1 WHERE id = $1', [cid]),
             db.query('INSERT INTO push_campaign_clicks (campaign_id, store_id) SELECT id, store_id FROM campaigns WHERE id = $1', [cid]),
         ]).catch((e) => console.error('Click tracking error:', e.message));
+        // Newer links also name the browser (b, signed by bs): that ties the click to a contact.
+        const sub = parseInt(req.query.b, 10);
+        if (Number.isSafeInteger(sub) && automations.verifyCampaignSub(c, sub, req.query.bs)) intent.campaignClicked(db, cid, sub, url).catch((e) => console.error('Click webhook error:', e.message));
         return res.redirect(302, url);
     }
     const safe = target.toString().replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
@@ -532,6 +539,7 @@ app.get('/n/c', async (req, res) => {
         return res.status(400).send('Invalid link');
     }
     try { await automations.recordClick(getPool(), logId); } catch (e) { console.error('Automation click error:', e.message); }
+    intent.automationClicked(getPool(), logId, url).catch((e) => console.error('Click webhook error:', e.message));
     res.redirect(302, url);
 });
 
@@ -1008,6 +1016,50 @@ app.post('/my-store/webhooks/deliveries/:id/replay', async (req, res) => {
     catch (e) { whErr(res, e, 'Could not replay'); }
 });
 
+// The link to a Retner account (retner-link.js, docs/RETNER_PUSH_INTEGRATION.md).
+// Store session: what the dashboard and the push app show, Allow and Disconnect.
+app.get('/my-store/retner', async (req, res) => {
+    try { res.json(await retnerLink.state(getPool(), req.storeId)); }
+    catch (e) { whErr(res, e, 'Could not load the Retner connection'); }
+});
+app.post('/my-store/retner/preview', async (req, res) => {
+    try { res.json(await retnerLink.preview(getPool(), req.storeId, (req.body || {}).token)); }
+    catch (e) { whErr(res, e, 'Could not read the connect link'); }
+});
+app.post('/my-store/retner/confirm', async (req, res) => {
+    try { res.json(await retnerLink.confirm(getPool(), req.storeId, (req.body || {}).token)); }
+    catch (e) { if (!e.status) console.error('Retner connect error:', e.message); whErr(res, e, 'Could not connect to Retner'); }
+});
+app.delete('/my-store/retner', async (req, res) => {
+    try { res.json({ success: true, disconnected: await retnerLink.disconnect(getPool(), req.storeId) }); }
+    catch (e) { whErr(res, e, 'Could not disconnect'); }
+});
+
+// Retner → push before a connection exists: signed with RETNER_PUSH_LINK_SECRET, refused without it.
+const rawOf = (req) => (req.rawBody ? req.rawBody.toString('utf8') : '');
+app.post('/integrations/retner/connect/start', async (req, res) => {
+    if (!retnerLink.configured()) return res.status(503).json({ success: false, error: 'not_configured' });
+    if (!retnerLink.platformSigned(rawOf(req), req.get('X-Retner-Signature'))) return res.status(401).json({ success: false, error: 'unauthorized' });
+    try { res.json(await retnerLink.connectStart(getPool(), req.body)); }
+    catch (e) { if (!e.status) console.error('Retner connect start error:', e.message); whErr(res, e, 'Could not start the connection'); }
+});
+
+// Retner → push on a connection: signed with the linked destination's secret, like
+// /webhooks/inbound/consent (X-Retner-Shop, X-Retner-Destination, X-Retner-Signature).
+const retnerCall = (fn) => async (req, res) => {
+    try {
+        const db = getPool();
+        const dest = await retnerLink.connection(db, { shop: req.get('X-Retner-Shop'), destinationId: req.get('X-Retner-Destination'), rawBody: rawOf(req), signature: req.get('X-Retner-Signature') });
+        if (!dest) return res.status(401).json({ success: false, error: 'unauthorized' });
+        res.json(await fn(db, dest, req.body || {}));
+    } catch (e) { if (!e.status) console.error('Retner call error:', req.path, e.message); whErr(res, e, 'Could not do that'); }
+};
+app.post('/integrations/retner/status', retnerCall(async (db, dest) => retnerLink.status(dest)));
+app.post('/integrations/retner/disconnect', retnerCall(async (db, dest) => { await retnerLink.disconnect(db, dest.store_id, { notify: false }); return { success: true }; }));
+app.post('/integrations/retner/send-push', retnerCall((db, dest, body) => retnerLink.sendPush({ db, webPush }, dest, body)));
+app.post('/integrations/retner/persona', retnerCall((db, dest, body) => retnerLink.persona(db, dest.store_id, body.phone)));
+app.post('/integrations/retner/campaigns', retnerCall((db, dest) => retnerLink.campaigns(db, dest.store_id)));
+
 // Inbound consent from the messaging platform: WhatsApp "Yes" (double opt-in) or
 // STOP / unsubscribe. Signed with the destination's secret, same scheme as outgoing:
 //   X-Retner-Shop: <store id>   X-Retner-Destination: <destination id>
@@ -1028,7 +1080,7 @@ app.post('/webhooks/inbound/consent', async (req, res) => {
         const source = String(b.source || 'messaging_platform').slice(0, 30);
         if (b.status === 'withdrawn') {
             const r = await profiles.withdraw(db, storeId, { phone: b.phone, email: b.email, channels, source, text: b.text });
-            if (r.found) webhooks.emit(db, storeId, 'consent.changed', { customer: { profile_id: r.profile_id }, status: 'withdrawn', channels: r.withdrawn, source }).catch(() => {});
+            if (r.found) webhooks.emit(db, storeId, 'consent.changed', { customer: { profile_id: r.profile_id }, status: 'withdrawn', channels: r.withdrawn, source, contact: r.contact }).catch(() => {});
             return res.json({ success: true, found: r.found, withdrawn: r.withdrawn });
         }
         if (b.status === 'granted') {
@@ -1290,6 +1342,8 @@ app.post('/my-store/billing-sync', async (req, res) => {
     if (!req.fromApp) return res.status(403).json({ success: false, error: 'forbidden' });
     try {
         const db = getPool();
+        // Uninstalled: the link to a Retner account ends with the app (Retner is told, best effort).
+        if ((req.body || {}).reason === 'uninstalled') await retnerLink.disconnect(db, req.storeId, { reason: 'uninstalled', wait: false }).catch((e) => console.error('Retner unlink error:', e.message));
         const r = await entitlements.syncBilling(db, req.storeId, req.body || {});
         const ent = await entitlements.get(db, req.storeId);
         console.log(`Billing sync ${req.storeId}: ${String((req.body || {}).status || 'NONE')} → ${r.plan}${r.changed ? ' (changed)' : ''}${r.kept ? ' (kept: plan set by the team)' : ''}${r.ignored ? ' (ignored)' : ''} [${(req.body || {}).reason || ''}]`);

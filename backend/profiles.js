@@ -741,7 +741,11 @@ async function withdraw(db, storeId, { profileId, phone, email, channels, source
         [id, list.includes('whatsapp'), list.includes('sms'), list.includes('email'), JSON.stringify(un)]);
     await recordConsent(db, storeId, { profileId: id, phone: rows[0].phone, email: rows[0].email, channels: list, status: 'withdrawn', source: source || 'withdraw', text });
     await event(db, storeId, id, 'consent_withdrawn', { channels: list, source: clampStr(source, 30) || 'withdraw' });
-    return { found: true, profile_id: id, withdrawn: list };
+    // contact: what consent.changed tells the messaging platform, so it can find its own contact.
+    const contact = {};
+    if (rows[0].phone && (list.includes('whatsapp') || list.includes('sms'))) contact.phone = rows[0].phone;
+    if (rows[0].email && list.includes('email')) contact.email = rows[0].email;
+    return { found: true, profile_id: id, withdrawn: list, contact };
 }
 
 module.exports = { hintOf, ensureTables, normPhone, normEmail, resolve, fromLead, identify, fromOrder, backfill, list, get, csv, redact, recordConsent, consentHistory, withdraw, subjectHash, redactShop, SHOP_REDACT_TABLES, canonical, conflicts, unmerge, merges, profileOfEndpoint };

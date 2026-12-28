@@ -233,14 +233,22 @@ function verifyAutomationClick(logId, url, s) {
     return safeEqual(sign(['n', String(logId), url]), s);
 }
 
-function campaignClickUrl(campaignId, url) {
+// `subId` (the browser's subscription id) rides along with a signature of its own,
+// so a click can be tied to a contact (push.clicked). The link is valid without it.
+function campaignClickUrl(campaignId, url, subId) {
     const s = sign(['c', String(campaignId), url]);
     const base = `${APP_BASE_URL()}/track-click?url=${encodeURIComponent(url)}&c=${encodeURIComponent(campaignId)}`;
-    return s ? `${base}&s=${s}` : base;
+    if (!s) return base;
+    const who = subId ? `&b=${encodeURIComponent(subId)}&bs=${sign(['cb', String(campaignId), String(subId)])}` : '';
+    return `${base}&s=${s}${who}`;
 }
 
 function verifyCampaignClick(campaignId, url, s) {
     return safeEqual(sign(['c', String(campaignId), url]), s);
+}
+
+function verifyCampaignSub(campaignId, subId, s) {
+    return safeEqual(sign(['cb', String(campaignId), String(subId)]), s);
 }
 
 // --------------------------------------------------------------------------
@@ -1113,7 +1121,7 @@ async function activeSubscriptions(db, storeId, segment = 'all') {
     const where = segmentWhere(segment);
     if (where === null) throw new Error(`Unknown segment: ${segment}`);
     const { rows } = await db.query(
-        `SELECT s.endpoint, s.keys FROM subscriptions s WHERE s.store_id = $1 AND s.status IS DISTINCT FROM 'expired' ${where}`,
+        `SELECT s.id, s.endpoint, s.keys FROM subscriptions s WHERE s.store_id = $1 AND s.status IS DISTINCT FROM 'expired' ${where}`,
         [storeId]
     );
     return rows;
@@ -1144,20 +1152,24 @@ function campaignButtons(camp, given) {
 async function sendCampaign(ctx, store, camp, buttons) {
     const { btn1Text, btn1Url, btn2Text, btn2Url } = campaignButtons(camp, buttons);
     const subs = await activeSubscriptions(ctx.db, camp.store_id, SEGMENTS[camp.segment] ? camp.segment : 'all');
-    const mainUrl = campaignClickUrl(camp.id, appendCampaignUtm(camp.url, camp.id) || `https://${camp.store_id}.myshopify.com/`);
-    const actions = [];
-    if (btn1Text) actions.push({ action: 'b1', title: clampStr(btn1Text, LIMITS.button), url: campaignClickUrl(camp.id, appendCampaignUtm(btn1Url || camp.url, camp.id)) });
-    if (btn2Text) actions.push({ action: 'b2', title: clampStr(btn2Text, LIMITS.button), url: campaignClickUrl(camp.id, appendCampaignUtm(btn2Url || camp.url, camp.id)) });
-
-    const payload = {
-        title: camp.title,
-        body: camp.message,
-        icon: isHttpsUrl(camp.icon) ? camp.icon : storeIcon(store),
-        url: mainUrl,
-        data: { id: camp.id, url: mainUrl, type: camp.type || 'regular', expiryAt: camp.expiry_at || null },
-        actions,
+    const icon = isHttpsUrl(camp.icon) ? camp.icon : storeIcon(store);
+    // One payload per subscriber: the links name the browser, so a click can be tied to a contact.
+    const payloadFor = (subId) => {
+        const mainUrl = campaignClickUrl(camp.id, appendCampaignUtm(camp.url, camp.id) || `https://${camp.store_id}.myshopify.com/`, subId);
+        const actions = [];
+        if (btn1Text) actions.push({ action: 'b1', title: clampStr(btn1Text, LIMITS.button), url: campaignClickUrl(camp.id, appendCampaignUtm(btn1Url || camp.url, camp.id), subId) });
+        if (btn2Text) actions.push({ action: 'b2', title: clampStr(btn2Text, LIMITS.button), url: campaignClickUrl(camp.id, appendCampaignUtm(btn2Url || camp.url, camp.id), subId) });
+        const payload = {
+            title: camp.title,
+            body: camp.message,
+            icon,
+            url: mainUrl,
+            data: { id: camp.id, url: mainUrl, type: camp.type || 'regular', expiryAt: camp.expiry_at || null },
+            actions,
+        };
+        if (camp.image && isHttpsUrl(camp.image)) payload.image = camp.image;
+        return payload;
     };
-    if (camp.image && isHttpsUrl(camp.image)) payload.image = camp.image;
 
     const extra = {};
     if (camp.expiry_at) {
@@ -1169,7 +1181,7 @@ async function sendCampaign(ctx, store, camp, buttons) {
     let sent = 0;
     let lastError = null;
     await mapLimit(subs, SEND_CONCURRENCY, async (sub) => {
-        const r = await sendPush(ctx.db, ctx.webPush, sub, payload, options);
+        const r = await sendPush(ctx.db, ctx.webPush, sub, payloadFor(sub.id), options);
         if (r.ok) sent++;
         else if (!r.expired) lastError = r.error;
     });
@@ -1487,6 +1499,8 @@ module.exports = {
     verifyAutomationClick,
     campaignClickUrl,
     verifyCampaignClick,
+    verifyCampaignSub,
+    cappedEndpoints,
     appendCampaignUtm,
     buildPayload,
     sendPush,

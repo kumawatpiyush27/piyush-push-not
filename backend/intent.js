@@ -4,6 +4,7 @@
 // messaging channel (WhatsApp, SMS or email) are sent; each cart, checkout or
 // browsing day is sent once (webhook_intent_log), even if two crons overlap.
 const webhooks = require('./webhooks');
+const personas = require('./personas');
 
 const KINDS = { cart: 'cart.abandoned', checkout: 'checkout.abandoned', browse: 'browse.abandoned' };
 const IDLE_MIN = 30;       // quiet this long before it counts as abandoned
@@ -329,4 +330,76 @@ async function subscribed(db, storeId, endpoint) {
     return true;
 }
 
-module.exports = { cartsFromEvents, browsesFromEvents, run, subscribed, ensureTables, claim, release, customerOf, reachable, KINDS, IDLE_MIN, LOOKBACK_H };
+// ------------------------------------------------------------ persona.detected, push.clicked
+// Sent the moment they happen (not from run()). Claims of kind 'persona' and
+// 'push_click' are kept 7 days (retention.js).
+const JOURNEY = 'retner_journey';   // push_automation_log.automation of a push a Retner journey asked for (retner-link.js)
+
+// True when an active destination asked for this event. Checked before a claim, so
+// a store that connects later is not held back by claims nobody received.
+async function wants(db, storeId, type) {
+    await webhooks.ensureTables(db);
+    const { rows } = await db.query("SELECT id FROM webhook_destinations WHERE store_id = $1 AND status = 'active' AND $2 = ANY(events)", [storeId, type]);
+    return rows.length > 0;
+}
+
+// persona.detected: a visit has ended and the visitor is a contact who can be
+// messaged. `a` is the result of personas.analyze(). Only personas read with
+// medium or high confidence travel; once per contact and leading persona in 7 days.
+async function personaDetected(db, storeId, profile, a) {
+    if (!a || !reachable(profile)) return false;
+    const strong = (a.personas || []).filter((p) => p.confidence !== 'low');
+    if (!strong.length || !(await wants(db, storeId, 'persona.detected'))) return false;
+    const lead = strong.find((p) => p.key === a.primary) || strong[0];
+    const ref = profile.id + ':' + lead.key;
+    await ensureTables(db);
+    if (!(await claim(db, storeId, 'persona', ref, profile.id))) return false;
+    const brief = (p) => ({ key: p.key, label: p.label, group: p.group, confidence: p.confidence });
+    const persona = Object.assign(brief(lead), { stage: a.stage, stage_label: personas.stageLabel(a.stage, !!a.left), left: !!a.left, ordered: !!a.ordered, summary: personas.summaryOf(a) });
+    try { await webhooks.emit(db, storeId, 'persona.detected', { customer: customerOf(profile), persona, personas: strong.map(brief), focus: a.focus || null }); }
+    catch (e) { await release(db, storeId, 'persona', ref).catch(() => {}); throw e; }
+    return true;
+}
+
+// push.clicked: the first click of a contact on one push. `refOf(profile)` names the push for that contact.
+async function clicked(db, storeId, profileId, refOf, push) {
+    const p = profileId ? await profileById(db, profileId) : null;
+    if (!p || p.store_id !== storeId || !reachable(p)) return false;
+    const ref = refOf(p);
+    await ensureTables(db);
+    if (!(await claim(db, storeId, 'push_click', ref, p.id))) return false;
+    try { await webhooks.emit(db, storeId, 'push.clicked', { customer: customerOf(p), push }); }
+    catch (e) { await release(db, storeId, 'push_click', ref).catch(() => {}); throw e; }
+    return true;
+}
+
+// A click on an automated push, or on one a Retner journey sent: the /n/c link carries the log id.
+async function automationClicked(db, logId, url) {
+    const { rows } = await db.query('SELECT store_id, automation, ref_id, endpoint FROM push_automation_log WHERE id = $1', [logId]);
+    const l = rows[0];
+    if (!l || !l.endpoint || l.automation === 'test' || !(await wants(db, l.store_id, 'push.clicked'))) return false;
+    const { rows: s } = await db.query('SELECT profile_id FROM subscriptions WHERE store_id = $1 AND endpoint = $2 LIMIT 1', [l.store_id, l.endpoint]);
+    let push = { source: 'automation', automation: l.automation, url };
+    if (l.automation === JOURNEY) {
+        // ref_id holds the journey's own reference as JSON; it goes back unchanged.
+        let ref = null;
+        try { ref = JSON.parse(l.ref_id); } catch (e) { ref = null; }
+        push = ref ? { source: 'journey', url, ref } : { source: 'journey', url };
+    }
+    return clicked(db, l.store_id, s[0] && s[0].profile_id, () => 'a:' + logId, push);
+}
+
+// A click on a campaign push. The link names the browser (subscription id), which
+// ties the click to a contact; links sent before that carry none and only count.
+async function campaignClicked(db, campaignId, subId, url) {
+    const { rows: s } = await db.query('SELECT store_id, profile_id FROM subscriptions WHERE id = $1', [subId]);
+    const sub = s[0];
+    if (!sub || !sub.profile_id || !(await wants(db, sub.store_id, 'push.clicked'))) return false;
+    const { rows: c } = await db.query('SELECT store_id, title FROM campaigns WHERE id = $1', [campaignId]);
+    const camp = c[0];
+    if (!camp || camp.store_id !== sub.store_id) return false;
+    const push = { source: 'campaign', campaign_id: Number(campaignId), campaign_name: camp.title, title: camp.title, url };
+    return clicked(db, sub.store_id, sub.profile_id, (p) => 'c:' + campaignId + ':' + p.id, push);
+}
+
+module.exports = { cartsFromEvents, browsesFromEvents, run, subscribed, ensureTables, claim, release, customerOf, reachable, KINDS, IDLE_MIN, LOOKBACK_H, JOURNEY, personaDetected, automationClicked, campaignClicked };

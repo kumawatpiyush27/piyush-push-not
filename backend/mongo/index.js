@@ -13,7 +13,7 @@
 const { MongoClient } = require('mongodb');
 const lib = require('./lib');
 
-const HANDLER_FILES = ['server', 'subscriptions', 'entitlements', 'usage', 'media', 'popups', 'rewards', 'intent', 'webhooks', 'tips', 'profiles', 'analytics', 'automations', 'visitors', 'personas', 'pass', 'merges', 'checkouts', 'privacy', 'ratelimit', 'retention'];
+const HANDLER_FILES = ['server', 'subscriptions', 'entitlements', 'usage', 'media', 'popups', 'rewards', 'intent', 'webhooks', 'tips', 'profiles', 'analytics', 'automations', 'visitors', 'personas', 'pass', 'merges', 'checkouts', 'privacy', 'ratelimit', 'retention', 'retner'];
 
 function dbNameFrom(uri) {
   try { const p = new URL(uri).pathname.replace(/^\//, ''); return p || null; } catch { return null; }

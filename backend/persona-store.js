@@ -15,6 +15,7 @@
 const personas = require('./personas');
 const visitors = require('./visitors');
 const profiles = require('./profiles');
+const intent = require('./intent');
 
 const Q_EVENTS = 'SELECT type, props, page_url, ts, sid FROM push_events WHERE store_id = $1 AND vid = $2 AND ts >= $3 ORDER BY ts DESC LIMIT 400';
 const Q_SAVE = 'UPDATE push_visitors SET persona = $3, persona_tags = $4::text[], personas = $5, persona_at = NOW(), persona_final = $6 WHERE store_id = $1 AND vid = $2';
@@ -87,7 +88,13 @@ async function refresh(db, v, { now = new Date() } = {}) {
     const final = empty || analysis.left || analysis.ordered;
     await db.query(Q_SAVE, [v.store_id, v.vid, empty ? null : analysis.primary, empty ? [] : analysis.tags, JSON.stringify(analysis), final]);
     let tagged = false;
-    if (final && !empty && profile) tagged = await tagContact(db, profile, analysis);
+    if (final && !empty && profile) {
+        tagged = await tagContact(db, profile, analysis);
+        // The visit is over (an order alone also makes the estimate final, while they are
+        // still on the store): tell the messaging platform. Its failure leaves the estimate saved.
+        const quietMs = new Date(now).getTime() - new Date(analysis.metrics.last_at).getTime();
+        if (quietMs >= personas.IDLE_MIN * 60000) await intent.personaDetected(db, v.store_id, profile, analysis).catch((e) => console.error('Persona webhook error:', v.store_id, e.message));
+    }
     return { final, tagged, primary: analysis.primary };
 }
 

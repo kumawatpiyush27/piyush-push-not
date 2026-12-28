@@ -1761,6 +1761,12 @@ module.exports = {
           "now": true
         },
         "notnull": true
+      },
+      "retner_account_id": {
+        "type": "text"
+      },
+      "retner_account_label": {
+        "type": "text"
       }
     }
   },

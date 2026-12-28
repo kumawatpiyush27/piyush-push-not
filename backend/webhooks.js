@@ -19,7 +19,7 @@
 
 const crypto = require('crypto');
 
-const EVENTS = ['lead.captured', 'reward.claimed', 'lead.verified', 'consent.changed', 'browse.abandoned', 'cart.abandoned', 'checkout.abandoned', 'order.placed', 'push.subscribed', 'visitor.identified'];
+const EVENTS = ['lead.captured', 'reward.claimed', 'lead.verified', 'consent.changed', 'browse.abandoned', 'cart.abandoned', 'checkout.abandoned', 'order.placed', 'push.subscribed', 'visitor.identified', 'persona.detected', 'push.clicked'];
 const BACKOFF_SECONDS = [60, 300, 1800, 7200, 21600, 86400]; // then 'dead'
 const DISABLE_AFTER_FAILURES = 25;
 const TIMEOUT_MS = 8000;
@@ -44,6 +44,9 @@ function ensureTables(db) {
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
             await db.query('CREATE INDEX IF NOT EXISTS webhook_destinations_store_idx ON webhook_destinations (store_id)');
+            // Set only on the destination a Retner account linked itself (retner-link.js).
+            await db.query('ALTER TABLE webhook_destinations ADD COLUMN IF NOT EXISTS retner_account_id TEXT');
+            await db.query('ALTER TABLE webhook_destinations ADD COLUMN IF NOT EXISTS retner_account_label TEXT');
             await db.query(`CREATE TABLE IF NOT EXISTS webhook_events (
                 id TEXT PRIMARY KEY,
                 store_id TEXT NOT NULL,
@@ -130,7 +133,8 @@ function publicDestination(d, showSecret) {
 async function list(db, storeId) {
     await ensureTables(db);
     const { rows } = await db.query('SELECT * FROM webhook_destinations WHERE store_id = $1 ORDER BY id', [storeId]);
-    return rows.map((d) => publicDestination(d, false));
+    // The linked Retner account has its own block (GET /my-store/retner); its URL and secret are not the merchant's to edit.
+    return rows.filter((d) => !d.retner_account_id).map((d) => publicDestination(d, false));
 }
 
 async function create(db, storeId, input) {
@@ -183,13 +187,35 @@ async function remove(db, storeId, id) {
 
 // ------------------------------------------------------------ emitting
 function eventId() { return 'evt_' + Date.now().toString(36) + crypto.randomBytes(6).toString('hex'); }
+const envelope = (storeId, type, data) => ({ id: eventId(), type, occurred_at: new Date().toISOString(), store: { id: storeId, domain: storeId + '.myshopify.com' }, data: data || {} });
+
+// Deliver right after emit, without making the caller wait. Off unless the server
+// sets webhooks.autoDeliver = true. One run per store at a time: events written
+// while it runs get one more run after it. Whatever fails or is cut off (a
+// serverless function frozen after its response) stays 'pending' and the cron sends
+// it; a run next to the cron's is safe, deliverDue claims each row first.
+const kicks = new Map();   // store id -> 'waiting' | 'running' | 'again'
+function kick(db, storeId) {
+    if (!module.exports.autoDeliver) return;
+    if (kicks.has(storeId)) { if (kicks.get(storeId) === 'running') kicks.set(storeId, 'again'); return; }
+    kicks.set(storeId, 'waiting');
+    const timer = setTimeout(async () => {
+        kicks.set(storeId, 'running');
+        try { await deliverDue(db, { onlyStore: storeId, limit: 25 }); }
+        catch (e) { console.error('Webhook kick error:', e.message); }
+        const again = kicks.get(storeId) === 'again';
+        kicks.delete(storeId);
+        if (again) kick(db, storeId);
+    }, 200);
+    if (timer.unref) timer.unref();
+}
 
 // onlyDestinationId: send to one destination regardless of its event list (test sends).
 async function emit(db, storeId, type, data, { onlyDestinationId } = {}) {
     await ensureTables(db);
     if (EVENTS.indexOf(type) === -1 && type !== 'webhook.test') throw new Error('Unknown webhook event ' + type);
-    const id = eventId();
-    const payload = { id, type, occurred_at: new Date().toISOString(), store: { id: storeId, domain: storeId + '.myshopify.com' }, data: data || {} };
+    const payload = envelope(storeId, type, data);
+    const id = payload.id;
     const params = [storeId];
     let where = "store_id = $1 AND status = 'active'";
     if (onlyDestinationId) { params.push(onlyDestinationId); where = 'store_id = $1 AND id = $2'; }
@@ -198,14 +224,17 @@ async function emit(db, storeId, type, data, { onlyDestinationId } = {}) {
     if (!dests.length) return { id, deliveries: 0 };
     await db.query('INSERT INTO webhook_events (id, store_id, type, payload) VALUES ($1, $2, $3, $4)', [id, storeId, type, JSON.stringify(payload)]);
     for (const d of dests) await db.query('INSERT INTO webhook_deliveries (event_id, destination_id, store_id) VALUES ($1, $2, $3)', [id, d.id, storeId]);
+    kick(db, storeId);
     return { id, deliveries: dests.length };
 }
 
 // Drops phone/email from a payload for destinations that must not receive them.
+// data.contact (consent.changed) is nothing but the phone/email, so it goes whole.
 function stripPii(payload) {
     const p = JSON.parse(JSON.stringify(payload));
     const c = p.data && p.data.customer;
     if (c) { delete c.phone; delete c.email; delete c.first_name; delete c.last_name; }
+    if (p.data) delete p.data.contact;
     return p;
 }
 
@@ -301,6 +330,26 @@ async function deliverDue(db, { fetch: fetchImpl = globalThis.fetch, now = new D
     return out;
 }
 
+// One signed POST to one destination, outside the outbox: no retry, no log row.
+// For the last word to a destination that is about to be deleted
+// (integration.disconnected), where a queued delivery would be cancelled with it.
+async function sendDirect(dest, type, data, { fetch: fetchImpl = globalThis.fetch } = {}) {
+    const payload = envelope(dest.store_id, type, data);
+    const body = JSON.stringify(payload);
+    try {
+        if (fetchImpl === globalThis.fetch && !(await publicHost(dest.url))) return false;
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
+        const res = await fetchImpl(dest.url, {
+            method: 'POST', signal: ctrl.signal, redirect: 'manual',
+            headers: { 'Content-Type': 'application/json', 'User-Agent': 'Retner-Webhooks/1.0', 'X-Retner-Event': type, 'X-Retner-Event-Id': payload.id, 'X-Retner-Delivery': '0', 'X-Retner-Signature': sign(dest.secret, body).header },
+            body,
+        });
+        clearTimeout(timer);
+        return res.status >= 200 && res.status < 300;
+    } catch (e) { return false; }
+}
+
 // ------------------------------------------------------------ log and replay
 async function deliveries(db, storeId, destinationId, limit = 50) {
     await ensureTables(db);
@@ -318,4 +367,4 @@ async function replay(db, storeId, deliveryId) {
     return rows.length > 0;
 }
 
-module.exports = { EVENTS, BACKOFF_SECONDS, ensureTables, validUrl, privateIp, publicHost, list, create, update, rotateSecret, remove, emit, stripPii, sign, verify, deliverDue, deliveries, replay };
+module.exports = { EVENTS, BACKOFF_SECONDS, autoDeliver: false, ensureTables, validUrl, privateIp, publicHost, list, create, update, rotateSecret, remove, emit, stripPii, sign, verify, deliverDue, sendDirect, newSecret, deliveries, replay };

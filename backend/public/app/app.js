@@ -1912,9 +1912,47 @@
     'checkout.abandoned': ['Checkout abandoned', 'Checkout started, no order.'],
     'order.placed': ['Order placed', 'Stop abandonment journeys and send a thank-you.'],
     'push.subscribed': ['Push subscribed', 'A shopper allowed notifications.'],
+    'persona.detected': ['Shopper persona', 'A visit ended and we read what held the shopper back (price, delivery, trust…). Only for contacts you can message.'],
+    'push.clicked': ['Push clicked', 'A contact clicked a push from a campaign, an automation or a journey.'],
   };
   var whData = null, whEditing = null;
-  loaders.integrations = function () { loadCheckouts(); loadWebhooks(); renderInbound(); };
+  loaders.integrations = function () { loadRetner(); loadCheckouts(); loadWebhooks(); renderInbound(); };
+
+  // ------------------------------------------------------------ Retner account
+  // The link is made from Retner → Integrations (the merchant clicks Allow in the
+  // Shopify app). Here: which account, is it working, and Disconnect.
+  function rtStatus(d) {
+    if (d.status === 'disabled') return U.chip('Stopped after failures', 'bad sm');
+    if (d.status === 'paused') return U.chip('Paused', 'mute sm');
+    if (!d.last_success_at) return U.chip('Waiting for first event', 'warn sm');
+    var failing = d.last_failure_at && new Date(d.last_failure_at).getTime() > new Date(d.last_success_at).getTime();
+    return failing ? U.chip('Needs attention', 'warn sm') : U.chip('Connected', 'ok sm');
+  }
+  function loadRetner() {
+    api('/my-store/retner').then(function (r) {
+      var box = $('rtCard'), d = r.data || {};
+      if (!r.ok || !d.success) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+      box.classList.remove('hidden');
+      if (d.connected) {
+        box.innerHTML = '<div class="hd"><div><h3>Retner ' + rtStatus(d) + '</h3><p>Connected to Retner account <b>' + esc(d.account_label || '') + '</b>. New leads, shopper personas, abandoned carts, viewed products and push clicks start its journeys.</p></div>' +
+          '<div class="r"><button class="btn sm danger" type="button" id="rtDisconnect">Disconnect</button></div></div>' +
+          '<div style="padding:0 24px 22px"><p class="hint">' + (d.last_success_at ? 'Last event delivered ' + esc(ago(d.last_success_at)) + '.' : 'No event delivered yet.') +
+          (d.status === 'disabled' ? ' Retner stopped answering, so events are on hold. Disconnect, then connect again from Retner.' : '') + '</p></div>';
+        return;
+      }
+      box.innerHTML = '<div class="hd"><div><h3>Retner</h3><p>Start WhatsApp, SMS and email journeys in Retner from what shoppers do here: new leads, shopper personas, abandoned carts, viewed products and push clicks.</p></div>' +
+        (d.get_retner_url ? '<div class="r"><a class="btn sm o" href="' + esc(d.get_retner_url) + '" target="_blank" rel="noopener">Get Retner</a></div>' : '') + '</div>' +
+        '<div style="padding:0 24px 22px"><p class="hint">Not connected. Open <a href="' + esc(d.retner_url || 'https://app.retner.ai') + '" target="_blank" rel="noopener">Retner → Integrations</a> and click Connect on Retner Push. There is nothing to copy or paste.</p></div>';
+    });
+  }
+  function disconnectRetner(b) {
+    if (!window.confirm('Disconnect Retner? Its journeys stop getting events from this store.')) return;
+    b.disabled = true;
+    api('/my-store/retner', { method: 'DELETE' }).then(function (r) {
+      if (!r.ok || !r.data.success) { b.disabled = false; return toast(r.data.error || 'Could not disconnect.', 'err'); }
+      toast('Retner disconnected.', 'ok'); loadRetner();
+    });
+  }
 
   // ------------------------------------------------------------ checkout connectors
   // The merchant says which checkout the store uses; we give a webhook URL to paste there.
@@ -2205,6 +2243,7 @@
   $('whAddBtn').addEventListener('click', function () { openWhForm(null); });
   $('view-integrations').addEventListener('click', function (e) {
     var t = e.target;
+    if (t.closest('#rtDisconnect')) return disconnectRetner(t.closest('#rtDisconnect'));
     if (t.closest('[data-wh-new]')) return openWhForm(null);
     if (t.closest('#whCancel')) { $('whForm').classList.add('hidden'); whEditing = null; return; }
     if (t.closest('#whSave')) return saveWh();
