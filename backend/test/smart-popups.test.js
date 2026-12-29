@@ -11,7 +11,7 @@ const brand = popups.normalizeBrand({});
 test('everything ships off', () => {
     const s = sp.normalize({});
     assert.equal(s.enabled, false);
-    assert.equal(sp.CONCERNS.length, 13);
+    assert.equal(sp.CONCERNS.length, 14);
     for (const k of sp.CONCERNS) assert.equal(s.rules[k].enabled, false, k);
     assert.deepEqual(sp.storefront(s, lead, brand), { enabled: false });
     // The main switch alone serves nothing: no rule is on.
@@ -137,4 +137,64 @@ test('pictures: https links only, five at most, kept by a partial save, sent to 
     const plain = sp.storefront(sp.normalize({ enabled: true, rules: { stock: { enabled: true } } }, null), {}, {});
     assert.equal(plain.rules.stock.images, undefined);
     assert.equal(plain.rules.stock.fit, undefined);
+});
+
+test('every concern persona has a popup, and each popup says what sets it off', () => {
+    const personas = require('../personas');
+    for (const k of Object.keys(personas.CATALOGUE)) {
+        if (personas.CATALOGUE[k].group !== 'concern') continue;
+        assert.ok(sp.BY_PERSONA[k], 'no popup for ' + k);
+    }
+    assert.equal(sp.BY_PERSONA.product_doubt, 'info');
+    assert.equal(sp.BY_PERSONA.comparison_shopper, 'compare');
+    assert.equal(sp.BY_PERSONA.researcher, undefined);                      // how they shop: no popup of its own
+    for (const c of sp.catalogue().concerns) { assert.ok(c.when.length > 20, c.key); assert.ok(c.flow && c.flow.length <= 26, c.key); }
+    // The product information popup asks a question, so it can go live without any store fact.
+    const sf = sp.storefront(sp.normalize({ enabled: true, rules: { info: { enabled: true } } }), lead, brand);
+    assert.equal(sf.rules.info.a.title, 'Have a question about this product?');
+    assert.equal(sf.rules.info.ask, true);
+});
+
+test('popups a visitor was shown: newest first, with what set them off and how it ended', () => {
+    const at = (m) => new Date(Date.UTC(2026, 11, 29, 10, m)).toISOString();
+    const rows = [
+        { vid: 'v1', type: 'popup_shown', props: { popup: 'push' }, ts: at(0) },
+        { vid: 'v1', type: 'popup_closed', props: { popup: 'push' }, ts: at(1) },
+        { vid: 'v1', type: 'popup_shown', props: JSON.stringify({ popup: 'smart', concern: 'trust', trigger: 'reviews_read' }), ts: at(2) },
+        { vid: 'v1', type: 'popup_submitted', props: { popup: 'smart', concern: 'trust' }, ts: at(3) },
+        { vid: 'v1', type: 'popup_shown', props: { popup: 'smart', concern: 'compare', trigger: 'back_and_forth' }, ts: at(4) },
+        { vid: 'v1', type: 'popup_closed', props: { popup: 'smart', concern: 'compare', via: 'ok' }, ts: at(5) },
+        { vid: 'v2', type: 'popup_shown', props: { popup: 'smart', concern: 'delivery', trigger: 'unknown_new_trigger' }, ts: at(6) },
+        { vid: 'v2', type: 'popup_shown', props: { popup: 'smart', concern: 'made_up' }, ts: at(7) },
+        { vid: 'v3', type: 'popup_closed', props: { popup: 'smart', concern: 'trust', via: 'x' }, ts: at(8) },   // a close with nothing shown before it
+    ];
+    const by = sp.seenFrom(rows);
+    const v1 = by.get('v1');
+    assert.deepEqual(v1.map((x) => [x.popup, x.concern, x.result]), [['smart', 'compare', 'read'], ['smart', 'trust', 'submitted'], ['push', null, 'closed']]);
+    assert.equal(v1[0].label, 'Comparing options');
+    assert.equal(v1[0].why, 'went back and forth between products');
+    assert.equal(v1[1].why, 'read the reviews');
+    assert.equal(v1[2].label, 'Notification popup');
+    assert.deepEqual(by.get('v2').map((x) => [x.concern, x.why, x.result]), [['delivery', null, null]]);
+    assert.equal((by.get('v3') || []).length, 0);
+    assert.equal(sp.seenFrom(null).size, 0);
+    // Every trigger the storefront script sends has words for the dashboard.
+    const src = require('fs').readFileSync(require('path').join(__dirname, '../../shopify-public-app/retner-smart-push/extensions/push-notification-popup/assets/retner-smart.js'), 'utf8');
+    const used = new Set();
+    src.replace(/add\('[a-z_]+', [^,]+, '([a-z_]+)'\)/g, (m, t) => { used.add(t); return m; });
+    src.replace(/give\('[a-z_]+', '[a-z_]+', \d, '([a-z_]+)'\)/g, (m, t) => { used.add(t); return m; });
+    assert.ok(used.size >= 20, 'triggers found: ' + used.size);
+    for (const t of used) assert.ok(sp.TRIGGERS[t], 'no words for trigger ' + t);
+    for (const k of Object.keys(src.match(/var POINTS = \{[\s\S]*?\};/)[0].match(/[a-z_]+(?=: \[\[)/g).reduce((o, x) => { o[x] = 1; return o; }, {}))) assert.ok(sp.TRIGGERS[k], 'no words for signal ' + k);
+});
+
+test('coverage: which popup is live, off or waiting for store facts', () => {
+    const c = sp.coverage(sp.normalize({ enabled: true, rules: { info: { enabled: true }, delivery: { enabled: true }, trust: { enabled: false } } }));
+    assert.equal(c.enabled, true);
+    assert.equal(c.popups.info.state, 'live');
+    assert.equal(c.popups.delivery.state, 'needs_facts');                   // its texts need delivery days
+    assert.equal(c.popups.trust.state, 'off');
+    assert.equal(c.by_persona.trust_seeker, 'trust');
+    assert.equal(sp.coverage(sp.normalize({ rules: { info: { enabled: true } } })).popups.info.state, 'paused');
+    assert.equal(sp.coverage(null).enabled, false);
 });

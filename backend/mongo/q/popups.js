@@ -24,4 +24,16 @@ module.exports = [
       }).sort({ ts: 1 }).limit(50000).toArray();
       return L.result(L.rows(docs, ['vid', 'type', 'props', 'ts']));
     }],
+
+  // smart-popups.js: every popup some visitors were shown, oldest first (the Personas page).
+  [`SELECT vid, type, props, ts FROM push_events WHERE store_id = $1 AND vid = ANY($2::text[]) AND ts >= $3
+    AND type IN ('popup_shown', 'popup_closed', 'popup_submitted') ORDER BY ts ASC LIMIT 5000`,
+    async ([storeId, vids, since], ctx) => {
+      const list = (Array.isArray(vids) ? vids : []).map((v) => (v === null || v === undefined ? null : String(v))).filter(Boolean);
+      if (!list.length) return L.result([]);
+      const docs = await ctx.db.collection('push_events').find({
+        store_id: storeId, vid: { $in: list }, ts: { $gte: L.toDate(since) }, type: { $in: ['popup_shown', 'popup_closed', 'popup_submitted'] },
+      }).sort({ ts: 1 }).limit(5000).toArray();
+      return L.result(L.rows(docs, ['vid', 'type', 'props', 'ts']));
+    }],
 ];

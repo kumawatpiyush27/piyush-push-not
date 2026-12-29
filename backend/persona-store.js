@@ -246,6 +246,12 @@ async function overview(db, storeId, opts = {}) {
     const lim = Math.min(100, Math.max(1, Number(opts.limit) || 25)), off = Math.max(0, Number(opts.offset) || 0);
     const got = tag ? await db.query(Q_LIST_TAG, [storeId, range.since, range.until, tag, lim, off]) : await db.query(Q_LIST_ALL, [storeId, range.since, range.until, lim, off]);
     const people = await insights.profilesById(db, storeId, got.rows.map((r) => r.profile_id).filter(Boolean));
+    // Which popups each of them was shown, and which popup answers which persona on this store.
+    // Neither may break the page: without them the list still shows.
+    const smartPopups = require('./smart-popups');
+    let seen = new Map(), smart = null;
+    try { seen = await smartPopups.seenBy(db, storeId, got.rows.map((r) => r.vid), new Date(now - personas.WINDOW_DAYS * 86400000)); } catch (e) { console.error('Personas, popups seen:', e.message); }
+    try { smart = smartPopups.coverage((await require('./popups').get(db, storeId)).smart); } catch (e) { console.error('Personas, popup coverage:', e.message); }
     const users = got.rows.map((r) => {
         const p = r.profile_id ? people.get(Number(r.profile_id)) : null, known = !!r.identified_at;
         const a = jsonOf(r.personas);
@@ -254,6 +260,7 @@ async function overview(db, storeId, opts = {}) {
             vid: r.vid, identified: known, subscriber: !known && !!r.profile_id, contact: known && p ? insights.contactOf(p) : null,
             device: r.device || null, browser: r.browser || null, os: r.os || null, source: insights.sourceLabel(jsonOf(r.first_source)), sessions: Number(r.sessions) || 1,
             first_seen_at: r.first_seen_at, last_seen_at: r.last_seen_at, persona: view(a ? Object.assign({}, a, { left: gone }) : null),
+            popups: seen.get(r.vid) || [],
         };
     });
     const total = tag ? (personas.CATALOGUE[tag] ? (by[tag] || {}).visitors || 0 : tag === 'left' ? left : tag.indexOf('stage:') === 0 ? stages[tag.slice(6)] || 0 : reasons[tag.slice(8)] || users.length) : rows.filter((r) => r.persona).length;
@@ -263,7 +270,7 @@ async function overview(db, storeId, opts = {}) {
         personas: list, groups: personas.GROUPS,
         stages: personas.STAGES.map((s) => ({ key: s, label: personas.STAGE_LABEL[s], visitors: stages[s] || 0 })),
         exit_reasons: Object.keys(reasons).map((k) => ({ key: k, label: k === 'unknown' ? 'No clear reason seen' : (personas.CATALOGUE[k] || {}).label || k, action: k === 'unknown' ? null : (personas.CATALOGUE[k] || {}).action || null, visitors: reasons[k] })).sort((a, b) => b.visitors - a.visitors),
-        selected: tag, total, limit: lim, offset: off, users,
+        selected: tag, total, limit: lim, offset: off, users, smart,
     };
 }
 

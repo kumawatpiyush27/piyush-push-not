@@ -49,6 +49,12 @@
     went_idle: 'Went quiet for 30 seconds', scrolled_up_fast: 'Flicked back to the top (about to leave)', coupon_failed: 'A coupon code did not work', pincode_unserviceable: 'Pincode is not served',
     dead_click: 'Clicked something that did nothing', slow_page: 'The page was slow to load', cart_emptied: 'Emptied the cart', checkout_returned: 'Came back from checkout',
   };
+  // popup_shown / popup_closed / popup_submitted: which popup it was
+  var POPUP_NAME = { push: 'Notification popup', lead: 'Lead popup', login: 'Shopper login' };
+  var CONCERN_NAME = { discount: 'Wants a discount', delivery: 'Worried about delivery', trust: 'Needs proof to trust', stock: 'Wanted item is sold out', cart_exit: 'Leaving with items in the cart',
+    returns: 'Worried about returns', size: 'Unsure about size', option: 'Cannot pick an option', payment: 'Payment hesitation', info: 'Needs product information', help: 'Looking for help',
+    not_found: 'Could not find it', compare: 'Comparing options', bulk: 'Bulk buyer' };
+  function popupName(p) { return p.popup === 'smart' ? 'Smart popup: ' + (CONCERN_NAME[p.concern] || cap(String(p.concern || '').replace(/_/g, ' '))) : POPUP_NAME[p.popup] || ''; }
   var INFO_TOPIC = { ingredients: 'Ingredients', how_to_use: 'How to use', specs: 'Specifications', description: 'Description', faq: 'FAQs', benefits: 'Benefits', materials: 'Materials and care', nutrition: 'Nutrition facts', compatibility: 'Compatibility', dimensions: 'Dimensions', certification: 'Certificates' };
   var EV_PLURAL = {
     page_viewed: 'Page views', product_viewed: 'Product views', collection_viewed: 'Collection views', searched: 'Searches', added_to_cart: 'Add to cart', removed_from_cart: 'Removed from cart',
@@ -178,6 +184,7 @@
       body = sb.length ? '<small>' + sb.join(' · ') + '</small>' : '';
     } else {
       var bits = [];
+      if (/^popup_/.test(e.type) && p.popup && popupName(p)) bits.push(esc(popupName(p)));
       if (p.query) bits.push('“' + esc(String(p.query).slice(0, 80)) + '”');
       if (p.title && !p.query) bits.push(esc(String(p.title).slice(0, 90)));
       else if (p.handle) bits.push(esc(p.handle));
@@ -421,7 +428,42 @@
     return m + 'm' + (r ? ' ' + r + 's' : '');
   }
   // The whole estimate of one visitor: every persona with the behaviour behind it.
-  function personaBlock(p) {
+  // ---- popups (Personas page): what a visitor was shown, and which popup answers which persona
+  var POP_STATE = { live: ['Live', 'ok'], paused: ['On, but Smart popups are switched off', 'warn'], off: ['Off', 'mute'], needs_facts: ['Needs store facts', 'warn'] };
+  function popResult(x) {
+    if (x.result === 'submitted') return x.popup === 'login' ? 'logged in' : x.popup === 'push' ? 'allowed' : 'gave their number';
+    return x.result === 'read' ? 'read it' : x.result === 'closed' ? 'closed it' : 'no answer';
+  }
+  function smartSeen(u) { return ((u && u.popups) || []).filter(function (x) { return x.popup === 'smart'; }); }
+  // One line in a list row: the last smart popup this visitor saw.
+  function popLine(u) {
+    var d = S.personas.data, list = smartSeen(u);
+    if (!list.length) return d && d.smart && d.smart.enabled ? '<small class="pz-pop none">No smart popup shown yet</small>' : '';
+    var x = list[0];
+    return '<small class="pz-pop">' + U().i('spark', 12) + '<span>Popup shown: <b>' + esc(x.label) + '</b> · ' + esc(popResult(x)) + (list.length > 1 ? ' · +' + (list.length - 1) + ' more' : '') + '</span></small>';
+  }
+  // Under one persona: the popup that answers it on this store.
+  function popFor(key, ctx) {
+    if (!ctx || !ctx.smart) return '';
+    var c = ctx.smart.by_persona[key], pop = c ? ctx.smart.popups[c] : null;
+    if (!pop) return '<p class="pz-popfor none">No popup for this one: it is how they shop, not something that holds them back.</p>';
+    var st = POP_STATE[pop.state] || POP_STATE.off, was = smartSeen(ctx.user).filter(function (x) { return x.concern === c; })[0];
+    return '<p class="pz-popfor"><span>Popup for this: <b>' + esc(pop.label) + '</b></span>' + U().chip(st[0], st[1] + ' sm') + (was ? U().chip('Shown ' + esc(U().shortAgo(was.at)) + ' · ' + esc(popResult(was)), 'cv sm') : '') + '</p>';
+  }
+  // Every popup this visitor was shown, newest first.
+  function popupsBlock(u, d) {
+    var list = (u && u.popups) || [], smart = d && d.smart;
+    var rows = list.map(function (x) {
+      return '<li><span><b>' + esc(x.popup === 'smart' ? x.label : x.label) + '</b>' + (x.popup === 'smart' ? ' <em>Smart popup</em>' : '') + (x.why ? '<small>Because they ' + esc(x.why) + '</small>' : '') + '</span>' +
+        '<span class="r"><b>' + esc(cap(popResult(x))) + '</b><small title="' + esc(fullTime(x.at)) + '">' + esc(ago(x.at)) + '</small></span></li>';
+    }).join('');
+    var note = !smart ? '' : !smart.enabled ? 'Smart popups are switched off, so no visitor is shown one. <button class="link" type="button" data-view="smartpopups">Turn them on</button>'
+      : 'A visitor gets at most ' + num(smart.max_per_visit) + ' smart popup' + (smart.max_per_visit === 1 ? '' : 's') + ' a visit and one per page. The concern that shows clear signs first opens first; when they are about to leave, the strongest one opens.';
+    return '<div class="pz-box pz-pops"><div class="pz-p"><div class="pz-ph">' + U().tile('ticket', 'tm', 30, 'sm') + '<b>Popups shown</b></div>' +
+      (rows ? '<ul class="pz-poplist">' + rows + '</ul>' : '<p class="pz-none">No popup has been shown to this visitor.</p>') +
+      (note ? '<p class="pz-popnote">' + note + '</p>' : '') + '</div></div>';
+  }
+  function personaBlock(p, ctx) {
     if (p === undefined) return loading(2);
     if (!p) return '<p class="pz-none">Nothing to read yet. A persona shows once the visitor has done more than open a page.</p>';
     var head = '<div class="pz-sum">' + U().tile((STAGE_ICON[p.stage] || ['phone', 'ti'])[0], (STAGE_ICON[p.stage] || ['phone', 'ti'])[1], 34, 'sm') + '<div><b>' + esc(p.summary || p.stage_label) + '</b><small>' + esc(activeText(p.metrics)) + '</small></div></div>';
@@ -430,7 +472,7 @@
       var ic = PERSONA_ICON[x.key] || ['bottle', 'ti'];
       return '<div class="pz-p"><div class="pz-ph">' + U().tile(ic[0], ic[1], 30, 'sm') + '<b>' + esc(x.label) + '</b>' + U().chip(CONF[x.confidence] || '', (x.confidence === 'high' ? tone(x.group) : 'mute') + ' sm') + '</div>' +
         '<ul>' + (x.reasons || []).map(function (r) { return '<li>' + esc(r) + '</li>'; }).join('') + '</ul>' +
-        (x.action ? '<p class="pz-act">' + U().i('spark', 13) + '<span>' + esc(x.action) + '</span></p>' : '') + '</div>';
+        (x.action ? '<p class="pz-act">' + U().i('spark', 13) + '<span>' + esc(x.action) + '</span></p>' : '') + popFor(x.key, ctx) + '</div>';
     }).join('');
     var j = p.journey, step = function (s) { return esc(String(s.title || (s.type === 'home' ? 'Home' : s.path) || '').slice(0, 60)) + ' <small class="muted">' + esc(s.label || s.type) + '</small>'; };
     var path = j && j.entry && j.exit ? '<ul class="cd-list pz-path"><li><span>Entered on</span><b>' + step(j.entry) + '</b></li><li><span>' + (p.ordered ? 'Last page' : p.left ? 'Left from' : 'Now on') + '</span><b>' + step(j.exit) + '</b></li>' +
@@ -464,7 +506,7 @@
     return '<div class="row click vz-row pz-user' + (st.open === u.vid ? ' sel' : '') + '" tabindex="0" role="button" data-act="popen" data-v="' + esc(u.vid) + '" aria-label="Open ' + esc(name) + '">' +
       '<span class="vz-av' + (u.identified ? ' known' : '') + '">' + av + '</span>' +
       '<div class="t"><b>' + esc(name) + ' ' + (u.identified ? U().chip('Identified', 'ok sm') : u.subscriber ? U().chip('Push subscriber', 'cv sm') : U().chip('Anonymous', 'mute sm')) + '</b>' +
-      '<small class="act">' + esc(p.summary || '') + '</small>' + (lead && lead.reasons && lead.reasons[0] ? '<small>' + esc(lead.reasons[0]) + '</small>' : '') + '<span class="pz-chips">' + chips + '</span></div>' +
+      '<small class="act">' + esc(p.summary || '') + '</small>' + (lead && lead.reasons && lead.reasons[0] ? '<small>' + esc(lead.reasons[0]) + '</small>' : '') + '<span class="pz-chips">' + chips + '</span>' + popLine(u) + '</div>' +
       '<time class="muted" title="' + esc(fullTime(u.last_seen_at)) + '">' + esc(U().shortAgo(u.last_seen_at)) + '</time></div>';
   }
   function personaDetail() {
@@ -476,7 +518,7 @@
     return '<div class="hd"><span class="vz-av lg' + (u.identified ? ' known' : '') + '">' + (c && c.name ? esc(initials(c.name)) : U().i(u.identified ? 'card' : 'users', 18)) + '</span><div><h3>' + esc(visitorName(u)) + '</h3><p>' +
       (c ? [c.phone, c.email].filter(Boolean).map(esc).join(' · ') || 'Contact #' + c.id : u.subscriber ? 'Push subscriber, no phone or email yet' : 'Not identified yet') + ' · last seen ' + esc(ago(u.last_seen_at)) + ' · from ' + esc(sourceName(u.source)) +
       '</p></div><div class="r"><button class="btn sm o" type="button" data-act="pclose">Close</button></div></div>' +
-      '<div class="pz-two"><div><div class="vz-sub">What we read</div>' + personaBlock(u.persona) + '</div><div><div class="vz-sub">Activity · newest first</div>' + timeline(st.detail && st.detail.vid === u.vid ? st.detail.events : null) + '</div></div>';
+      '<div class="pz-two"><div><div class="vz-sub">What we read</div>' + personaBlock(u.persona, { smart: d.smart, user: u }) + '<div class="vz-sub">Popups</div>' + popupsBlock(u, d) + '</div><div><div class="vz-sub">Activity · newest first</div>' + timeline(st.detail && st.detail.vid === u.vid ? st.detail.events : null) + '</div></div>';
   }
   function personaList(d) {
     var st = S.personas;

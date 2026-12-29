@@ -26,6 +26,7 @@
     not_found: '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.5-4.5"/>',
     compare: '<path d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4l-5.9 3.1 1.2-6.5L2.5 9.4l6.6-.9z"/>',
     bulk: '<path d="M21 8v8a2 2 0 0 1-1 1.7l-7 4a2 2 0 0 1-2 0l-7-4A2 2 0 0 1 3 16V8a2 2 0 0 1 1-1.7l7-4a2 2 0 0 1 2 0l7 4A2 2 0 0 1 21 8z"/><path d="M3.3 7L12 12l8.7-5M12 22V12"/>',
+    info: '<circle cx="12" cy="12" r="9.5"/><path d="M12 11v6"/><path d="M12 7.4v.2"/>',
     lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
   };
   function ico(key, size) { return '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (IC[key] || IC.help) + '</svg>'; }
@@ -34,7 +35,7 @@
   var GROUPS = [
     { t: 'Price and offers', tint: 'm', keys: ['discount', 'cart_exit', 'bulk'] },
     { t: 'Delivery, returns and payment', tint: 'k', keys: ['delivery', 'returns', 'payment'] },
-    { t: 'Trust and choice', tint: 'p', keys: ['trust', 'compare', 'size', 'option'] },
+    { t: 'Trust and choice', tint: 'p', keys: ['trust', 'info', 'compare', 'size', 'option'] },
     { t: 'Stock and help', tint: 'n', keys: ['stock', 'help', 'not_found'] },
   ];
   var FACT_GROUPS = [
@@ -66,6 +67,7 @@
     // the cards
     '.sm-bar{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;flex-wrap:wrap;margin:30px 0 16px}.sm-bar h3{font-family:var(--serif);font-weight:400;font-size:26px;letter-spacing:-.01em;line-height:1.15}.sm-bar p{font-size:13px;color:var(--ink3);margin-top:3px}' +
     '.sm-card .h2 .sm-tl{cursor:pointer;display:flex;flex:none}.sm-eh .tile{width:52px;height:52px;border-radius:16px}.sm-card .h2 b{cursor:pointer}.sm-card .flow .chip svg{width:13px;height:13px;color:var(--ink3)}.sm-card .warnline button{font-weight:500;text-decoration:underline;color:inherit;font-size:inherit}' +
+    '.sm-card .sm-when{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}' +
     '.sm-card.sm-wait .ast{opacity:.55}.sm-none-card{grid-column:1/-1;padding:34px 24px;text-align:center;color:var(--ink3);font-size:13.5px}' +
     // the editor page
     '.sm-back{margin-bottom:14px}.sm-eh{display:flex;gap:16px;align-items:center}.sm-eh h1{font-size:34px}.sm-eh p{margin-top:4px}.sm-on{display:flex;gap:10px;align-items:center;font-size:13.5px;color:var(--ink2)}' +
@@ -169,16 +171,12 @@
     return { live: live, waiting: waiting, filled: filled, textFacts: textFacts, all: C.concerns.length };
   }
 
-  // What sets a popup off and what it gives, in a few words (the cards show it like the Automations page).
-  var FLOW = {
-    discount: ['Tries a coupon', 'Offer on WhatsApp'], delivery: ['Checks a pincode', 'Delivery answer'], trust: ['Reads the reviews', 'Proof they can trust'],
-    stock: ['Sees sold out', 'Back-in-stock alert'], cart_exit: ['Leaves with a cart', 'Cart link'], returns: ['Opens returns info', 'Returns answer'],
-    size: ['Opens the size chart', 'Help with the size'], option: ['Keeps switching options', 'Help choosing'], payment: ['Opens payment options', 'Ways to pay'],
-    help: ['Looks for help', 'A call back'], not_found: ['Search finds nothing', 'Closest products'], compare: ['Compares products', 'Why shop here'], bulk: ['Raises the quantity', 'Bulk prices'],
-  };
+  // What a popup gives, in a few words. What sets it off comes from the server (`flow`, and `when` in full).
+  var GIVES = { discount: 'Offer on WhatsApp', delivery: 'Delivery answer', trust: 'Proof they can trust', stock: 'Back-in-stock alert', cart_exit: 'Cart link', returns: 'Returns answer',
+    size: 'Help with the size', option: 'Help choosing', payment: 'Ways to pay', info: 'An answer on WhatsApp', help: 'A call back', not_found: 'Closest products', compare: 'Why shop here', bulk: 'Bulk prices' };
   // The picture tiles of the cards, the same set the Automations page uses.
   var LOOK = { discount: ['coupon', 'tp'], delivery: ['scooter', 'tg'], trust: ['medal', 'tm'], stock: ['alarm', 'tp'], cart_exit: ['bag', 'tp'], returns: ['plane', 'tg'], size: ['chart', 'tg'],
-    option: ['bottle', 'tg'], payment: ['cash', 'tm'], help: ['phone', 'tg'], not_found: ['megaphone', 'tm'], compare: ['coins', 'tm'], bulk: ['ticket', 'tm'] };
+    option: ['bottle', 'tg'], payment: ['cash', 'tm'], info: ['bottle', 'tm'], help: ['phone', 'tg'], not_found: ['megaphone', 'tm'], compare: ['coins', 'tm'], bulk: ['ticket', 'tm'] };
   function bigTile(key) { var l = LOOK[key]; return l ? U().tile(l[0], l[1], 52) : '<span class="sm-ic l ' + tintOf(key) + '">' + ico(key, 26) + '</span>'; }
   function ready(key) { return !!variant(key, 'a'); }
   function statusChip(key) {
@@ -308,9 +306,9 @@
       '</div><div class="ps-right"><div class="card ps-side sm-side"><div class="sm-body"><div data-el="preview">' + preview() + '</div></div></div></div></div>';
   }
   function card(c) {
-    var key = c.key, r = S.form.rules[key], st = statOf(key), ok = ready(key), live = r.enabled && ok, flow = FLOW[key] || ['A behaviour', 'A popup'], n = (r.images || []).length;
+    var key = c.key, r = S.form.rules[key], st = statOf(key), ok = ready(key), live = r.enabled && ok, flow = [c.flow || 'A behaviour', GIVES[key] || 'A popup'], n = (r.images || []).length;
     return '<div class="card auto sm-card' + (r.enabled ? '' : ' off') + (ok ? '' : ' sm-wait') + '" data-row="' + key + '">' +
-      '<div class="h2"><span class="sm-tl" data-act="open" data-c="' + key + '">' + bigTile(key) + '</span><div><b data-act="open" data-c="' + key + '">' + esc(c.label) + ' <span data-chip="' + key + '">' + statusChip(key) + '</span></b><p>' + esc(c.when) + '</p></div></div>' +
+      '<div class="h2"><span class="sm-tl" data-act="open" data-c="' + key + '">' + bigTile(key) + '</span><div><b data-act="open" data-c="' + key + '">' + esc(c.label) + ' <span data-chip="' + key + '">' + statusChip(key) + '</span></b><p class="sm-when" title="' + esc(c.when) + '">' + esc(c.when) + '</p></div></div>' +
       '<div class="flow"><span class="chip">' + esc(flow[0]) + '</span>' + U().i('arr') + '<span class="chip">' + esc(r.ask ? flow[1] : 'Answer only') + '</span>' +
         (r.ask ? '<span class="chip">+ number</span>' : '') + (n ? '<span class="chip">' + n + (n > 1 ? ' pictures' : ' picture') + '</span>' : '') + (r.ab ? '<span class="chip">A/B</span>' : '') + '</div>' +
       (ok ? '' : '<div class="warnline">' + (missingFacts(key, 'a').length ? 'Shows after you fill in: ' + esc(needsLine(key)) + '. ' : 'Needs a title or a line of text. ') + '<button type="button" data-act="open" data-c="' + key + '">Set it up →</button></div>') +
