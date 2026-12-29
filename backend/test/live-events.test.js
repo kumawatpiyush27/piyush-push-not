@@ -28,7 +28,7 @@ const VID = '11111111-1111-4111-8111-111111111111';
 const batch = (events) => ({ vid: VID, sid: 'sess1', profileId: 7, source: 'script', events });
 const ev = (type, props, url) => ({ id: type + '_1', type, props: props || {}, url: url || 'https://shop.example/products/whey', ts: new Date('2026-12-28T10:00:00Z') });
 
-test('every storefront event type has a webhook name, except the two that already have one', () => {
+test('every storefront event type has a webhook name, except the three that already have one', () => {
     const visitors = require('../visitors');
     assert.ok(visitors);
     for (const name of Object.values(webhooks.LIVE_EVENTS)) assert.ok(webhooks.EVENTS.indexOf(name) !== -1, name);
@@ -37,6 +37,8 @@ test('every storefront event type has a webhook name, except the two that alread
     assert.strictEqual(live.nameOf('custom_quiz_done'), 'custom.event');
     assert.strictEqual(live.nameOf('order_placed'), null);      // order.placed covers it
     assert.strictEqual(live.nameOf('push_subscribed'), null);   // push.subscribed covers it
+    assert.strictEqual(live.nameOf('push_clicked'), null);      // push.clicked covers it (intent.js): one click, one event
+    assert.ok(webhooks.EVENTS.includes('push.clicked'));
     assert.strictEqual(live.nameOf('nonsense'), null);
     assert.strictEqual(new Set(webhooks.EVENTS).size, webhooks.EVENTS.length, 'no event name twice');
 });

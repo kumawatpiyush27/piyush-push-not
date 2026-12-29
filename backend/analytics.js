@@ -15,6 +15,7 @@ const AUTOMATION_NAMES = {
     back_in_stock: 'Back in stock',
     order_thank_you: 'Order thank-you',
     winback: 'Win-back',
+    retner_journey: 'Retner journey',   // a push a Retner journey asked for (retner-link.js)
     test: 'Test notification',
 };
 

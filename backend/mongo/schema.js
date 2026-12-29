@@ -1761,6 +1761,9 @@ module.exports = {
           "now": true
         },
         "notnull": true
+      },
+      "retner_account_id": {
+        "type": "text"
       }
     }
   },

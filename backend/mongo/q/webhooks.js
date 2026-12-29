@@ -97,14 +97,14 @@ module.exports = [
       return L.result(claimed);
     }],
 
-  ['SELECT * FROM webhook_destinations WHERE id = $1', async ([id], ctx) => {
-    const doc = await ctx.db.collection(DEST).findOne({ _id: idOf(id) });
-    return L.result(doc ? [L.row(doc)] : []);
+  ['SELECT * FROM webhook_destinations WHERE id = ANY($1::int[])', async ([ids], ctx) => {
+    const docs = await ctx.db.collection(DEST).find({ _id: { $in: ids.map(idOf) } }).toArray();
+    return L.result(L.rows(docs));
   }],
 
-  ['SELECT payload FROM webhook_events WHERE id = $1', async ([id], ctx) => {
-    const doc = await ctx.db.collection(EV).findOne({ _id: String(id) }, { projection: { payload: 1 } });
-    return L.result(doc ? [{ payload: doc.payload }] : []);
+  ['SELECT id, payload FROM webhook_events WHERE id = ANY($1::text[])', async ([ids], ctx) => {
+    const docs = await ctx.db.collection(EV).find({ _id: { $in: ids.map(String) } }, { projection: { payload: 1 } }).toArray();
+    return L.result(docs.map((d) => ({ id: d._id, payload: d.payload })));
   }],
 
   ["UPDATE webhook_deliveries SET status = 'cancelled' WHERE id = $1", async ([id], ctx) => {
@@ -134,11 +134,12 @@ module.exports = [
       return L.affected(r.matchedCount);
     }],
 
-  [`UPDATE webhook_destinations SET consecutive_failures = consecutive_failures + 1, last_failure_at = NOW(), status = CASE WHEN consecutive_failures + 1 >= $2 THEN 'disabled' ELSE status END WHERE id = $1`,
-    async ([id, threshold], ctx) => {
+  [`UPDATE webhook_destinations SET consecutive_failures = consecutive_failures + $3, last_failure_at = NOW(), status = CASE WHEN (retner_account_id IS NULL OR $4) AND consecutive_failures + $3 >= $2 THEN 'disabled' ELSE status END WHERE id = $1`,
+    async ([id, threshold, failures, gone], ctx) => {
+      const mayDisable = { $or: [{ $eq: [{ $ifNull: ['$retner_account_id', null] }, null] }, L.lit(!!gone)] };
       const r = await ctx.db.collection(DEST).updateOne({ _id: idOf(id) }, [
-        { $set: { consecutive_failures: { $add: [{ $ifNull: ['$consecutive_failures', 0] }, 1] }, last_failure_at: L.lit(new Date()) } },
-        { $set: { status: { $cond: [{ $gte: ['$consecutive_failures', L.lit(L.toNum(threshold))] }, 'disabled', '$status'] } } },
+        { $set: { consecutive_failures: { $add: [{ $ifNull: ['$consecutive_failures', 0] }, L.lit(L.toNum(failures))] }, last_failure_at: L.lit(new Date()) } },
+        { $set: { status: { $cond: [{ $and: [mayDisable, { $gte: ['$consecutive_failures', L.lit(L.toNum(threshold))] }] }, 'disabled', '$status'] } } },
       ]);
       return L.affected(r.matchedCount);
     }],

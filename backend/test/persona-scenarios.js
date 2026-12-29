@@ -110,7 +110,7 @@ module.exports = function scenarios(test, env, prefix) {
         assert.equal((await store.refresh(db, await row(db, s, v), { now: LATER() })).sent, false, 'once per visit');
         const sent = {};
         for (const d of await webhooks.deliveries(db, s, dest.id)) {
-            const { rows } = await db.query('SELECT payload FROM webhook_events WHERE id = $1', [d.event_id]);
+            const { rows } = await db.query('SELECT id, payload FROM webhook_events WHERE id = ANY($1::text[])', [[d.event_id]]);
             sent[d.type] = json(rows[0].payload).data;
         }
         assert.deepEqual(Object.keys(sent).sort(), ['visit.ended', 'visitor.identified']);

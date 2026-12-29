@@ -319,10 +319,10 @@ module.exports = [
   }],
 
   // activeSubscriptions(storeId, segment)
-  [/^SELECT s\.endpoint, s\.keys FROM subscriptions s WHERE s\.store_id = \$1 AND s\.status IS DISTINCT FROM 'expired'(?: (.*))?$/, async ([storeId], ctx, m) => {
+  [/^SELECT s\.id, s\.endpoint, s\.keys FROM subscriptions s WHERE s\.store_id = \$1 AND s\.status IS DISTINCT FROM 'expired'(?: (.*))?$/, async ([storeId], ctx, m) => {
     const seg = await segmentFilter(ctx, m[1] || '', storeId);
-    const docs = await ctx.db.collection('subscriptions').find({ $and: [{ store_id: storeId, ...L.NOT_EXPIRED }, seg] }, { projection: { endpoint: 1, keys: 1 } }).toArray();
-    return L.result(L.rows(docs, ['endpoint', 'keys']));
+    const docs = await ctx.db.collection('subscriptions').find({ $and: [{ store_id: storeId, ...L.NOT_EXPIRED }, seg] }, { projection: { id: 1, endpoint: 1, keys: 1 } }).toArray();
+    return L.result(L.rows(docs, ['id', 'endpoint', 'keys']));
   }],
 
   // countSegments

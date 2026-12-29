@@ -20,23 +20,23 @@
 const crypto = require('crypto');
 
 // Storefront event type -> the webhook that carries it live, one per event, for a
-// known contact (live-events.js). order_placed and push_subscribed are not here:
-// order.placed and push.subscribed already cover them.
+// known contact (live-events.js). order_placed, push_subscribed and push_clicked are not
+// here: order.placed, push.subscribed and push.clicked already cover them, once each.
 const LIVE_EVENTS = {
     page_viewed: 'page.viewed', product_viewed: 'product.viewed', collection_viewed: 'collection.viewed', searched: 'search.performed',
     added_to_cart: 'cart.item_added', removed_from_cart: 'cart.item_removed', cart_viewed: 'cart.viewed',
     checkout_started: 'checkout.started', contact_entered: 'checkout.contact_entered', address_entered: 'checkout.address_entered',
     payment_selected: 'checkout.payment_selected', checkout_closed: 'checkout.closed',
     popup_shown: 'popup.shown', popup_closed: 'popup.closed', popup_submitted: 'popup.submitted',
-    push_prompted: 'push.prompted', push_clicked: 'push.clicked', customer_logged_in: 'customer.logged_in',
+    push_prompted: 'push.prompted', customer_logged_in: 'customer.logged_in',
     page_engaged: 'page.engaged', signal: 'behaviour.detected',
 };
 const CUSTOM_EVENT = 'custom.event';   // a theme's own RetnerEvents.track('x') call
 const LIVE_NAMES = Object.values(LIVE_EVENTS).concat(CUSTOM_EVENT);
-const EVENTS = ['lead.captured', 'reward.claimed', 'lead.verified', 'consent.changed', 'browse.abandoned', 'cart.abandoned', 'checkout.abandoned', 'order.placed', 'push.subscribed', 'visitor.identified', 'visit.ended'].concat(LIVE_NAMES);
+const EVENTS = ['lead.captured', 'reward.claimed', 'lead.verified', 'consent.changed', 'browse.abandoned', 'cart.abandoned', 'checkout.abandoned', 'order.placed', 'push.subscribed', 'visitor.identified', 'visit.ended', 'persona.detected', 'push.clicked'].concat(LIVE_NAMES);
 // Events that are only about messaging one contact: never sent once that contact
 // can no longer be reached.
-const needsContact = (type) => /^(checkout|cart|browse|visit)\./.test(type) || LIVE_NAMES.indexOf(type) !== -1;
+const needsContact = (type) => /^(checkout|cart|browse|visit|persona)\./.test(type) || type === 'push.clicked' || LIVE_NAMES.indexOf(type) !== -1;
 const BACKOFF_SECONDS = [60, 300, 1800, 7200, 21600, 86400]; // then 'dead'
 const DISABLE_AFTER_FAILURES = 25;
 const TIMEOUT_MS = 8000;
@@ -61,6 +61,8 @@ function ensureTables(db) {
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
             await db.query('CREATE INDEX IF NOT EXISTS webhook_destinations_store_idx ON webhook_destinations (store_id)');
+            // Set only on the destination that links the store to a Retner account (retner-link.js).
+            await db.query('ALTER TABLE webhook_destinations ADD COLUMN IF NOT EXISTS retner_account_id TEXT');
             await db.query(`CREATE TABLE IF NOT EXISTS webhook_events (
                 id TEXT PRIMARY KEY,
                 store_id TEXT NOT NULL,
@@ -102,6 +104,15 @@ function validUrl(raw) {
     if (u.href.length > 500) return null;
     return u.href;
 }
+
+// A Retner account's own address ends in the account id. It belongs in the Retner card
+// (retner-link.js), with Retner's key: a destination made here has a secret Retner refuses.
+const RETNER_PATH = /^\/api\/retner-push\/webhook\/([0-9a-f]{24})$/;
+function retnerAccountOf(href) {
+    const m = RETNER_PATH.exec(new URL(href).pathname);
+    return m ? m[1] : null;
+}
+const useRetnerCard = () => Object.assign(new Error('This is a Retner address. Paste it in the Retner box on this page, together with its secret key.'), { status: 400 });
 
 // Private, loopback, link-local, carrier-grade NAT, multicast and reserved ranges.
 function privateIp(ip) {
@@ -147,7 +158,8 @@ function publicDestination(d, showSecret) {
 async function list(db, storeId) {
     await ensureTables(db);
     const { rows } = await db.query('SELECT * FROM webhook_destinations WHERE store_id = $1 ORDER BY id', [storeId]);
-    return rows.map((d) => publicDestination(d, false));
+    // The linked Retner account has its own block (GET /my-store/retner); its URL and secret are not the merchant's to edit.
+    return rows.filter((d) => !d.retner_account_id).map((d) => publicDestination(d, false));
 }
 
 async function create(db, storeId, input) {
@@ -155,6 +167,7 @@ async function create(db, storeId, input) {
     const i = input || {};
     const href = validUrl(i.url);
     if (!href) throw Object.assign(new Error('Use a public https:// URL.'), { status: 400 });
+    if (retnerAccountOf(href)) throw useRetnerCard();
     const events = cleanEvents(i.events);
     if (!events.length) throw Object.assign(new Error('Choose at least one event.'), { status: 400 });
     const { rows: cnt } = await db.query('SELECT COUNT(*)::int AS n FROM webhook_destinations WHERE store_id = $1', [storeId]);
@@ -173,6 +186,7 @@ async function update(db, storeId, id, input) {
     const d = cur[0];
     const href = i.url !== undefined ? validUrl(i.url) : d.url;
     if (!href) throw Object.assign(new Error('Use a public https:// URL.'), { status: 400 });
+    if (retnerAccountOf(href)) throw useRetnerCard();
     const events = i.events !== undefined ? cleanEvents(i.events) : d.events;
     if (!events.length) throw Object.assign(new Error('Choose at least one event.'), { status: 400 });
     const status = ['active', 'paused'].indexOf(i.status) !== -1 ? i.status : d.status;
@@ -200,13 +214,35 @@ async function remove(db, storeId, id) {
 
 // ------------------------------------------------------------ emitting
 function eventId() { return 'evt_' + Date.now().toString(36) + crypto.randomBytes(6).toString('hex'); }
+const envelope = (storeId, type, data) => ({ id: eventId(), type, occurred_at: new Date().toISOString(), store: { id: storeId, domain: storeId + '.myshopify.com' }, data: data || {} });
+
+// Deliver right after emit, without making the caller wait. Off unless the server
+// sets webhooks.autoDeliver = true. One run per store at a time: events written
+// while it runs get one more run after it. Whatever fails or is cut off (a
+// serverless function frozen after its response) stays 'pending' and the cron sends
+// it; a run next to the cron's is safe, deliverDue claims each row first.
+const kicks = new Map();   // store id -> 'waiting' | 'running' | 'again'
+function kick(db, storeId) {
+    if (!module.exports.autoDeliver) return;
+    if (kicks.has(storeId)) { if (kicks.get(storeId) === 'running') kicks.set(storeId, 'again'); return; }
+    kicks.set(storeId, 'waiting');
+    const timer = setTimeout(async () => {
+        kicks.set(storeId, 'running');
+        try { await deliverDue(db, { onlyStore: storeId, limit: 25 }); }
+        catch (e) { console.error('Webhook kick error:', e.message); }
+        const again = kicks.get(storeId) === 'again';
+        kicks.delete(storeId);
+        if (again) kick(db, storeId);
+    }, 200);
+    if (timer.unref) timer.unref();
+}
 
 // onlyDestinationId: send to one destination regardless of its event list (test sends).
 async function emit(db, storeId, type, data, { onlyDestinationId } = {}) {
     await ensureTables(db);
     if (EVENTS.indexOf(type) === -1 && type !== 'webhook.test') throw new Error('Unknown webhook event ' + type);
-    const id = eventId();
-    const payload = { id, type, occurred_at: new Date().toISOString(), store: { id: storeId, domain: storeId + '.myshopify.com' }, data: data || {} };
+    const payload = envelope(storeId, type, data);
+    const id = payload.id;
     const params = [storeId];
     let where = "store_id = $1 AND status = 'active'";
     if (onlyDestinationId) { params.push(onlyDestinationId); where = 'store_id = $1 AND id = $2'; }
@@ -215,14 +251,17 @@ async function emit(db, storeId, type, data, { onlyDestinationId } = {}) {
     if (!dests.length) return { id, deliveries: 0 };
     await db.query('INSERT INTO webhook_events (id, store_id, type, payload) VALUES ($1, $2, $3, $4)', [id, storeId, type, JSON.stringify(payload)]);
     for (const d of dests) await db.query('INSERT INTO webhook_deliveries (event_id, destination_id, store_id) VALUES ($1, $2, $3)', [id, d.id, storeId]);
+    kick(db, storeId);
     return { id, deliveries: dests.length };
 }
 
 // Drops phone/email from a payload for destinations that must not receive them.
+// data.contact (consent.changed) is nothing but the phone/email, so it goes whole.
 function stripPii(payload) {
     const p = JSON.parse(JSON.stringify(payload));
     const c = p.data && p.data.customer;
     if (c) { delete c.phone; delete c.email; delete c.first_name; delete c.last_name; }
+    if (p.data) delete p.data.contact;
     return p;
 }
 
@@ -269,14 +308,20 @@ async function deliverDue(db, { fetch: fetchImpl = globalThis.fetch, now = new D
                       ORDER BY next_attempt_at LIMIT $2 FOR UPDATE SKIP LOCKED)
          RETURNING id, event_id, destination_id, store_id, attempts`, [now, limit, onlyStore]);
     const out = { sent: 0, failed: 0, dead: 0 };
+    if (!rows.length) return out;
     const realFetch = fetchImpl === globalThis.fetch;
+    // The batch shares a few destinations and events: each is read once, not once per delivery.
+    const { rows: dr } = await db.query('SELECT * FROM webhook_destinations WHERE id = ANY($1::int[])', [[...new Set(rows.map((r) => r.destination_id))]]);
+    const { rows: er } = await db.query('SELECT id, payload FROM webhook_events WHERE id = ANY($1::text[])', [[...new Set(rows.map((r) => r.event_id))]]);
+    const dests = new Map(dr.map((d) => [d.id, d])), events = new Map(er.map((e) => [e.id, e]));
+    // Destination id -> its results in this batch, written once at the end:
+    // ok = one got through, failed = failures since then, gone = how many of those were a 404.
+    const tally = new Map();
     const one = async (dl) => {
-        const { rows: dr } = await db.query('SELECT * FROM webhook_destinations WHERE id = $1', [dl.destination_id]);
-        const { rows: er } = await db.query('SELECT payload FROM webhook_events WHERE id = $1', [dl.event_id]);
-        const dest = dr[0], ev = er[0];
+        const dest = dests.get(dl.destination_id), ev = events.get(dl.event_id);
         if (!dest || !ev || dest.status === 'disabled') { await db.query("UPDATE webhook_deliveries SET status = 'cancelled' WHERE id = $1", [dl.id]); return; }
         if (dest.status === 'paused') { await db.query("UPDATE webhook_deliveries SET next_attempt_at = $2::timestamptz + INTERVAL '1 hour' WHERE id = $1", [dl.id, now]); return; }
-        const payload = typeof ev.payload === 'string' ? JSON.parse(ev.payload) : ev.payload;
+        const payload = typeof ev.payload === 'string' ? JSON.parse(ev.payload) : structuredClone(ev.payload);   // stillAllowed changes it, and the event can go to several destinations
         if (!(await stillAllowed(db, payload))) { await db.query("UPDATE webhook_deliveries SET status = 'cancelled' WHERE id = $1", [dl.id]); return; }
         const body = JSON.stringify(dest.send_pii ? payload : stripPii(payload));
         const sig = sign(dest.secret, body);
@@ -296,18 +341,19 @@ async function deliverDue(db, { fetch: fetchImpl = globalThis.fetch, now = new D
         } catch (e) { error = e && e.name === 'AbortError' ? 'timeout' : String((e && e.message) || e).slice(0, 200); }
         const ms = Date.now() - started;
         const attempts = dl.attempts + 1;
+        const t = tally.get(dest.id) || { ok: false, failed: 0, gone: 0 };
+        tally.set(dest.id, t);
         if (status >= 200 && status < 300) {
+            Object.assign(t, { ok: true, failed: 0, gone: 0 });
             await db.query("UPDATE webhook_deliveries SET status = 'delivered', attempts = $2, last_http_status = $3, last_error = NULL, last_duration_ms = $4, delivered_at = NOW() WHERE id = $1", [dl.id, attempts, status, ms]);
-            await db.query('UPDATE webhook_destinations SET consecutive_failures = 0, last_success_at = NOW() WHERE id = $1', [dest.id]);
             out.sent++;
         } else {
+            t.failed++;
+            if (status === 404) t.gone++;
             const dead = attempts > BACKOFF_SECONDS.length;
             const next = new Date(now.getTime() + (BACKOFF_SECONDS[Math.min(attempts - 1, BACKOFF_SECONDS.length - 1)] * 1000));
             await db.query('UPDATE webhook_deliveries SET status = $2, attempts = $3, last_http_status = $4, last_error = $5, last_duration_ms = $6, next_attempt_at = $7 WHERE id = $1',
                 [dl.id, dead ? 'dead' : 'pending', attempts, status || null, error || ('HTTP ' + status), ms, next]);
-            await db.query(
-                `UPDATE webhook_destinations SET consecutive_failures = consecutive_failures + 1, last_failure_at = NOW(),
-                    status = CASE WHEN consecutive_failures + 1 >= $2 THEN 'disabled' ELSE status END WHERE id = $1`, [dest.id, DISABLE_AFTER_FAILURES]);
             if (dead) out.dead++; else out.failed++;
         }
     };
@@ -315,7 +361,38 @@ async function deliverDue(db, { fetch: fetchImpl = globalThis.fetch, now = new D
     let next = 0;
     const worker = async () => { while (next < rows.length) { const dl = rows[next++]; try { await one(dl); } catch (e) { console.error('Webhook delivery error:', e.message); } } };
     await Promise.all(Array.from({ length: Math.max(1, Math.min(concurrency, rows.length)) }, worker));
+    for (const [id, t] of tally) {
+        if (t.ok) await db.query('UPDATE webhook_destinations SET consecutive_failures = 0, last_success_at = NOW() WHERE id = $1', [id]);
+        // A linked Retner account is not switched off while Retner is down: the merchant could not
+        // switch it on again. Only Retner saying "no such connection" (404) ends it.
+        if (t.failed) await db.query(
+            `UPDATE webhook_destinations SET consecutive_failures = consecutive_failures + $3, last_failure_at = NOW(),
+                status = CASE WHEN (retner_account_id IS NULL OR $4) AND consecutive_failures + $3 >= $2 THEN 'disabled' ELSE status END WHERE id = $1`,
+            [id, DISABLE_AFTER_FAILURES, t.failed, t.gone === t.failed]);
+    }
     return out;
+}
+
+// One signed POST to one destination, outside the outbox: no retry, no log row. For the
+// first word to a new Retner link (webhook.test: its answer decides whether the link is
+// kept) and the last word to one that is about to be deleted (integration.disconnected,
+// where a queued delivery would be cancelled with it). Returns the HTTP status, 0 when
+// there was no answer. Never throws.
+async function sendDirect(dest, type, data, { fetch: fetchImpl = globalThis.fetch } = {}) {
+    const payload = envelope(dest.store_id, type, data);
+    const body = JSON.stringify(payload);
+    try {
+        if (fetchImpl === globalThis.fetch && !(await publicHost(dest.url))) return 0;
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
+        const res = await fetchImpl(dest.url, {
+            method: 'POST', signal: ctrl.signal, redirect: 'manual',
+            headers: { 'Content-Type': 'application/json', 'User-Agent': 'Retner-Webhooks/1.0', 'X-Retner-Event': type, 'X-Retner-Event-Id': payload.id, 'X-Retner-Delivery': '0', 'X-Retner-Signature': sign(dest.secret, body).header },
+            body,
+        });
+        clearTimeout(timer);
+        return res.status;
+    } catch (e) { return 0; }
 }
 
 // ------------------------------------------------------------ log and replay
@@ -335,4 +412,4 @@ async function replay(db, storeId, deliveryId) {
     return rows.length > 0;
 }
 
-module.exports = { EVENTS, LIVE_EVENTS, CUSTOM_EVENT, LIVE_NAMES, needsContact, BACKOFF_SECONDS, ensureTables, validUrl, privateIp, publicHost, list, create, update, rotateSecret, remove, emit, stripPii, sign, verify, deliverDue, deliveries, replay };
+module.exports = { EVENTS, LIVE_EVENTS, CUSTOM_EVENT, LIVE_NAMES, needsContact, BACKOFF_SECONDS, autoDeliver: false, ensureTables, validUrl, retnerAccountOf, privateIp, publicHost, list, create, update, rotateSecret, remove, emit, stripPii, sign, verify, deliverDue, sendDirect, newSecret, deliveries, replay };

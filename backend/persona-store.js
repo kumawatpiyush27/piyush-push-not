@@ -133,6 +133,10 @@ async function refresh(db, v, { now = new Date(), wants } = {}) {
         tagged = await tagContact(db, profile, analysis);
         try { sent = await announce(db, v, profile, analysis, { now, wants }); }
         catch (e) { console.error('visit.ended webhook:', v.store_id, e.message); }
+        // persona.detected waits for the visit to be over: an order alone also makes the
+        // estimate final, while they are still on the store.
+        const quietMs = new Date(now).getTime() - new Date(analysis.metrics.last_at).getTime();
+        if (quietMs >= personas.IDLE_MIN * 60000) await intent.personaDetected(db, v.store_id, profile, analysis).catch((e) => console.error('Persona webhook error:', v.store_id, e.message));
     }
     return { final, tagged, sent, primary: analysis.primary };
 }
