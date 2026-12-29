@@ -27,6 +27,7 @@ module.exports = {
       personas: t('jsonb'),
       persona_at: t('timestamp with time zone'),
       persona_final: t('boolean'),
+      identified_on: t('jsonb'),
     },
   },
   push_events: {

@@ -8,10 +8,13 @@
 // (lead popup, checkout, login, order): push_visitors.identified_at is set. A
 // browser that only has a push subscription is not identified.
 const visitors = require('./visitors');
+const journey = require('./journey');
+
+const jsonOf = (v) => { if (typeof v !== 'string') return v || null; try { return JSON.parse(v); } catch (e) { return null; } };
 
 const DAY = 86400000;
 const MAX_ROWS = 20000;   // also written as a literal in the SQL below
-const MAX_RANGE_DAYS = 90;   // events are kept for 90 days (visitors.EVENT_RETENTION_DAYS)
+const MAX_RANGE_DAYS = 90;   // anonymous events are kept for 90 days (visitors.EVENT_RETENTION_DAYS)
 
 // ------------------------------------------------------------ time
 function validTz(tz) {
@@ -214,7 +217,7 @@ async function live(db, storeId, { minutes, limit, now = new Date() } = {}) {
     const lim = Math.min(200, Math.max(1, Number(limit) || 100));
     const since = new Date(now.getTime() - m * 60000);
     const [{ rows }, counts] = await Promise.all([
-        db.query(`SELECT vid, profile_id, first_seen_at, last_seen_at, sessions, first_source, device, browser, os, identified_at, identified_by FROM push_visitors WHERE store_id = $1 AND last_seen_at >= $2 ORDER BY last_seen_at DESC LIMIT $3`, [storeId, since, lim]),
+        db.query(`SELECT vid, profile_id, first_seen_at, last_seen_at, sessions, first_source, device, browser, os, identified_at, identified_by, identified_on FROM push_visitors WHERE store_id = $1 AND last_seen_at >= $2 ORDER BY last_seen_at DESC LIMIT $3`, [storeId, since, lim]),
         db.query('SELECT COUNT(*)::int AS active, COUNT(identified_at)::int AS identified FROM push_visitors WHERE store_id = $1 AND last_seen_at >= $2', [storeId, since]),
     ]);
     const vids = rows.map((r) => r.vid);
@@ -236,6 +239,7 @@ async function live(db, storeId, { minutes, limit, now = new Date() } = {}) {
                 device: r.device || null, browser: r.browser || null, os: r.os || null,
                 source: sourceLabel(r.first_source), campaign: (r.first_source && r.first_source.utm_campaign) || null, landing: (r.first_source && r.first_source.landing) || null,
                 sessions: Number(r.sessions) || 1, first_seen_at: r.first_seen_at, last_seen_at: r.last_seen_at, identified_by: known ? r.identified_by : null,
+                identified_at: known ? r.identified_at : null, identified_on: known ? jsonOf(r.identified_on) : null,
                 last_event: eventBrief(last.get(r.vid)),
             };
         }),
@@ -327,7 +331,7 @@ async function identified(db, storeId, opts = {}) {
     await visitors.ensureTables(db);
     const range = rangeOf(opts, { now: opts.now, allowAll: true, maxDays: 366, fallbackDays: 30 });
     const { rows } = await db.query(
-        `SELECT vid, profile_id, first_seen_at, last_seen_at, sessions, first_source, device, browser, os, identified_at, identified_by FROM push_visitors WHERE store_id = $1 AND identified_at >= $2 AND identified_at < $3 ORDER BY identified_at DESC LIMIT 20000`,
+        `SELECT vid, profile_id, first_seen_at, last_seen_at, sessions, first_source, device, browser, os, identified_at, identified_by, identified_on FROM push_visitors WHERE store_id = $1 AND identified_at >= $2 AND identified_at < $3 ORDER BY identified_at DESC LIMIT 20000`,
         [storeId, range.since, range.until]);
     // A contact can have several browsers: the row shows the latest identification
     // and adds up the visits.
@@ -337,7 +341,7 @@ async function identified(db, storeId, opts = {}) {
         if (!id) continue;
         const g = by.get(id);
         if (!g) {
-            by.set(id, { id, vid: r.vid, identified_at: r.identified_at, identified_by: r.identified_by || null, source: sourceLabel(r.first_source), campaign: (r.first_source && r.first_source.utm_campaign) || null,
+            by.set(id, { id, vid: r.vid, identified_at: r.identified_at, identified_by: r.identified_by || null, identified_on: jsonOf(r.identified_on), source: sourceLabel(r.first_source), campaign: (r.first_source && r.first_source.utm_campaign) || null,
                 device: r.device || null, browser: r.browser || null, os: r.os || null, sessions: Number(r.sessions) || 1, browsers: 1, first_seen_at: r.first_seen_at, last_seen_at: r.last_seen_at });
         } else {
             g.sessions += Number(r.sessions) || 1; g.browsers++;
@@ -354,6 +358,8 @@ async function identified(db, storeId, opts = {}) {
         delete g.id;
         list.push(Object.assign(c, g));
     }
+    // Where the period's contacts gave their details, before the search narrows the list.
+    const pages = journey.pageReport(list.map((r) => r.identified_on));
     const q = String(opts.q || '').trim().toLowerCase().slice(0, 80);
     if (q) {
         // Phone and email are searchable only when the plan shows them.
@@ -365,7 +371,7 @@ async function identified(db, storeId, opts = {}) {
     const withPhone = list.filter((r) => r.phone).length, withEmail = list.filter((r) => r.email).length;
     const pg = opts.all ? { rows: list, limit: list.length, offset: 0 } : page(list, opts.limit, opts.offset);
     return { range: { from: range.from, to: range.to, days: range.days, tz: range.tz, all: range.all }, sort, total: list.length, with_phone: withPhone, with_email: withEmail,
-        capped: rows.length >= MAX_ROWS, limit: pg.limit, offset: pg.offset, users: pg.rows };
+        capped: rows.length >= MAX_ROWS, limit: pg.limit, offset: pg.offset, users: pg.rows, pages };
 }
 
 // ------------------------------------------------------------ csv
@@ -383,8 +389,9 @@ function csv(kind, rows) {
         cols = head.concat(['stage', 'cart_value', 'currency', 'items', 'products', 'last_activity']);
         line = (r) => common(r).concat([r.stage, r.cart_value, r.cart_currency, r.item_count, (r.products || []).map((p) => p.title).join(' | '), iso(r.last_activity_at)]);
     } else {
-        cols = head.concat(['identified_at', 'identified_by', 'source', 'campaign', 'device', 'browser', 'os', 'visits', 'first_seen', 'last_seen']);
-        line = (r) => common(r).concat([iso(r.identified_at), r.identified_by, r.source, r.campaign, r.device, r.browser, r.os, r.sessions, iso(r.first_seen_at), iso(r.last_seen_at)]);
+        cols = head.concat(['identified_at', 'identified_by', 'identified_on_page', 'identified_on_title', 'identified_on_product', 'source', 'campaign', 'device', 'browser', 'os', 'visits', 'first_seen', 'last_seen']);
+        line = (r) => common(r).concat([iso(r.identified_at), r.identified_by, r.identified_on ? r.identified_on.label || r.identified_on.type : '', r.identified_on ? r.identified_on.title || r.identified_on.path : '',
+            r.identified_on && r.identified_on.product ? r.identified_on.product.title : '', r.source, r.campaign, r.device, r.browser, r.os, r.sessions, iso(r.first_seen_at), iso(r.last_seen_at)]);
     }
     return [cols.join(',')].concat(rows.map((r) => line(r).map(cell).join(','))).join('\n');
 }

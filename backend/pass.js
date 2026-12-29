@@ -213,6 +213,8 @@ function storefrontConfig(settings, live) {
     return { enabled: !!settings.enabled && canRun(settings, live), replace_icon: !!settings.replace_icon, accent: settings.accent, title: settings.title, subtitle: settings.subtitle,
         channels, country: settings.country, consent: settings.consent_show ? { text: settings.consent_text, checked: !!settings.consent_checked } : null, after_login: settings.after_login,
         no_code: noCode(settings, live) || undefined, shop_logo: settings.use_store_logo === false ? false : undefined,
+        // No email sender connected: a code cannot be emailed, so the account page does not offer "Add your email".
+        email_code: live && live.email ? undefined : false,
         design: settings.design, backdrop: settings.backdrop, logo: settings.logo_url || undefined, image: settings.design === 'split' || settings.design === 'banner' ? settings.image_url || undefined : undefined,
         fit: settings.design === 'banner' && settings.image_url && settings.image_fit === 'whole' ? 'whole' : undefined,
         side_title: side ? settings.side_title : undefined, side_text: settings.design === 'offer' ? settings.side_text || undefined : undefined,

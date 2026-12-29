@@ -143,13 +143,22 @@ module.exports = function scenarios(test, env, prefix) {
         assert.equal(u.id, profileId); assert.equal(u.name, 'Asha Rao'); assert.equal(u.identified_by, 'checkout_contact');
         assert.equal(u.browsers, 2); assert.equal(u.sessions, 2); assert.equal(u.source, 'meta', 'the source of the first visit');
         assert.ok([known, second].includes(u.vid));
+        // The page they were on when the phone arrived, and the report of pages for the period.
+        assert.equal(u.identified_on.type, 'product'); assert.equal(u.identified_on.path, '/products/strips');
+        assert.equal(r.pages.total, 1); assert.equal(r.pages.recorded, 1);
+        assert.deepEqual(r.pages.by_type.map((p) => [p.type, p.contacts, p.share]), [['product', 1, 100]]);
+        assert.equal(r.pages.top_pages[0].path, '/products/strips');
+        const first = (await insights.live(db, store, { minutes: 30 })).visitors.find((v) => v.vid === known);
+        assert.equal(first.identified_on.product.title, 'Product 2', 'the product of the page');
+        assert.equal(first.identified_on.product_from, 'page');
         assert.equal((await insights.identified(db, store, { days: 'all' })).total, 1);
         assert.equal((await insights.identified(db, store, { days: 30, q: 'asha' })).total, 1);
         assert.equal((await insights.identified(db, store, { days: 30, q: 'nobody' })).total, 0);
         assert.equal((await insights.identified(db, store, { days: 30, q: '98765' })).total, 0, 'phone is not searchable while contacts are locked');
         assert.equal((await insights.identified(db, store, { days: 30, q: '98765', searchContact: true })).total, 1);
         const csv = insights.csv('identified', r.users).split('\n');
-        assert.ok(csv[0].includes('identified_at,identified_by,source'));
+        assert.ok(csv[0].includes('identified_at,identified_by,identified_on_page,identified_on_title,identified_on_product,source'));
+        assert.ok(csv[1].includes('Product page'));
         assert.ok(csv[1].includes('checkout_contact') && csv[1].includes('asha@example.com'));
     });
 

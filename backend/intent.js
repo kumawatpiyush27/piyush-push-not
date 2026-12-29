@@ -402,4 +402,4 @@ async function campaignClicked(db, campaignId, subId, url) {
     return clicked(db, sub.store_id, sub.profile_id, (p) => 'c:' + campaignId + ':' + p.id, push);
 }
 
-module.exports = { cartsFromEvents, browsesFromEvents, run, subscribed, ensureTables, claim, release, customerOf, reachable, KINDS, IDLE_MIN, LOOKBACK_H, JOURNEY, personaDetected, automationClicked, campaignClicked };
+module.exports = { cartsFromEvents, browsesFromEvents, run, subscribed, ensureTables, claim, release, customerOf, reachable, profileById, KINDS, IDLE_MIN, LOOKBACK_H, JOURNEY, personaDetected, automationClicked, campaignClicked };

@@ -6,7 +6,7 @@ const num = (v) => (v === null || v === undefined ? null : L.toNum(v));
 const str = (v) => (v === null || v === undefined ? null : String(v));
 const EVENT_COLS = ['id', 'type', 'props', 'page_url', 'source', 'ts', 'vid'];
 const VISITOR_COLS = ['vid', 'first_seen_at', 'last_seen_at', 'sessions', 'first_source', 'device', 'identified_at', 'identified_by'];
-const INSIGHT_VISITOR_COLS = ['vid', 'profile_id', 'first_seen_at', 'last_seen_at', 'sessions', 'first_source', 'device', 'browser', 'os', 'identified_at', 'identified_by'];
+const INSIGHT_VISITOR_COLS = ['vid', 'profile_id', 'first_seen_at', 'last_seen_at', 'sessions', 'first_source', 'device', 'browser', 'os', 'identified_at', 'identified_by', 'identified_on'];
 const PROFILE_COLS = ['id', 'first_name', 'last_name', 'phone', 'email', 'push_consent', 'sms_consent', 'whatsapp_consent', 'email_consent', 'orders_count', 'total_spent', 'currency', 'last_order_at', 'merged_into'];
 
 // Not identified: no profile, or only a push-subscription link.
@@ -33,6 +33,11 @@ module.exports = [
   }],
 
   // ------------------------------------------------------------ visitors
+  ['UPDATE push_visitors SET identified_on = $3 WHERE store_id = $1 AND vid = $2', async ([storeId, vid, on], ctx) => {
+    const r = await ctx.db.collection('push_visitors').updateOne({ store_id: storeId, vid: str(vid) }, { $set: L.setOf('push_visitors', { identified_on: on }) });
+    return L.affected(r.matchedCount);
+  }],
+
   ['SELECT * FROM push_visitors WHERE store_id = $1 AND vid = $2', async ([storeId, vid], ctx) => {
     const doc = await ctx.db.collection('push_visitors').findOne({ store_id: storeId, vid: str(vid) });
     return L.result(doc ? [L.row(doc)] : []);
@@ -279,7 +284,7 @@ module.exports = [
       return L.result(L.rows(docs, ['first_source', 'device']));
     }],
 
-  ['SELECT vid, profile_id, first_seen_at, last_seen_at, sessions, first_source, device, browser, os, identified_at, identified_by FROM push_visitors WHERE store_id = $1 AND last_seen_at >= $2 ORDER BY last_seen_at DESC LIMIT $3',
+  ['SELECT vid, profile_id, first_seen_at, last_seen_at, sessions, first_source, device, browser, os, identified_at, identified_by, identified_on FROM push_visitors WHERE store_id = $1 AND last_seen_at >= $2 ORDER BY last_seen_at DESC LIMIT $3',
     async ([storeId, since, limit], ctx) => {
       const docs = await ctx.db.collection('push_visitors').find({ store_id: storeId, last_seen_at: { $gte: L.toDate(since) } }).sort({ last_seen_at: -1 }).limit(num(limit) || 100).toArray();
       return L.result(L.rows(docs, INSIGHT_VISITOR_COLS));
@@ -318,15 +323,16 @@ module.exports = [
       return L.result(L.rows(docs, ['profile_id', 'vid', 'type', 'props', 'page_url', 'ts']));
     }],
 
-  ['SELECT vid, profile_id, first_seen_at, last_seen_at, sessions, first_source, device, browser, os, identified_at, identified_by FROM push_visitors WHERE store_id = $1 AND identified_at >= $2 AND identified_at < $3 ORDER BY identified_at DESC LIMIT 20000',
+  ['SELECT vid, profile_id, first_seen_at, last_seen_at, sessions, first_source, device, browser, os, identified_at, identified_by, identified_on FROM push_visitors WHERE store_id = $1 AND identified_at >= $2 AND identified_at < $3 ORDER BY identified_at DESC LIMIT 20000',
     async ([storeId, since, until], ctx) => {
       const docs = await ctx.db.collection('push_visitors').find({ store_id: storeId, identified_at: { $gte: L.toDate(since), $lt: L.toDate(until) } }).sort({ identified_at: -1 }).limit(20000).toArray();
       return L.result(L.rows(docs, INSIGHT_VISITOR_COLS));
     }],
 
   // ------------------------------------------------------------ retention and redact
-  ['DELETE FROM push_events WHERE received_at < $1', async ([before], ctx) => {
-    const r = await ctx.db.collection('push_events').deleteMany({ received_at: { $lt: L.toDate(before) } });
+  // Events nobody was identified for; a known contact's events are kept.
+  ['DELETE FROM push_events WHERE profile_id IS NULL AND received_at < $1', async ([before], ctx) => {
+    const r = await ctx.db.collection('push_events').deleteMany({ profile_id: null, received_at: { $lt: L.toDate(before) } });
     return L.affected(r.deletedCount);
   }],
   ["DELETE FROM push_visitors WHERE identified_at IS NULL AND (profile_id IS NULL OR identified_by = 'push_link') AND last_seen_at < $1", async ([before], ctx) => {

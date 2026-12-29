@@ -37,6 +37,10 @@ test('storefront config: login is on only when a code can really be sent', () =>
     assert.deepEqual(c.channels, ['sms']);
     assert.equal(c.consent.checked, false, 'the consent box starts unticked');
     assert.equal(pass.storefrontConfig(pass.cleanSettings({ enabled: true, consent_show: false }), { sms: true }).consent, null);
+    // The account page offers "Add your email" only where a code can be emailed.
+    assert.equal(pass.storefrontConfig(s, { sms: true }).email_code, false);
+    assert.equal(pass.storefrontConfig(s, { sms: true, email: true }).email_code, undefined);
+    assert.equal(pass.storefrontConfig(s).email_code, false);
     assert.equal(JSON.stringify(c).includes('session_days'), false);
 });
 

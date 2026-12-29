@@ -19,7 +19,24 @@
 
 const crypto = require('crypto');
 
-const EVENTS = ['lead.captured', 'reward.claimed', 'lead.verified', 'consent.changed', 'browse.abandoned', 'cart.abandoned', 'checkout.abandoned', 'order.placed', 'push.subscribed', 'visitor.identified', 'persona.detected', 'push.clicked'];
+// Storefront event type -> the webhook that carries it live, one per event, for a
+// known contact (live-events.js). order_placed, push_subscribed and push_clicked are not
+// here: order.placed, push.subscribed and push.clicked already cover them, once each.
+const LIVE_EVENTS = {
+    page_viewed: 'page.viewed', product_viewed: 'product.viewed', collection_viewed: 'collection.viewed', searched: 'search.performed',
+    added_to_cart: 'cart.item_added', removed_from_cart: 'cart.item_removed', cart_viewed: 'cart.viewed',
+    checkout_started: 'checkout.started', contact_entered: 'checkout.contact_entered', address_entered: 'checkout.address_entered',
+    payment_selected: 'checkout.payment_selected', checkout_closed: 'checkout.closed',
+    popup_shown: 'popup.shown', popup_closed: 'popup.closed', popup_submitted: 'popup.submitted',
+    push_prompted: 'push.prompted', customer_logged_in: 'customer.logged_in',
+    page_engaged: 'page.engaged', signal: 'behaviour.detected',
+};
+const CUSTOM_EVENT = 'custom.event';   // a theme's own RetnerEvents.track('x') call
+const LIVE_NAMES = Object.values(LIVE_EVENTS).concat(CUSTOM_EVENT);
+const EVENTS = ['lead.captured', 'reward.claimed', 'lead.verified', 'consent.changed', 'browse.abandoned', 'cart.abandoned', 'checkout.abandoned', 'order.placed', 'push.subscribed', 'visitor.identified', 'visit.ended', 'persona.detected', 'push.clicked'].concat(LIVE_NAMES);
+// Events that are only about messaging one contact: never sent once that contact
+// can no longer be reached.
+const needsContact = (type) => /^(checkout|cart|browse|visit|persona)\./.test(type) || type === 'push.clicked' || LIVE_NAMES.indexOf(type) !== -1;
 const BACKOFF_SECONDS = [60, 300, 1800, 7200, 21600, 86400]; // then 'dead'
 const DISABLE_AFTER_FAILURES = 25;
 const TIMEOUT_MS = 8000;
@@ -263,12 +280,12 @@ async function stillAllowed(db, payload) {
     if (!c || !c.profile_id || (!c.phone && !c.email)) return true;
     const { rows } = await db.query('SELECT * FROM push_profiles WHERE id = $1', [c.profile_id]);
     const p = rows[0];
-    if (!p) { delete c.phone; delete c.email; delete c.first_name; return !/^(checkout|cart|browse)\./.test(payload.type); }
+    if (!p) { delete c.phone; delete c.email; delete c.first_name; return !needsContact(payload.type); }
     let un = p.unsubscribed || {};
     if (typeof un === 'string') { try { un = JSON.parse(un) || {}; } catch (e) { un = {}; } }
     if (c.phone && !p.whatsapp_consent && !p.sms_consent && (un.whatsapp || un.sms)) delete c.phone;
     if (c.email && !p.email_consent && un.email) delete c.email;
-    if (!c.phone && !c.email) { delete c.first_name; return !/^(checkout|cart|browse)\./.test(payload.type); }
+    if (!c.phone && !c.email) { delete c.first_name; return !needsContact(payload.type); }
     return true;
 }
 
@@ -367,4 +384,4 @@ async function replay(db, storeId, deliveryId) {
     return rows.length > 0;
 }
 
-module.exports = { EVENTS, BACKOFF_SECONDS, autoDeliver: false, ensureTables, validUrl, privateIp, publicHost, list, create, update, rotateSecret, remove, emit, stripPii, sign, verify, deliverDue, sendDirect, newSecret, deliveries, replay };
+module.exports = { EVENTS, LIVE_EVENTS, CUSTOM_EVENT, LIVE_NAMES, needsContact, BACKOFF_SECONDS, autoDeliver: false, ensureTables, validUrl, privateIp, publicHost, list, create, update, rotateSecret, remove, emit, stripPii, sign, verify, deliverDue, sendDirect, newSecret, deliveries, replay };

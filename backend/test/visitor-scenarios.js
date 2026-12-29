@@ -6,6 +6,7 @@ const crypto = require('crypto');
 const visitors = require('../visitors');
 const webhooks = require('../webhooks');
 const profiles = require('../profiles');
+const liveEvents = require('../live-events');
 
 const UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148';
 const vid = () => crypto.randomUUID();
@@ -165,7 +166,7 @@ module.exports = function scenarios(test, env, prefix) {
         assert.deepEqual(s.by_method, { checkout_contact: 1 });
     });
 
-    test('purge drops old events and old anonymous visitors, keeps identified ones', async () => {
+    test('purge drops old anonymous events and visitors; a known contact keeps its visitor and its events', async () => {
         const { db } = env; const store = S('purge'); const anon = vid(), known = vid();
         await visitors.ingest(db, store, { vid: anon, events: [ev('page_viewed')] }, { userAgent: UA });
         await visitors.ingest(db, store, { vid: known, events: [ev('contact_entered', { phone: '9876577777' })] }, { source: 'pixel', userAgent: UA });
@@ -173,7 +174,9 @@ module.exports = function scenarios(test, env, prefix) {
         await env.ageVisitor(store, anon, 181);
         await env.ageVisitor(store, known, 181);
         await visitors.purge(db);
-        assert.equal(await env.count('push_events', store), 0);
+        assert.equal(await env.count('push_events', store), 1, 'only the identified contact\'s event is left');
+        assert.equal((await visitors.visitorEvents(db, store, known)).length, 1);
+        assert.equal((await visitors.visitorEvents(db, store, anon)).length, 0);
         assert.equal(await env.count('push_visitors', store), 1);
         assert.ok(await visitors.profileOf(db, store, known));
     });
@@ -185,5 +188,36 @@ module.exports = function scenarios(test, env, prefix) {
         assert.equal(await env.count('push_events', store), 0);
         assert.equal(await env.count('push_visitors', store), 0);
         assert.equal(await env.count('push_identity_log', store), 0);
+    });
+    test('a known contact\'s events go out live, one webhook each; an anonymous visitor\'s do not', async () => {
+        const { db } = env; const store = S('live'); const v = vid();
+        liveEvents.forget(store);
+        await webhooks.create(db, store, { url: 'https://hooks.example.com/retner', events: ['product.viewed', 'cart.item_added', 'behaviour.detected'] });
+        // Still anonymous: stored, nothing sent.
+        const a = await visitors.ingest(db, store, { vid: v, sid: 's', events: [viewed(21)] }, { userAgent: UA });
+        assert.equal(a.live, 0);
+        assert.equal((await env.webhookPayloads(store)).length, 0);
+        // Gives the number with consent, then keeps shopping.
+        const who = await visitors.identify(db, store, v, { phone: '9876533333', consent: { whatsapp: true }, consentText: 'Send me offers on WhatsApp.' }, 'popup_lead');
+        const add = ev('added_to_cart', { product_id: '22', variant_id: '2201', title: 'Product 22', price: 499, quantity: 1, cart_token: 'c1', cart_value: 499, currency: 'INR', item_count: 1 });
+        const b = await visitors.ingest(db, store, { vid: v, sid: 's', events: [viewed(22), add, ev('signal', { kind: 'size_chart_opened', product_id: '22' }), ev('page_viewed', { page_type: 'product' })] }, { userAgent: UA });
+        assert.equal(b.accepted, 4);
+        assert.equal(b.live, 3, 'page.viewed was not ticked');
+        const sent = await env.webhookPayloads(store);
+        assert.deepEqual(sent.map((p) => p.type).sort(), ['behaviour.detected', 'cart.item_added', 'product.viewed']);
+        const cart = sent.find((p) => p.type === 'cart.item_added').data;
+        assert.equal(cart.customer.profile_id, who.id);
+        assert.equal(cart.customer.phone, '+919876533333');
+        assert.equal(cart.visitor_id, v);
+        assert.equal(cart.event.id, add.id);
+        assert.equal(cart.event.name, 'added_to_cart');
+        assert.equal(cart.product.id, '22');
+        assert.equal(cart.cart.value, 499);
+        assert.equal(cart.page.type, 'product');
+        assert.equal(sent.find((p) => p.type === 'behaviour.detected').data.behaviour, 'size_chart_opened');
+        // The same events delivered twice are not sent twice.
+        const again = await visitors.ingest(db, store, { vid: v, sid: 's', events: [add] }, { userAgent: UA });
+        assert.equal(again.live, 0);
+        assert.equal((await env.webhookPayloads(store)).length, 3);
     });
 };
