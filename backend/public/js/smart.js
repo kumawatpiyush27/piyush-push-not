@@ -6,7 +6,7 @@
  */
 (function () {
   'use strict';
-  var S = { el: null, api: null, toast: null, data: null, form: null, stats: null, open: null, pick: 'delivery', which: 'a', saving: false, dirty: false, days: 30, last: null };
+  var S = { el: null, api: null, toast: null, data: null, form: null, stats: null, open: null, pick: 'delivery', which: 'a', filter: 'all', listY: 0, saving: false, dirty: false, days: 30, last: null };
   var U = function () { return window.RUI; };
   var esc = function (s) { return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   var num = function (n) { return (Number(n) || 0).toLocaleString('en-IN'); };
@@ -51,34 +51,36 @@
   }
   function tintOf(key) { var t = 'n'; GROUPS.forEach(function (g) { if (g.keys.indexOf(key) !== -1) t = g.tint; }); return t; }
 
-  var CSS = '.sm-ic{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;flex:none}.sm-ic.s{width:30px;height:30px;border-radius:9px}' +
+  var CSS = '.sm-ic{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;flex:none}.sm-ic.s{width:30px;height:30px;border-radius:9px}.sm-ic.l{width:52px;height:52px;border-radius:16px}' +
     '.sm-ic.k{background:var(--kt);color:var(--kd)}.sm-ic.m{background:var(--mt);color:#9A5B00}.sm-ic.p{background:var(--pt);color:#C2183F}.sm-ic.n{background:var(--sunk);color:var(--ink2)}' +
     // the three steps
     '.sm-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}.sm-st{display:flex;gap:12px;align-items:flex-start;padding:20px 22px;border-left:1px solid var(--line)}.sm-st:first-child{border-left:0}' +
     '.sm-st .n{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;flex:none;font-size:12.5px;font-weight:600;background:var(--sunk);color:var(--ink2)}.sm-st.done .n{background:var(--kd);color:#fff}' +
     '.sm-st b{display:block;font-weight:500;font-size:14px;line-height:1.35}.sm-st small{display:block;font-size:12.5px;color:var(--ink3);margin-top:2px}.sm-st .g{flex:1;min-width:0}' +
     '.sm-start .srow{border-top:1px solid var(--line)}' +
-    // store facts
-    '.sm-fg{display:grid;grid-template-columns:200px minmax(0,1fr);gap:8px 28px;padding:18px 24px 6px;border-top:1px solid var(--line)}.sm-fgh{display:flex;gap:10px;align-items:flex-start}' +
-    '.sm-fgh b{display:block;font-weight:500;font-size:14px}.sm-fgh small{display:block;font-size:12px;color:var(--ink3);margin-top:2px;line-height:1.4}' +
+    // store facts: one panel per group
+    '.sm-fgs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.sm-fg{padding:18px 24px 6px;border-top:1px solid var(--line);min-width:0}.sm-fg:nth-child(odd){border-right:1px solid var(--line)}' +
+    '.sm-fgh{display:flex;gap:10px;align-items:flex-start;margin-bottom:14px}.sm-fgh b{display:block;font-weight:500;font-size:14px}.sm-fgh small{display:block;font-size:12px;color:var(--ink3);margin-top:2px;line-height:1.4}' +
     '.sm-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px}.sm-facts .wide{grid-column:1/-1}' +
     '.sm-tog{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:42px;padding:0 14px;border:1px solid var(--line2);border-radius:14px;background:#fff;font-size:14px}.sm-tog.on{border-color:var(--kd);background:var(--kt)}' +
-    '.field>label code,.sm-ins code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;font-weight:400;color:var(--ink3)}' +
-    // the list
-    '.sm-gl{padding:14px 24px 8px;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink3);font-weight:500;border-top:1px solid var(--line);background:var(--base)}' +
-    '.sm-rule{border-top:1px solid var(--line);padding:16px 24px;transition:background .15s}.sm-rule.sel{background:#FBFCFA;box-shadow:inset 3px 0 0 var(--kd)}' +
-    '.sm-head{display:flex;gap:14px;align-items:flex-start}.sm-head .sm-ic{cursor:pointer}.sm-head .t{flex:1;min-width:0;cursor:pointer}.sm-head h4{font-weight:500;font-size:15px}.sm-head p{font-size:13px;color:var(--ink3);margin-top:2px}' +
-    '.sm-ctl{display:flex;gap:12px;align-items:center;flex:none;padding-top:2px}' +
-    '.sm-meta{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:8px;align-items:center;font-size:12.5px;color:var(--ink2)}.sm-meta b{font-weight:600;font-variant-numeric:tabular-nums;color:var(--ink)}' +
-    // the editor
-    '.sm-edit{margin:16px 0 4px 54px;border:1px solid var(--line);border-radius:16px;background:#fff;overflow:hidden}.sm-sec{padding:16px 18px 4px;border-top:1px solid var(--line)}.sm-sec:first-child{border-top:0}' +
-    '.sm-sech{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px}.sm-sech b{font-weight:500;font-size:13.5px}.sm-sech .link{font-size:12.5px;color:var(--ink3)}' +
+    // the cards
+    '.sm-bar{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;flex-wrap:wrap;margin:30px 0 16px}.sm-bar h3{font-family:var(--serif);font-weight:400;font-size:26px;letter-spacing:-.01em;line-height:1.15}.sm-bar p{font-size:13px;color:var(--ink3);margin-top:3px}' +
+    '.sm-card .h2 .sm-tl{cursor:pointer;display:flex;flex:none}.sm-eh .tile{width:52px;height:52px;border-radius:16px}.sm-card .h2 b{cursor:pointer}.sm-card .flow .chip svg{width:13px;height:13px;color:var(--ink3)}.sm-card .warnline button{font-weight:500;text-decoration:underline;color:inherit;font-size:inherit}' +
+    '.sm-card.sm-wait .ast{opacity:.55}.sm-none-card{grid-column:1/-1;padding:34px 24px;text-align:center;color:var(--ink3);font-size:13.5px}' +
+    // the editor page
+    '.sm-back{margin-bottom:14px}.sm-eh{display:flex;gap:16px;align-items:center}.sm-eh h1{font-size:34px}.sm-eh p{margin-top:4px}.sm-on{display:flex;gap:10px;align-items:center;font-size:13.5px;color:var(--ink2)}' +
+    '.sm-sec{padding:4px 24px 8px}.sm-sech{display:flex;justify-content:space-between;align-items:center;gap:10px}.sm-sech .link{font-size:12.5px;color:var(--ink3)}' +
     '.sm-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}' +
     '.sm-ins{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:-2px 0 14px;font-size:12.5px;color:var(--ink3)}' +
     '.sm-ins button{height:26px;padding:0 10px;border-radius:999px;border:1px solid var(--line2);background:#fff;font-size:12px;color:var(--ink2);white-space:nowrap}.sm-ins button:hover{border-color:var(--kd);color:var(--kd)}.sm-ins button.off{border-style:dashed;color:var(--ink3)}' +
     '.sm-check{display:flex;gap:12px;align-items:flex-start;font-size:13.5px;margin-bottom:14px}.sm-check .switch{margin-top:1px}.sm-check small{display:block;font-size:12px;color:var(--ink3);margin-top:1px}' +
-    '.sm-res{display:flex;flex-wrap:wrap;gap:8px 22px;padding:12px 18px;border-top:1px solid var(--line);background:var(--base);font-size:12.5px;color:var(--ink3)}.sm-res b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}' +
-    '.sm-inline{display:none;padding:16px 18px;border-top:1px solid var(--line)}' +
+    '.sm-inline{display:none}.sm-inline .sm-in{padding:18px 20px}' +
+    // pictures
+    '.sm-pics{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px}.sm-pic{position:relative;width:104px;height:78px;border-radius:12px;overflow:hidden;background:var(--sunk);border:1px solid var(--line2)}' +
+    '.sm-pic img{width:100%;height:100%;object-fit:cover;display:block}.sm-pic .n{position:absolute;left:6px;top:6px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:rgba(32,41,35,.75);color:#fff;font-size:11px;line-height:18px;text-align:center}' +
+    '.sm-pic .n,.sm-pic .b{z-index:2}.sm-pic .b{position:absolute;left:0;right:0;bottom:0;display:flex;justify-content:space-between;padding:4px;background:linear-gradient(0deg,rgba(0,0,0,.55),transparent)}' +
+    '.sm-pic .b span{display:flex;gap:4px}.sm-pic .b button{flex:none;width:24px;height:24px;border-radius:50%;background:rgba(255,255,255,.95);color:var(--ink);font-size:14px;line-height:1;display:grid;place-items:center}.sm-pic .b button:disabled{opacity:.35}.sm-pic .b button.del{color:#C2183F}' +
+    '.sm-pic.bad::after{content:"Cannot load";position:absolute;inset:0;z-index:1;display:grid;place-items:center;padding-bottom:22px;font-size:11px;color:#C2183F;background:var(--pt)}' +
     // the preview
     '.sm-side{display:flex;flex-direction:column;max-height:calc(100vh - 104px)}.sm-side .sm-body{overflow-y:auto;min-height:0;margin:0 -8px;padding:0 8px;scrollbar-width:thin;overscroll-behavior:contain}' +
     '.sm-ph{display:flex;gap:12px;align-items:center;margin-bottom:14px}.sm-ph h4{font-weight:500;font-size:15px;margin:0}.sm-ph p{font-size:12.5px;color:var(--ink3);margin-top:1px}' +
@@ -92,8 +94,12 @@
     // the popup itself: the same look as retner-smart.js draws on the store
     '.smp{position:relative;width:100%;background:#fff;color:#111827;border-radius:20px 20px 0 0;padding:22px 18px 10px;box-shadow:0 -12px 32px rgba(0,0,0,.14),0 0 0 1px rgba(17,24,39,.06);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;font-size:14px;line-height:1.45;text-align:left;--t:#f3f4f6}' +
     '@supports (background:color-mix(in srgb,red 10%,white)){.smp{--t:color-mix(in srgb,var(--a) 11%,#fff)}}' +
+    '.smp .pics{position:relative;margin:-22px -18px 16px;border-radius:20px 20px 0 0;overflow:hidden;background:#f3f4f6}.smp .strip{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}.smp .strip::-webkit-scrollbar{display:none}' +
+    '.smp .strip img{flex:0 0 100%;width:100%;height:160px;object-fit:cover;scroll-snap-align:center;display:block}@supports (aspect-ratio:1){.smp .strip img{height:auto;aspect-ratio:2/1}}.smp .pics.fit img{object-fit:contain}' +
+    '.smp .dots{position:absolute;left:0;right:0;bottom:8px;display:flex;justify-content:center;gap:5px;pointer-events:none}.smp .dots i{width:6px;height:6px;border-radius:3px;background:rgba(255,255,255,.65);box-shadow:0 0 0 1px rgba(0,0,0,.1)}.smp .dots i.on{width:14px;background:#fff}' +
+    '.smp.haspic .x{background:rgba(255,255,255,.94);box-shadow:0 1px 4px rgba(0,0,0,.22);z-index:1}.smp.haspic .grab{background:rgba(255,255,255,.9);z-index:1}' +
     '.smp .grab{position:absolute;top:8px;left:50%;width:36px;height:4px;margin-left:-18px;border-radius:2px;background:#e5e7eb}' +
-    '.smp .smh{display:flex;gap:12px;align-items:center;margin:0 36px 12px 0;padding:0}.smp .smi{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;flex:none;background:var(--t);color:var(--a)}' +
+    '.smp .smh{display:flex;gap:12px;align-items:center;margin:0 36px 12px 0;padding:0}.smp.haspic .smh{margin-right:0}.smp .smi{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;flex:none;background:var(--t);color:var(--a)}' +
     '.smp h5{margin:0;font-size:18px;line-height:1.22;font-weight:700;letter-spacing:-.01em;overflow-wrap:anywhere;min-width:0}' +
     '.smp ul{list-style:none;margin:0 0 4px;padding:0;display:grid;gap:7px;color:#374151}.smp li{position:relative;padding-left:26px;overflow-wrap:anywhere}' +
     '.smp li::before{content:"";position:absolute;left:0;top:2px;width:17px;height:17px;border-radius:50%;background:var(--t)}.smp li::after{content:"";position:absolute;left:5px;top:7px;width:7px;height:4px;border-left:1.8px solid var(--a);border-bottom:1.8px solid var(--a);transform:rotate(-45deg)}' +
@@ -107,10 +113,12 @@
     // the save bar: it stays at the bottom of the window while there is unsaved work
     '.sm-float{display:none}.sm-float.on{display:flex;position:sticky;bottom:16px;z-index:5;max-width:560px;margin:18px auto 0;align-items:center;gap:8px;padding:9px 9px 9px 20px;border-radius:999px;background:var(--ink);color:#fff;font-size:13.5px;box-shadow:0 20px 40px -18px rgba(32,41,35,.7)}' +
     '.sm-float span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.sm-float .btn{height:38px;padding:0 18px}.sm-float .btn.o{background:transparent;border-color:rgba(255,255,255,.35);color:#fff}.sm-float .btn.o:hover{background:rgba(255,255,255,.1)}.sm-float .btn:disabled{opacity:.6}' +
+    // a message must not sit on top of the save buttons
+    'body:has(.sm-float.on) .toast{bottom:86px}@media (max-width:760px){body:has(.sm-float.on) .toast{bottom:154px}}' +
     '@media (max-width:1100px){.sm-side{display:none}.sm-inline{display:block}}' +
-    '@media (max-width:760px){.sm-steps{grid-template-columns:1fr}.sm-st{border-left:0;border-top:1px solid var(--line);padding:16px}.sm-st:first-child{border-top:0}.sm-fg{grid-template-columns:1fr;padding:16px 16px 4px}.sm-facts,.sm-grid{grid-template-columns:1fr}' +
-    '.sm-gl{padding:12px 16px 8px}.sm-rule{padding:16px}.sm-edit{margin-left:0}.sm-float.on{bottom:84px}}' +
-    '@media (max-width:520px){.sm-head{flex-wrap:wrap}.sm-head .t{flex-basis:calc(100% - 54px)}.sm-ctl{margin-left:54px}}';
+    '@media (max-width:900px){.sm-fgs{grid-template-columns:1fr}.sm-fg:nth-child(odd){border-right:0}}' +
+    '@media (max-width:760px){.sm-steps{grid-template-columns:1fr}.sm-st{border-left:0;border-top:1px solid var(--line);padding:16px}.sm-st:first-child{border-top:0}.sm-fg{padding:16px 16px 4px}.sm-facts,.sm-grid{grid-template-columns:1fr}' +
+    '.sm-sec{padding:4px 16px 8px}.sm-eh h1{font-size:26px}.sm-eh .tile{width:44px!important;height:44px!important;border-radius:14px}.sm-float.on{bottom:84px}.sm-bar{margin-top:24px}}';
   function style() { var s = document.getElementById('smCss'); if (!s) { s = document.createElement('style'); s.id = 'smCss'; document.head.appendChild(s); } s.textContent = CSS; }
 
   // ---- the same text rules as smart-popups.js on the server
@@ -161,15 +169,28 @@
     return { live: live, waiting: waiting, filled: filled, textFacts: textFacts, all: C.concerns.length };
   }
 
+  // What sets a popup off and what it gives, in a few words (the cards show it like the Automations page).
+  var FLOW = {
+    discount: ['Tries a coupon', 'Offer on WhatsApp'], delivery: ['Checks a pincode', 'Delivery answer'], trust: ['Reads the reviews', 'Proof they can trust'],
+    stock: ['Sees sold out', 'Back-in-stock alert'], cart_exit: ['Leaves with a cart', 'Cart link'], returns: ['Opens returns info', 'Returns answer'],
+    size: ['Opens the size chart', 'Help with the size'], option: ['Keeps switching options', 'Help choosing'], payment: ['Opens payment options', 'Ways to pay'],
+    help: ['Looks for help', 'A call back'], not_found: ['Search finds nothing', 'Closest products'], compare: ['Compares products', 'Why shop here'], bulk: ['Raises the quantity', 'Bulk prices'],
+  };
+  // The picture tiles of the cards, the same set the Automations page uses.
+  var LOOK = { discount: ['coupon', 'tp'], delivery: ['scooter', 'tg'], trust: ['medal', 'tm'], stock: ['alarm', 'tp'], cart_exit: ['bag', 'tp'], returns: ['plane', 'tg'], size: ['chart', 'tg'],
+    option: ['bottle', 'tg'], payment: ['cash', 'tm'], help: ['phone', 'tg'], not_found: ['megaphone', 'tm'], compare: ['coins', 'tm'], bulk: ['ticket', 'tm'] };
+  function bigTile(key) { var l = LOOK[key]; return l ? U().tile(l[0], l[1], 52) : '<span class="sm-ic l ' + tintOf(key) + '">' + ico(key, 26) + '</span>'; }
+  function ready(key) { return !!variant(key, 'a'); }
   function statusChip(key) {
     var r = S.form.rules[key];
-    if (!variant(key, 'a')) {
-      // Name the facts that are typed first; a yes/no fact alone is named only when nothing else is missing.
-      var m = missingFacts(key, 'a', true); if (!m.length) m = missingFacts(key, 'a');
-      return U().chip(m.length ? 'Needs: ' + m.slice(0, 2).map(short).join(', ') : 'Needs a title or a line', 'warn sm');
-    }
+    if (!ready(key)) return U().chip(missingFacts(key, 'a').length ? 'Needs store facts' : 'Needs a title or a line', 'warn sm');
     if (!r.enabled) return U().chip('Off', 'mute sm');
-    return S.form.enabled ? U().chip('Live', 'ok sm') : U().chip('On · waiting for the main switch', 'warn sm');
+    return S.form.enabled ? U().chip('Live', 'ok sm') : U().chip('On', 'cv sm');
+  }
+  function needsLine(key) {
+    // Name the facts that are typed first; a yes/no fact alone is named only when nothing else is missing.
+    var m = missingFacts(key, 'a', true); if (!m.length) m = missingFacts(key, 'a');
+    return m.map(short).join(', ');
   }
   function topChip() {
     var n = counts();
@@ -182,13 +203,19 @@
       st(2, n.live > 0, 'Turn on popups', n.live + ' of ' + n.all + ' on' + (n.waiting ? ' · ' + n.waiting + ' waiting for facts' : '')) +
       st(3, f.enabled, 'Go live', lock ? 'Needs the Growth plan' : (f.enabled ? (n.live ? 'Live on your store' : 'On, but no popup is ready') : 'Off. Nothing shows yet'), sw('data-g="enabled"', f.enabled, 'Smart popups', lock && !f.enabled));
   }
+  function pics(r) {
+    var list = r.images || [];
+    if (!list.length) return '';
+    return '<div class="pics' + (r.image_fit === 'contain' ? ' fit' : '') + '"><div class="strip">' + list.map(function (u) { return '<img src="' + esc(u) + '" alt="" draggable="false" onerror="this.remove()">'; }).join('') + '</div>' +
+      (list.length > 1 ? '<div class="dots">' + list.map(function (u, i) { return '<i' + (i ? '' : ' class="on"') + '></i>'; }).join('') + '</div>' : '') + '</div>';
+  }
   function popup(key, v, r) {
     var b = S.data.brand || {}, l = S.data.lead || {};
     var accent = /^#[0-9a-f]{6}$/i.test(b.accent || '') ? b.accent : (/^#[0-9a-f]{6}$/i.test(l.accent || '') ? l.accent : '#111111');
     var n = parseInt(accent.slice(1), 16), on = (((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000) > 150 ? '#111111' : '#ffffff';
     var CC = { IN: '+91', US: '+1', GB: '+44', AE: '+971', SA: '+966', SG: '+65', AU: '+61', CA: '+1', DE: '+49', FR: '+33', NP: '+977', BD: '+880', LK: '+94', MY: '+60' };
-    var consent = l.consent_text || '';
-    return '<div class="smp" style="--a:' + accent + ';--on:' + on + '"><span class="grab"></span><span class="x">×</span>' +
+    var consent = l.consent_text || '', pic = pics(r);
+    return '<div class="smp' + (pic ? ' haspic' : '') + '" style="--a:' + accent + ';--on:' + on + '">' + pic + '<span class="grab"></span><span class="x">×</span>' +
       '<div class="smh"><span class="smi">' + ico(key, 21) + '</span><h5>' + esc(v.title) + '</h5></div>' +
       (v.lines.length ? '<ul>' + v.lines.map(function (x) { return '<li' + (/^[“"]/.test(x) ? ' class="plain"' : '') + '>' + esc(x) + '</li>'; }).join('') + '</ul>' : '') +
       (r.ask ? (v.field_label ? '<span class="fl">' + esc(v.field_label) + '</span>' : '') + '<div class="sr"><span class="cc">' + (CC[l.country] || '+91') + '</span><span class="ph">Mobile number</span></div>' +
@@ -197,17 +224,27 @@
       (l.show_brand !== false ? '<div class="by">' + ico('lock', 11) + 'Secured by Retner</div>' : '') + '<div class="hm"></div></div>';
   }
   function preview() {
-    var key = S.pick, c = cat(key), r = S.form.rules[key], which = S.which === 'b' && r.ab ? 'b' : 'a', v = variant(key, which);
-    var head = '<div class="sm-ph"><span class="sm-ic ' + tintOf(key) + '">' + ico(key, 20) + '</span><div><h4>' + esc(c.label) + '</h4><p>On a phone. On a computer it sits bottom-right.</p></div></div>';
+    var key = S.open || S.pick, c = cat(key), r = S.form.rules[key], which = S.which === 'b' && r.ab ? 'b' : 'a', v = variant(key, which);
+    var head = '<div class="sm-ph"><span class="sm-ic ' + tintOf(key) + '">' + ico(key, 20) + '</span><div><h4>Preview</h4><p>On a phone. On a computer it sits bottom-right.</p></div></div>';
     var tabs = r.ab ? '<div class="sm-tabs"><button type="button" class="btn sm ' + (which === 'a' ? 'k' : 'o') + '" data-act="which" data-w="a">Text A</button><button type="button" class="btn sm ' + (which === 'b' ? 'k' : 'o') + '" data-act="which" data-w="b">Text B</button></div>' : '';
     // A popup that waits for store facts is still drawn, with example values, so its design can be seen.
     var miss = missingFacts(key, which), gaps = missingFacts(key, which, true), sample = false;
     if (!v) { v = variant(key, which, true); sample = !!v; }
     if (!v) return head + tabs + '<div class="sm-stage"><p class="sm-none">Nothing to show yet. Write a title or a line of text for this popup.</p></div>';
-    var note = sample ? '<p class="sm-note warn"><b>Example values.</b> This is how it will look. Shoppers see it once you fill in Store facts at the top of this page. This popup uses: ' + esc(miss.join(', ')) + '.</p>'
+    var note = sample ? '<p class="sm-note warn"><b>Example values.</b> This is how it will look. Shoppers see it once you fill in the store facts this popup uses: ' + esc(miss.join(', ')) + '.</p>'
       : (gaps.length ? '<p class="sm-note">Left out for now: the line that uses “' + esc(gaps.join('”, “')) + '”. Fill it in under Store facts to show it.</p>' : '');
     return head + tabs + '<div class="sm-stage">' + (sample ? '<span class="sm-tag">Example</span>' : '') +
       '<div class="sm-phone"><div class="sm-pg"><div class="im"></div><i class="a"></i><i class="b"></i></div>' + popup(key, v, r) + '</div></div>' + note;
+  }
+  // The dots of a picture strip follow the picture in view.
+  function wirePics() {
+    S.el.querySelectorAll('.smp .strip').forEach(function (strip) {
+      if (strip.__wired) return; strip.__wired = true;
+      strip.addEventListener('scroll', function () {
+        var dots = strip.parentNode.querySelectorAll('.dots i'), n = strip.clientWidth ? Math.round(strip.scrollLeft / strip.clientWidth) : 0;
+        dots.forEach(function (d, i) { d.className = i === n ? 'on' : ''; });
+      });
+    });
   }
   function insertRow(key) {
     var F = S.data.smart_catalogue.facts || [];
@@ -215,95 +252,161 @@
       return '<button type="button" data-act="ins" data-c="' + key + '" data-f="' + x.key + '" class="' + (empty(x.key) ? 'off' : '') + '" title="' + esc(empty(x.key) ? 'Not filled in yet under Store facts' : '{' + x.key + '}') + '">' + esc(short(x.label)) + '</button>';
     }).join('') + '</div>';
   }
-  function editor(key) {
-    var r = S.form.rules[key], a = 'data-rule="' + key + '" ', st = statOf(key), canCode = S.data.smart_can_give_code;
+  function factField(k) {
+    var x = facts()[k], f = S.form;
+    if (x.type === 'bool') return field(x.label, '', '<div class="sm-tog' + (f.facts[k] ? ' on' : '') + '"><span>' + (f.facts[k] ? 'Yes' : 'No') + '</span>' + sw('data-fact="' + k + '"', f.facts[k], x.label) + '</div>');
+    return field(x.label, '', text('data-fact="' + k + '"', f.facts[k], x.max, x.hint), x.max > 40 ? 'wide' : '');
+  }
+  function usedFacts(key) {
+    var r = S.form.rules[key], out = [];
+    textsOf(key, 'a').concat(r.ab ? textsOf(key, 'b') : []).concat([r.field_label]).forEach(function (t) { needs(t).forEach(function (k) { if (out.indexOf(k) === -1) out.push(k); }); });
+    return out;
+  }
+  function sec(title, sub, body, right) { return '<div class="card mt"><div class="ps-sec" style="padding-bottom:14px"><div class="sm-sech"><h3>' + title + '</h3>' + (right || '') + '</div>' + (sub ? '<p>' + sub + '</p>' : '') + '</div><div class="sm-sec">' + body + '</div></div>'; }
+  function picturesCard(key) {
+    var r = S.form.rules[key], list = r.images || [], max = S.data.smart_max_images || 5;
+    var thumbs = list.length ? '<div class="sm-pics">' + list.map(function (u, i) {
+      return '<div class="sm-pic"><img src="' + esc(u) + '" alt="" onerror="this.parentNode.classList.add(\'bad\')"><span class="n">' + (i + 1) + '</span><div class="b">' +
+        '<span><button type="button" data-act="pic-move" data-i="' + i + '" data-d="-1" aria-label="Move picture ' + (i + 1) + ' earlier"' + (i ? '' : ' disabled') + '>‹</button> ' +
+        '<button type="button" data-act="pic-move" data-i="' + i + '" data-d="1" aria-label="Move picture ' + (i + 1) + ' later"' + (i < list.length - 1 ? '' : ' disabled') + '>›</button></span>' +
+        '<button type="button" class="del" data-act="pic-del" data-i="' + i + '" aria-label="Remove picture ' + (i + 1) + '">×</button></div></div>';
+    }).join('') + '</div>' : '';
+    var add = list.length >= max ? '<p class="hint" style="margin-bottom:14px">' + max + ' pictures is the most a popup can have. Remove one to add another.</p>'
+      : '<div class="field"><label>' + (list.length ? 'Add another picture' : 'Add a picture') + '<span>optional</span></label><div data-el="picker"></div></div>';
+    var fit = list.length ? field('How the picture fits', '', '<select class="input" data-rule="' + key + '" data-k="image_fit"><option value="cover"' + (r.image_fit === 'contain' ? '' : ' selected') + '>Fill the space (the edges may be cut)</option><option value="contain"' + (r.image_fit === 'contain' ? ' selected' : '') + '>Show the whole picture</option></select>') : '';
+    return sec('Pictures', key === 'trust' ? 'Optional. Add photos of reviews or happy customers: one picture sits on top of the popup, two or more slide as a carousel.' : 'Optional. One picture sits on top of the popup; two or more slide as a carousel. Leave it empty for a popup without a picture.', thumbs + add + fit,
+      list.length ? U().chip(list.length + ' of ' + max, 'mute sm') : '');
+  }
+  function editorPage(key) {
+    var c = cat(key), r = S.form.rules[key], a = 'data-rule="' + key + '" ', st = statOf(key), canCode = S.data.smart_can_give_code, used = usedFacts(key);
     var line = function (list, k, i) { return text(a + 'data-k="' + k + '" data-i="' + i + '"', list[i] || '', 90, i === 0 ? 'A line of text' : 'Optional'); };
-    var rate = function (x) { return x.shown ? ' (' + Math.round(x.numbers / x.shown * 100) + '%)' : ''; };
-    return '<div class="sm-edit">' +
-      '<div class="sm-sec"><div class="sm-sech"><b>What the popup says</b><button class="link" type="button" data-act="reset" data-c="' + key + '">Reset to the default text</button></div>' +
+    var rate = function (x) { return x.shown ? Math.round(x.numbers / x.shown * 100) + '%' : '—'; };
+    var ast = function (x) { return '<div class="ast"><div><b class="num">' + num(x.shown) + '</b><small>Shown · ' + S.days + 'd</small></div><div><b class="num">' + num(x.numbers) + '</b><small>Numbers · ' + rate(x) + '</small></div><div><b class="num">' + num(x.orders) + '</b><small>Orders</small></div></div>'; };
+    return '<div class="sm-back"><button class="btn o sm" type="button" data-act="back">← All popups</button></div>' +
+      '<div class="hello"><div class="sm-eh">' + bigTile(key) + '<div><h1>' + esc(c.label) + '</h1><p>' + esc(c.when) + '</p></div></div>' +
+        '<div class="r"><span data-chip="' + key + '">' + statusChip(key) + '</span><label class="sm-on">' + sw(a + 'data-k="enabled"', r.enabled, 'Turn on: ' + c.label) + '<span>' + (r.enabled ? 'On' : 'Off') + '</span></label></div></div>' +
+      '<div class="ps-cols"><div>' +
+      sec('What the popup says', '',
         field('Title', '', text(a + 'data-k="title"', r.title, 60)) +
         '<div class="sm-grid">' + field('Line 1', '', line(r.lines, 'lines', 0)) + field('Line 2', '', line(r.lines, 'lines', 1)) + field('Line 3', '', line(r.lines, 'lines', 2)) + field('Button', '', text(a + 'data-k="button"', r.button, 30)) + '</div>' +
         insertRow(key) +
-        '<p class="hint" style="margin:-6px 0 14px">A store fact shows as a word in {curly brackets} and is replaced by what you typed under Store facts. A line whose fact is empty is left out.</p></div>' +
-      '<div class="sm-sec"><div class="sm-sech"><b>Phone number</b></div>' +
+        '<p class="hint" style="margin:-6px 0 14px">A store fact shows as a word in {curly brackets} and is replaced by what you typed under Store facts. A line whose fact is empty is left out.</p>',
+        '<button class="link" type="button" data-act="reset" data-c="' + key + '">Reset to the default text</button>').replace('class="card mt"', 'class="card"') +
+      '<div class="card mt sm-inline"><div class="sm-in"><div data-el="preview">' + preview() + '</div></div></div>' +
+      (used.length ? sec('Store facts this popup uses', 'Shared by all your popups. A fact you leave empty drops its line.', '<div class="sm-facts">' + used.map(factField).join('') + '</div>') : '') +
+      picturesCard(key) +
+      sec('Phone number', '',
         '<div class="sm-check">' + sw(a + 'data-k="ask"', r.ask, 'Ask for a phone number') + '<div>Ask for a phone number<small>Off = the popup only gives the answer. Shoppers whose number you already have never see the field.</small></div></div>' +
         (r.ask ? field('Text above the number field', 'optional', text(a + 'data-k="field_label"', r.field_label, 60)) +
-          '<div class="sm-check">' + sw(a + 'data-k="give_code"', r.give_code && canCode, 'Give the lead popup reward', !canCode) + '<div>Give the reward of your lead popup<small>' + (canCode ? 'The shopper sees the coupon code right after leaving the number.' : 'Set a reward code in Popups → Lead popup first.') + '</small></div></div>' : '') + '</div>' +
-      '<div class="sm-sec"><div class="sm-sech"><b>A/B test</b></div>' +
+          '<div class="sm-check">' + sw(a + 'data-k="give_code"', r.give_code && canCode, 'Give the lead popup reward', !canCode) + '<div>Give the reward of your lead popup<small>' + (canCode ? 'The shopper sees the coupon code right after leaving the number.' : 'Set a reward code in Popups → Lead popup first.') + '</small></div></div>' : '')) +
+      sec('A/B test', '',
         '<div class="sm-check">' + sw(a + 'data-k="ab"', r.ab, 'Test a second text') + '<div>Test a second text<small>Half of the shoppers see text A, half see text B. Empty fields use text A.</small></div></div>' +
         (r.ab ? field('Title B', '', text(a + 'data-k="title_b"', r.title_b, 60)) +
-          '<div class="sm-grid">' + field('Line 1 B', '', line(r.lines_b, 'lines_b', 0)) + field('Line 2 B', '', line(r.lines_b, 'lines_b', 1)) + field('Line 3 B', '', line(r.lines_b, 'lines_b', 2)) + field('Button B', '', text(a + 'data-k="button_b"', r.button_b, 30)) + '</div>' : '') + '</div>' +
-      '<div class="sm-inline"><div data-el="preview">' + preview() + '</div></div>' +
-      '<div class="sm-res"><span>Last ' + S.days + ' days</span>' +
-        (r.ab ? '<span>Text A: <b>' + num(st.a.shown) + '</b> shown, <b>' + num(st.a.numbers) + '</b> numbers' + rate(st.a) + ', <b>' + num(st.a.orders) + '</b> orders</span><span>Text B: <b>' + num(st.b.shown) + '</b> shown, <b>' + num(st.b.numbers) + '</b> numbers' + rate(st.b) + ', <b>' + num(st.b.orders) + '</b> orders</span>'
-          : '<span><b>' + num(st.shown) + '</b> shown</span><span><b>' + num(st.numbers) + '</b> numbers' + rate(st) + '</span><span><b>' + num(st.orders) + '</b> orders</span>') + '</div>' +
-      '</div>';
+          '<div class="sm-grid">' + field('Line 1 B', '', line(r.lines_b, 'lines_b', 0)) + field('Line 2 B', '', line(r.lines_b, 'lines_b', 1)) + field('Line 3 B', '', line(r.lines_b, 'lines_b', 2)) + field('Button B', '', text(a + 'data-k="button_b"', r.button_b, 30)) + '</div>' : '')) +
+      sec('Results', '', (r.ab ? '<p class="hint" style="margin-bottom:8px">Text A</p>' + ast(st.a) + '<p class="hint" style="margin:14px 0 8px">Text B</p>' + ast(st.b) : ast(st)) + '<div style="height:16px"></div>') +
+      floatBar() +
+      '</div><div class="ps-right"><div class="card ps-side sm-side"><div class="sm-body"><div data-el="preview">' + preview() + '</div></div></div></div></div>';
   }
-  function rule(c) {
-    var r = S.form.rules[c.key], st = statOf(c.key), open = S.open === c.key;
-    return '<div class="sm-rule' + (S.pick === c.key ? ' sel' : '') + '" data-row="' + c.key + '"><div class="sm-head">' +
-      '<span class="sm-ic ' + tintOf(c.key) + '" data-act="open" data-c="' + c.key + '">' + ico(c.key, 20) + '</span>' +
-      '<div class="t" data-act="open" data-c="' + c.key + '"><h4>' + esc(c.label) + '</h4><p>' + esc(c.when) + '</p>' +
-      '<div class="sm-meta"><span data-chip="' + c.key + '">' + statusChip(c.key) + '</span>' +
-        (st.shown ? '<span><b>' + num(st.shown) + '</b> shown</span><span><b>' + num(st.numbers) + '</b> numbers</span><span><b>' + num(st.orders) + '</b> orders</span>' : '') + '</div></div>' +
-      '<div class="sm-ctl">' + sw('data-rule="' + c.key + '" data-k="enabled"', r.enabled, 'Turn on: ' + c.label) +
-      '<button class="btn o sm" type="button" data-act="open" data-c="' + c.key + '" aria-expanded="' + (open ? 'true' : 'false') + '">' + (open ? 'Close' : 'Edit') + '</button></div></div>' + (open ? editor(c.key) : '') + '</div>';
+  function card(c) {
+    var key = c.key, r = S.form.rules[key], st = statOf(key), ok = ready(key), live = r.enabled && ok, flow = FLOW[key] || ['A behaviour', 'A popup'], n = (r.images || []).length;
+    return '<div class="card auto sm-card' + (r.enabled ? '' : ' off') + (ok ? '' : ' sm-wait') + '" data-row="' + key + '">' +
+      '<div class="h2"><span class="sm-tl" data-act="open" data-c="' + key + '">' + bigTile(key) + '</span><div><b data-act="open" data-c="' + key + '">' + esc(c.label) + ' <span data-chip="' + key + '">' + statusChip(key) + '</span></b><p>' + esc(c.when) + '</p></div></div>' +
+      '<div class="flow"><span class="chip">' + esc(flow[0]) + '</span>' + U().i('arr') + '<span class="chip">' + esc(r.ask ? flow[1] : 'Answer only') + '</span>' +
+        (r.ask ? '<span class="chip">+ number</span>' : '') + (n ? '<span class="chip">' + n + (n > 1 ? ' pictures' : ' picture') + '</span>' : '') + (r.ab ? '<span class="chip">A/B</span>' : '') + '</div>' +
+      (ok ? '' : '<div class="warnline">' + (missingFacts(key, 'a').length ? 'Shows after you fill in: ' + esc(needsLine(key)) + '. ' : 'Needs a title or a line of text. ') + '<button type="button" data-act="open" data-c="' + key + '">Set it up →</button></div>') +
+      '<div class="ast"><div><b class="num">' + num(st.shown) + '</b><small>Shown · ' + S.days + 'd</small></div><div><b class="num">' + num(st.numbers) + '</b><small>Numbers</small></div><div><b class="num">' + num(st.orders) + '</b><small>Orders</small></div></div>' +
+      '<div class="ft">' + sw('data-rule="' + key + '" data-k="enabled"', r.enabled, 'Turn on: ' + c.label) + '<span>' + (live ? (S.form.enabled ? 'Live' : 'On') : (r.enabled ? 'On · waiting' : 'Off')) + '</span>' +
+      '<button class="btn sm ' + (r.enabled ? 'o' : 'k') + '" type="button" data-act="open" data-c="' + key + '">' + (r.enabled ? 'Edit' : 'Set up') + '</button></div></div>';
+  }
+  function ordered() {
+    var C = S.data.smart_catalogue, byKey = {}, out = [];
+    C.concerns.forEach(function (c) { byKey[c.key] = c; });
+    grouped(GROUPS, C.concerns.map(function (c) { return c.key; }), 'More').forEach(function (g) { g.keys.forEach(function (k) { out.push(byKey[k]); }); });
+    return out;
+  }
+  function passes(c) {
+    var r = S.form.rules[c.key];
+    return S.filter === 'on' ? r.enabled : S.filter === 'off' ? !r.enabled : S.filter === 'needs' ? !ready(c.key) : true;
+  }
+  function grid() {
+    var list = ordered().filter(passes);
+    return list.length ? list.map(card).join('') : '<div class="card sm-none-card">No popup in this list.</div>';
+  }
+  function filterBar() {
+    var all = ordered(), on = all.filter(function (c) { return S.form.rules[c.key].enabled; }).length, needsN = all.filter(function (c) { return !ready(c.key); }).length;
+    var b = function (k, label, n) { return '<button type="button" data-act="filter" data-f="' + k + '" class="' + (S.filter === k ? 'on' : '') + '">' + label + '<span>' + n + '</span></button>'; };
+    return '<div class="seg">' + b('all', 'All', all.length) + b('on', 'On', on) + b('off', 'Off', all.length - on) + (needsN || S.filter === 'needs' ? b('needs', 'Needs facts', needsN) : '') + '</div>';
   }
   function saveButtons() {
     return '<button class="btn o" type="button" data-act="discard"' + (S.dirty && !S.saving ? '' : ' disabled') + '>Discard</button>' +
       '<button class="btn k" type="button" data-act="save"' + (S.saving || !S.dirty ? ' disabled' : '') + '>' + (S.saving ? 'Saving…' : 'Save changes') + '</button>';
   }
+  function floatBar() { return '<div class="sm-float' + (S.dirty ? ' on' : '') + '" data-el="float" role="region" aria-label="Unsaved changes"><span>Unsaved changes</span>' + saveButtons() + '</div>'; }
   function factsCard() {
-    var C = S.data.smart_catalogue, f = S.form, F = facts(), n = counts();
+    var C = S.data.smart_catalogue, f = S.form, n = counts();
     var usedIn = function (keys) {
       var out = [];
-      C.concerns.forEach(function (c) { var hit = false; textsOf(c.key, 'a').concat(f.rules[c.key].ab ? textsOf(c.key, 'b') : []).forEach(function (t) { needs(t).forEach(function (k) { if (keys.indexOf(k) !== -1) hit = true; }); }); if (hit) out.push(c.label); });
+      C.concerns.forEach(function (c) { if (usedFacts(c.key).some(function (k) { return keys.indexOf(k) !== -1; })) out.push(c.label); });
       return out.length ? 'Used in: ' + out.join(', ') + '.' : 'Not used in any popup right now.';
     };
-    return '<div class="card mt"><div class="ps-sec" style="padding-bottom:16px"><h3>Store facts</h3><p>Typed once, used in every popup. A popup that needs a fact you left empty is not shown, so shoppers never see an empty promise. ' + n.filled + ' of ' + n.textFacts + ' filled.</p></div>' +
+    return '<div class="card mt" data-el="facts"><div class="ps-sec" style="padding-bottom:16px"><h3>Store facts</h3><p>Typed once, used in every popup. A popup that needs a fact you left empty is not shown, so shoppers never see an empty promise. ' + n.filled + ' of ' + n.textFacts + ' filled.</p></div><div class="sm-fgs">' +
       grouped(FACT_GROUPS, C.facts.map(function (x) { return x.key; }), 'More').map(function (g) {
-        return '<div class="sm-fg"><div class="sm-fgh"><span class="sm-ic s ' + g.tint + '">' + ico(g.ic, 16) + '</span><div><b>' + esc(g.t) + '</b><small>' + esc(usedIn(g.keys)) + '</small></div></div><div class="sm-facts">' +
-          g.keys.map(function (k) {
-            var x = F[k], code = '';
-            if (x.type === 'bool') return field(x.label, code, '<div class="sm-tog' + (f.facts[k] ? ' on' : '') + '"><span>' + (f.facts[k] ? 'Yes' : 'No') + '</span>' + sw('data-fact="' + k + '"', f.facts[k], x.label) + '</div>');
-            return field(x.label, code, text('data-fact="' + k + '"', f.facts[k], x.max, x.hint), x.max > 40 ? 'wide' : '');
-          }).join('') + '</div></div>';
-      }).join('') + '</div>';
+        return '<div class="sm-fg"><div class="sm-fgh"><span class="sm-ic s ' + g.tint + '">' + ico(g.ic, 16) + '</span><div><b>' + esc(g.t) + '</b><small>' + esc(usedIn(g.keys)) + '</small></div></div><div class="sm-facts">' + g.keys.map(factField).join('') + '</div></div>';
+      }).join('') + '</div></div>';
   }
   function heading() { return '<h1>Smart <em>popups.</em></h1>'; }
-
-  function render() {
-    var d = S.data, f = S.form, keepY = window.scrollY, C = d.smart_catalogue, t = (S.stats && S.stats.total) || { shown: 0, numbers: 0, orders: 0 }, n = counts();
-    if (!cat(S.pick)) S.pick = C.concerns[0].key;
-    var byKey = {}; C.concerns.forEach(function (c) { byKey[c.key] = c; });
+  function listPage() {
+    var d = S.data, f = S.form, t = (S.stats && S.stats.total) || { shown: 0, numbers: 0, orders: 0 }, n = counts();
     var notes = '';
     if (locked()) notes += '<div class="note warn">' + U().i('lock', 16) + '<div><b>Smart popups are part of Growth.</b> They collect phone numbers, like the lead popup. Set them up now; they show on your store after you upgrade. <button class="link" type="button" data-view="plan">See plans</button></div></div>';
     notes += '<div class="note' + (notes ? ' mt-s' : '') + '">' + U().i('info', 16) + '<div><b>The popup collects the number. The message is sent by your messaging platform.</b> Each number goes out as the <code>lead.captured</code> webhook with the concern (for example <code>delivery</code>), so a Retner journey can send the right message. <button class="link" type="button" data-view="integrations">Open Integrations</button></div></div>';
-    S.el.innerHTML = '<div class="hello"><div>' + heading() + '<p>One small popup for what holds a shopper back, shown the moment their behaviour points to it. Everything is off until you turn it on.</p></div>' +
+    return '<div class="hello"><div>' + heading() + '<p>One small popup for what holds a shopper back, shown the moment their behaviour points to it. Everything is off until you turn it on.</p></div>' +
       '<div class="r" data-el="top">' + topChip() + '</div></div>' + notes +
       '<div class="grid g4 mt">' + kpi('ticket', 'tm', 'Popups shown', num(t.shown), 'last ' + S.days + ' days') + kpi('phone', 'tg', 'Numbers collected', num(t.numbers), t.shown ? Math.round(t.numbers / t.shown * 100) + '% of those shown' : 'no popup shown yet') +
         kpi('bag', 'tp', 'Orders after a popup', num(t.orders), 'within 7 days of seeing one') + kpi('medal', 'tg', 'Popups turned on', n.live + ' of ' + n.all, f.enabled ? 'main switch is on' : 'main switch is off') + '</div>' +
-      '<div class="ps-cols mt"><div>' +
-      '<div class="card sm-start"><div class="sm-steps" data-el="steps">' + steps() + '</div>' +
+      '<div class="card sm-start mt"><div class="sm-steps" data-el="steps">' + steps() + '</div>' +
         '<div class="srow"><div><h4>How often</h4><p>One popup per page at most. A shopper who closes one does not see that popup again for the days you set.</p></div><div class="ctl"><div class="sm-grid">' +
           field('Popups per visit', '', '<select class="input" data-g="max_per_visit">' + [1, 2, 3, 4, 5].map(function (x) { return '<option value="' + x + '"' + (x === f.max_per_visit ? ' selected' : '') + '>' + x + '</option>'; }).join('') + '</select>') +
           field('Days to stay away after a close', '', '<input class="input" type="number" min="0" max="60" inputmode="numeric" data-g="later_days" value="' + esc(f.later_days) + '">') + '</div></div></div></div>' +
       factsCard() +
-      '<div class="card mt clip"><div class="ps-sec" style="padding-bottom:16px"><h3>The popups</h3><p>Each one opens on its own behaviour. Tap a popup to see it on the right; “Edit” changes its text.</p></div>' +
-        grouped(GROUPS, C.concerns.map(function (c) { return c.key; }), 'More').map(function (g) { return '<div class="sm-gl">' + esc(g.t) + '</div>' + g.keys.map(function (k) { return rule(byKey[k]); }).join(''); }).join('') + '</div>' +
-      '<div class="sm-float' + (S.dirty ? ' on' : '') + '" data-el="float" role="region" aria-label="Unsaved changes"><span>Unsaved changes</span>' + saveButtons() + '</div>' +
-      '</div><div class="ps-right"><div class="card ps-side sm-side"><div class="sm-body"><div data-el="preview">' + preview() + '</div></div></div></div></div>';
-    if (keepY) window.scrollTo(0, keepY);
+      '<div class="sm-bar"><div><h3>The popups</h3><p>Each one opens on its own behaviour. “Set up” shows its text, pictures and a preview.</p></div><div data-el="filter">' + filterBar() + '</div></div>' +
+      '<div class="au-grid" data-el="grid">' + grid() + '</div>' + floatBar();
   }
-  function repaint(key) {
+
+  function render(scrollTo) {
+    var keepY = window.scrollY;
+    if (S.open && !cat(S.open)) S.open = null;
+    if (S.open) S.pick = S.open; else if (!cat(S.pick)) S.pick = S.data.smart_catalogue.concerns[0].key;
+    S.el.innerHTML = S.open ? editorPage(S.open) : listPage();
+    wirePics();
+    var pk = S.el.querySelector('[data-el="picker"]');
+    if (pk && window.RetnerMedia && S.open) {
+      var key = S.open;
+      window.RetnerMedia.create(pk, { value: '', purpose: 'hero', maxSide: 1200, hint: 'wide pictures look best (16:9)', onChange: function (url) {
+        var r = S.form.rules[key], max = S.data.smart_max_images || 5;
+        if (!url || !r) return;
+        if (!/^https:\/\//i.test(url)) { if (S.toast) S.toast('The picture link must start with https://', 'err'); return render(); }
+        if (r.images.indexOf(url) !== -1) { if (S.toast) S.toast('That picture is already in this popup.', 'err'); return render(); }
+        if (r.images.length >= max) return render();
+        r.images = r.images.concat(url); S.dirty = true; render();
+      } });
+    }
+    window.scrollTo(0, typeof scrollTo === 'number' ? scrollTo : keepY);
+  }
+  function repaint() {
     S.el.querySelectorAll('[data-el="preview"]').forEach(function (p) { p.innerHTML = preview(); });
-    (key ? [key] : Object.keys(S.form.rules)).forEach(function (k) { var c = S.el.querySelector('[data-chip="' + k + '"]'); if (c) c.innerHTML = statusChip(k); });
-    var st = S.el.querySelector('[data-el="steps"]'), sw0 = st && st.querySelector('input'), hadFocus = sw0 && document.activeElement === sw0;
-    if (st) { st.innerHTML = steps(); if (hadFocus) { var again = st.querySelector('input'); if (again) again.focus(); } }
+    wirePics();
+    var live = document.activeElement;
+    var g = S.el.querySelector('[data-el="grid"]');
+    if (g && !g.contains(live)) g.innerHTML = grid();
+    else Object.keys(S.form.rules).forEach(function (k) { var c = S.el.querySelector('[data-chip="' + k + '"]'); if (c) c.innerHTML = statusChip(k); });
+    var fb = S.el.querySelector('[data-el="filter"]'); if (fb) fb.innerHTML = filterBar();
+    var st = S.el.querySelector('[data-el="steps"]');
+    if (st && !st.contains(live)) st.innerHTML = steps();
     var top = S.el.querySelector('[data-el="top"]'); if (top) top.innerHTML = topChip();
     S.el.querySelectorAll('[data-act="save"]').forEach(function (b) { b.disabled = S.saving || !S.dirty; b.textContent = S.saving ? 'Saving…' : 'Save changes'; });
     S.el.querySelectorAll('[data-act="discard"]').forEach(function (b) { b.disabled = S.saving || !S.dirty; });
-    var fl = S.el.querySelector('[data-el="float"]'); if (fl) fl.classList.toggle('on', S.dirty);
+    S.el.querySelectorAll('[data-el="float"]').forEach(function (fl) { fl.classList.toggle('on', S.dirty); });
   }
 
   function onInput(e) {
@@ -323,8 +426,8 @@
     S.dirty = true;
     if (key && key !== S.pick) { S.pick = key; S.which = 'a'; }
     // A switch changes what the page shows; typing only repaints the preview (the field keeps its focus).
-    if (el.type === 'checkbox') { if (key && k !== 'enabled') S.open = key; return render(); }
-    repaint(null);
+    if (el.type === 'checkbox') return render();
+    repaint();
   }
   function clean() {
     var f = JSON.parse(JSON.stringify(S.form));
@@ -376,21 +479,22 @@
   function onClick(e) {
     var b = e.target.closest('[data-act]');
     if (!b || !S.el.contains(b)) return;
-    var act = b.getAttribute('data-act'), c = b.getAttribute('data-c');
-    if (act === 'open') {
-      // Wide screens: a tap on the row shows it in the preview beside the list, "Edit" opens the text.
-      // Narrow screens have the preview inside the editor, so the row opens it too.
-      var isBtn = b.tagName === 'BUTTON', narrow = !!(window.matchMedia && window.matchMedia('(max-width:1100px)').matches);
-      if (isBtn) S.open = S.open === c ? null : c; else if (narrow) S.open = c;
-      if (S.pick !== c) S.which = 'a';
-      S.pick = c; return render();
-    }
-    if (act === 'which') { S.which = b.getAttribute('data-w'); return repaint(S.pick); }
+    var act = b.getAttribute('data-act'), c = b.getAttribute('data-c'), r = S.open ? S.form.rules[S.open] : null, i = Number(b.getAttribute('data-i'));
+    if (act === 'open') { if (!S.open) S.listY = window.scrollY; S.open = c; S.pick = c; S.which = 'a'; S.last = null; return render(0); }
+    if (act === 'back') { S.open = null; S.last = null; return render(S.listY || 0); }
+    if (act === 'filter') { S.filter = b.getAttribute('data-f'); return repaint(); }
+    if (act === 'which') { S.which = b.getAttribute('data-w'); return repaint(); }
     if (act === 'ins') return insertFact(c, b.getAttribute('data-f'));
     if (act === 'reset') {
-      var d = cat(c).defaults, r = S.form.rules[c];
-      r.title = d.title; r.lines = d.lines.slice(); r.button = d.button; r.field_label = d.field_label;
+      var d = cat(c).defaults, x = S.form.rules[c];
+      x.title = d.title; x.lines = d.lines.slice(); x.button = d.button; x.field_label = d.field_label;
       S.dirty = true; S.last = null; return render();
+    }
+    if (act === 'pic-del' && r) { r.images = r.images.filter(function (u, n) { return n !== i; }); S.dirty = true; return render(); }
+    if (act === 'pic-move' && r) {
+      var to = i + Number(b.getAttribute('data-d')), list = r.images.slice();
+      if (to < 0 || to >= list.length) return;
+      list.splice(to, 0, list.splice(i, 1)[0]); r.images = list; S.dirty = true; return render();
     }
     if (act === 'save') return save();
     if (act === 'discard') { S.form = JSON.parse(JSON.stringify(S.data.smart)); S.dirty = false; S.last = null; return render(); }
@@ -407,6 +511,7 @@
       var r = rs[0];
       if (!r || !r.ok || !r.data || !r.data.success || !r.data.smart || !r.data.smart_catalogue) return fail(r && r.data && r.data.error);
       S.data = r.data; S.form = JSON.parse(JSON.stringify(r.data.smart)); S.dirty = false;
+      Object.keys(S.form.rules).forEach(function (k) { if (!Array.isArray(S.form.rules[k].images)) S.form.rules[k].images = []; });
       S.stats = rs[1] && rs[1].ok && rs[1].data && rs[1].data.success ? rs[1].data : null;
       render();
     }, function () { if (S.el === el) fail(); });

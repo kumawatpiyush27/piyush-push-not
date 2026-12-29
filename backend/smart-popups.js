@@ -78,17 +78,21 @@ const CATALOGUE = {
 
 const DEFAULTS = { enabled: false, max_per_visit: 2, later_days: 7 };
 const MAX_LINES = 3;
+const MAX_IMAGES = 5;
 
 const clamp = (v, n) => String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, n);
 const bool = (v, d) => (v === undefined ? d : !!v && v !== 'false');
 const num = (v, d, lo, hi) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, Math.round(n))) : d; };
 const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 const linesOf = (v, d) => (Array.isArray(v) ? v.map((x) => clamp(x, 90)).filter(Boolean).slice(0, MAX_LINES) : d);
+// Pictures of a popup: public https links only (an upload gives one). One shows as a picture, several slide.
+const IMAGE_URL = /^https:\/\/[^\s"'<>\\]{3,490}$/;
+const imagesOf = (v, d) => (Array.isArray(v) ? v.map((x) => String(x == null ? '' : x).trim()).filter((x, i, a) => IMAGE_URL.test(x) && a.indexOf(x) === i).slice(0, MAX_IMAGES) : d);
 
 function ruleDefaults(key) {
     const c = CATALOGUE[key];
     return { enabled: false, ask: c.ask, title: c.title, lines: c.lines.slice(), button: c.button, field_label: c.field_label, give_code: false,
-        ab: false, title_b: '', lines_b: [], button_b: '' };
+        ab: false, title_b: '', lines_b: [], button_b: '', images: [], image_fit: 'cover' };
 }
 
 function normalizeFacts(input, base) {
@@ -109,6 +113,7 @@ function normalizeRule(key, input, base) {
         title: text('title', 60, CATALOGUE[key].title), lines: linesOf(i.lines, linesOf(b.lines, [])), button: text('button', 30, CATALOGUE[key].button),
         field_label: text('field_label', 60), give_code: bool(i.give_code, b.give_code),
         ab: bool(i.ab, b.ab), title_b: text('title_b', 60), lines_b: linesOf(i.lines_b, linesOf(b.lines_b, [])), button_b: text('button_b', 30),
+        images: imagesOf(i.images, imagesOf(b.images, [])), image_fit: (i.image_fit !== undefined ? i.image_fit : b.image_fit) === 'contain' ? 'contain' : 'cover',
     };
 }
 
@@ -173,6 +178,7 @@ function storefront(smart, lead, brand) {
         if (!a) continue;
         const out = { ask: r.ask, code: !!(r.ask && r.give_code && canGiveCode(lead)), a };
         if (r.ab) { const b = variant(k, r, s.facts, 'b'); if (b && (b.title !== a.title || b.button !== a.button || b.lines.join('|') !== a.lines.join('|'))) out.b = b; }
+        if (r.images.length) { out.images = r.images; if (r.image_fit === 'contain') out.fit = 'contain'; }
         rules[k] = out;
     }
     if (!Object.keys(rules).length) return { enabled: false };
@@ -232,4 +238,4 @@ async function stats(db, storeId, days = 30, now = new Date()) {
     return Object.assign({ days: d, capped: rows.length >= 50000 }, tally(rows));
 }
 
-module.exports = { CONCERNS, FACTS, FACT_KEYS, CATALOGUE, DEFAULTS, normalize, normalizeRule, normalizeFacts, fill, variant, readiness, storefront, catalogue, canGiveCode, tally, stats, Q_EVENTS };
+module.exports = { MAX_IMAGES, CONCERNS, FACTS, FACT_KEYS, CATALOGUE, DEFAULTS, normalize, normalizeRule, normalizeFacts, fill, variant, readiness, storefront, catalogue, canGiveCode, tally, stats, Q_EVENTS };

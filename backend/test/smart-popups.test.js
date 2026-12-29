@@ -117,3 +117,24 @@ test('results: shown, numbers and the order that followed', () => {
     assert.equal(r.by.trust.orders, 0);
     assert.deepEqual(r.total, { shown: 3, closed: 1, numbers: 1, orders: 1 });
 });
+
+test('pictures: https links only, five at most, kept by a partial save, sent to the store', () => {
+    const saved = sp.normalize({ enabled: true, facts: { customers: '12,000+' }, rules: { trust: { enabled: true, image_fit: 'contain',
+        images: ['https://cdn.example.com/a.jpg', 'http://plain.example.com/b.jpg', 'javascript:alert(1)', 'https://cdn.example.com/a.jpg', 'https://cdn.example.com/"x.png', 7, null,
+            'https://cdn.example.com/b.png', 'https://cdn.example.com/c.webp', 'https://cdn.example.com/d.jpg', 'https://cdn.example.com/e.jpg', 'https://cdn.example.com/f.jpg'] } } }, null);
+    assert.deepEqual(saved.rules.trust.images, ['https://cdn.example.com/a.jpg', 'https://cdn.example.com/b.png', 'https://cdn.example.com/c.webp', 'https://cdn.example.com/d.jpg', 'https://cdn.example.com/e.jpg']);
+    assert.equal(saved.rules.trust.images.length, sp.MAX_IMAGES);
+    assert.equal(saved.rules.trust.image_fit, 'contain');
+    assert.deepEqual(saved.rules.delivery.images, []);                       // no picture unless the merchant adds one
+    assert.equal(saved.rules.delivery.image_fit, 'cover');
+    // A save that does not mention the pictures keeps them; an empty list removes them.
+    assert.equal(sp.normalize({ rules: { trust: { title: 'Loved by {customers}' } } }, saved).rules.trust.images.length, 5);
+    assert.deepEqual(sp.normalize({ rules: { trust: { images: [] } } }, saved).rules.trust.images, []);
+    assert.equal(sp.normalize({ rules: { trust: { image_fit: 'weird' } } }, saved).rules.trust.image_fit, 'cover');
+    const sf = sp.storefront(saved, {}, {});
+    assert.equal(sf.rules.trust.images.length, 5);
+    assert.equal(sf.rules.trust.fit, 'contain');
+    const plain = sp.storefront(sp.normalize({ enabled: true, rules: { stock: { enabled: true } } }, null), {}, {});
+    assert.equal(plain.rules.stock.images, undefined);
+    assert.equal(plain.rules.stock.fit, undefined);
+});

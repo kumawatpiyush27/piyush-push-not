@@ -860,7 +860,7 @@ app.get('/my-store/popup', async (req, res) => {
             storefront: popups.storefrontConfig(r),
             plan: ent.plan.key, can_remove_branding: ent.can_remove_branding, lead_popup_unlocked: ent.lead_popup_unlocked,
             pass: await passRoutes.storefront(getPool(), req.storeId, ent),
-            smart: r.smart, smart_catalogue: smartPopups.catalogue(), smart_ready: Object.fromEntries(smartPopups.CONCERNS.map((k) => [k, smartPopups.readiness(k, r.smart.rules[k], r.smart.facts)])),
+            smart: r.smart, smart_catalogue: smartPopups.catalogue(), smart_max_images: smartPopups.MAX_IMAGES, smart_ready: Object.fromEntries(smartPopups.CONCERNS.map((k) => [k, smartPopups.readiness(k, r.smart.rules[k], r.smart.facts)])),
             smart_can_give_code: smartPopups.canGiveCode(r.lead),
         });
     } catch (e) { console.error('Popup get error:', e.message); res.status(500).json({ success: false, error: 'Could not load the popup design' }); }
