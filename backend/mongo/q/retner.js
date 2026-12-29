@@ -13,26 +13,20 @@ module.exports = [
     return L.result(L.rows(docs));
   }],
 
-  [`INSERT INTO webhook_destinations (store_id, name, url, secret, events, send_pii, preset, retner_account_id, retner_account_label) VALUES ($1, 'Retner', $2, $3, $4, TRUE, 'retner', $5, $6) RETURNING *`,
-    async ([store_id, url, secret, events, retner_account_id, retner_account_label], ctx) => {
-      const row = await L.insert(ctx, DEST, { store_id, name: 'Retner', url, secret, events: Array.isArray(events) ? events : [], send_pii: true, preset: 'retner', retner_account_id, retner_account_label });
+  [`INSERT INTO webhook_destinations (store_id, name, url, secret, events, send_pii, preset, retner_account_id) VALUES ($1, 'Retner', $2, $3, $4, TRUE, 'retner', $5) RETURNING *`,
+    async ([store_id, url, secret, events, retner_account_id], ctx) => {
+      const row = await L.insert(ctx, DEST, { store_id, name: 'Retner', url, secret, events: Array.isArray(events) ? events : [], send_pii: true, preset: 'retner', retner_account_id });
       return L.result([row]);
     }],
-
-  // The Shopify app's sessions live in this database (prisma/schema.mongo.prisma: the session id is _id).
-  ['SELECT id FROM "Session" WHERE shop = $1 LIMIT 1', async ([shop], ctx) => {
-    const doc = await ctx.db.collection('Session').findOne({ shop: String(shop) }, { projection: { _id: 1 } });
-    return L.result(doc ? [{ id: doc._id }] : []);
-  }],
 
   [`SELECT endpoint, keys FROM subscriptions WHERE store_id = $1 AND profile_id = $2 AND status IS DISTINCT FROM 'expired'`, async ([storeId, pid], ctx) => {
     const docs = await ctx.db.collection('subscriptions').find({ store_id: storeId, profile_id: num(pid), ...L.NOT_EXPIRED }, { projection: { endpoint: 1, keys: 1 } }).toArray();
     return L.result(L.rows(docs, ['endpoint', 'keys']));
   }],
 
-  ['SELECT last_seen_at, personas FROM push_visitors WHERE store_id = $1 AND profile_id = $2 AND persona_at IS NOT NULL ORDER BY last_seen_at DESC LIMIT 1', async ([storeId, pid], ctx) => {
-    const docs = await ctx.db.collection('push_visitors').find({ store_id: storeId, profile_id: num(pid), persona_at: { $ne: null } }, { projection: { last_seen_at: 1, personas: 1 } }).sort({ last_seen_at: -1 }).limit(1).toArray();
-    return L.result(L.rows(docs, ['last_seen_at', 'personas']));
+  ['SELECT personas FROM push_visitors WHERE store_id = $1 AND profile_id = $2 AND persona_at IS NOT NULL ORDER BY last_seen_at DESC LIMIT 1', async ([storeId, pid], ctx) => {
+    const docs = await ctx.db.collection('push_visitors').find({ store_id: storeId, profile_id: num(pid), persona_at: { $ne: null } }, { projection: { personas: 1 } }).sort({ last_seen_at: -1 }).limit(1).toArray();
+    return L.result(L.rows(docs, ['personas']));
   }],
 
   ['SELECT id, title FROM campaigns WHERE store_id = $1 ORDER BY created_at DESC LIMIT 50', async ([storeId], ctx) => {

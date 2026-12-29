@@ -557,11 +557,11 @@ async function logFinish(db, logId, result) {
 }
 
 // One automated push: log -> send -> finish log.
-async function sendAutomated(ctx, { store, automation, step, sub, refId, title, body, image, targetUrl, button, tag, keepOnGone = false }) {
+async function sendAutomated(ctx, { store, automation, step, sub, refId, title, body, image, targetUrl, button, tag, keepOnGone = false, timeoutMs }) {
     const logId = await logStart(ctx.db, { storeId: store.store_id, automation, step, endpoint: sub.endpoint, refId });
     const url = automationClickUrl(logId, targetUrl);
     const payload = buildPayload({ title, body, icon: storeIcon(store), image, url, button, tag, automation, logId });
-    const result = await sendPush(ctx.db, ctx.webPush, sub, payload, vapidOptions(store), { keepOnGone });
+    const result = await sendPush(ctx.db, ctx.webPush, sub, payload, vapidOptions(store, timeoutMs ? { timeout: timeoutMs } : {}), { keepOnGone });
     await logFinish(ctx.db, logId, result);
     return { ...result, logId };
 }

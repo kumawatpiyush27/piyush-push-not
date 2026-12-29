@@ -1950,8 +1950,8 @@
   loaders.integrations = function () { loadRetner(); loadCheckouts(); loadWebhooks(); renderInbound(); };
 
   // ------------------------------------------------------------ Retner account
-  // The link is made from Retner → Integrations (the merchant clicks Allow in the
-  // Shopify app). Here: which account, is it working, and Disconnect.
+  // Retner → Integrations → Retner Smart Push → Setup shows a webhook address and a secret key. They are
+  // pasted here; the server tests them with Retner before it keeps them.
   function rtStatus(d) {
     if (d.status === 'disabled') return U.chip('Stopped after failures', 'bad sm');
     if (d.status === 'paused') return U.chip('Paused', 'mute sm');
@@ -1965,15 +1965,27 @@
       if (!r.ok || !d.success) { box.classList.add('hidden'); box.innerHTML = ''; return; }
       box.classList.remove('hidden');
       if (d.connected) {
-        box.innerHTML = '<div class="hd"><div><h3>Retner ' + rtStatus(d) + '</h3><p>Connected to Retner account <b>' + esc(d.account_label || '') + '</b>. New leads, shopper personas, abandoned carts, viewed products and push clicks start its journeys.</p></div>' +
+        box.innerHTML = '<div class="hd"><div><h3>Retner ' + rtStatus(d) + '</h3><p>New leads, shopper personas, abandoned carts, viewed products and push clicks start your Retner journeys.</p></div>' +
           '<div class="r"><button class="btn sm danger" type="button" id="rtDisconnect">Disconnect</button></div></div>' +
           '<div style="padding:0 24px 22px"><p class="hint">' + (d.last_success_at ? 'Last event delivered ' + esc(ago(d.last_success_at)) + '.' : 'No event delivered yet.') +
-          (d.status === 'disabled' ? ' Retner stopped answering, so events are on hold. Disconnect, then connect again from Retner.' : '') + '</p></div>';
+          (d.status === 'disabled' ? ' Retner no longer knows this connection, so events are on hold. Disconnect, then connect again with a new address and key from Retner.' : '') + '</p></div>';
         return;
       }
       box.innerHTML = '<div class="hd"><div><h3>Retner</h3><p>Start WhatsApp, SMS and email journeys in Retner from what shoppers do here: new leads, shopper personas, abandoned carts, viewed products and push clicks.</p></div>' +
         (d.get_retner_url ? '<div class="r"><a class="btn sm o" href="' + esc(d.get_retner_url) + '" target="_blank" rel="noopener">Get Retner</a></div>' : '') + '</div>' +
-        '<div style="padding:0 24px 22px"><p class="hint">Not connected. Open <a href="' + esc(d.retner_url || 'https://app.retner.ai') + '" target="_blank" rel="noopener">Retner → Integrations</a> and click Connect on Retner Push. There is nothing to copy or paste.</p></div>';
+        '<div style="padding:0 24px 22px"><p class="hint" style="margin-bottom:14px">In <a href="' + esc(d.retner_url || 'https://app.retner.ai') + '" target="_blank" rel="noopener">Retner</a>, open Integrations and click Setup on Retner Smart Push. Copy the webhook address and the secret key from there and paste them here.</p>' +
+        '<div class="grid g2" style="gap:12px"><div class="field"><label for="rtUrl">Webhook address</label><input class="input" id="rtUrl" maxlength="490" placeholder="https://…" autocomplete="off" spellcheck="false"></div>' +
+        '<div class="field"><label for="rtKey">Secret key</label><input class="input" id="rtKey" maxlength="80" placeholder="whsec_…" autocomplete="off" spellcheck="false"></div></div>' +
+        '<button class="btn k" type="button" id="rtEnable">Enable</button></div>';
+    });
+  }
+  function enableRetner(b) {
+    var body = { webhook_url: $('rtUrl').value.trim(), secret: $('rtKey').value.trim() };
+    if (!body.webhook_url || !body.secret) return toast('Paste the webhook address and the secret key first.', 'err');
+    b.disabled = true; b.textContent = 'Checking with Retner…';
+    api('/my-store/retner', { method: 'POST', body: body }).then(function (r) {
+      if (!r.ok || !r.data.success) { b.disabled = false; b.textContent = 'Enable'; return toast(r.data.error || 'Could not connect to Retner.', 'err'); }
+      toast('Connected to Retner.', 'ok'); loadRetner();
     });
   }
   function disconnectRetner(b) {
@@ -2276,6 +2288,7 @@
   $('whAddBtn').addEventListener('click', function () { openWhForm(null); });
   $('view-integrations').addEventListener('click', function (e) {
     var t = e.target;
+    if (t.closest('#rtEnable')) return enableRetner(t.closest('#rtEnable'));
     if (t.closest('#rtDisconnect')) return disconnectRetner(t.closest('#rtDisconnect'));
     if (t.closest('[data-wh-new]')) return openWhForm(null);
     if (t.closest('#whCancel')) { $('whForm').classList.add('hidden'); whEditing = null; return; }

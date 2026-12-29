@@ -36,6 +36,14 @@ function customerOf(p, all = false) {
     if (p.first_name && (c.phone || c.email)) c.first_name = p.first_name;
     return c;
 }
+// The contact's first name for the lead event, or '' when there is none to send. A storefront request
+// can carry any text as a name and it ends up in a message, so links, digits and symbols do not go out.
+async function leadFirstName(db, lead) {
+    if (lead.weak) return '';   // the number belongs to another contact
+    const p = await profileById(db, lead.id).catch(() => null);
+    const name = String((p && p.first_name) || '').trim();
+    return /^\p{L}([\p{L}\p{M} '’-]|\.(?= |$)){0,39}$/u.test(name) ? name : '';
+}
 function unsubscribedOf(p) {
     const u = p && p.unsubscribed;
     if (!u) return {};
@@ -402,4 +410,4 @@ async function campaignClicked(db, campaignId, subId, url) {
     return clicked(db, sub.store_id, sub.profile_id, (p) => 'c:' + campaignId + ':' + p.id, push);
 }
 
-module.exports = { cartsFromEvents, browsesFromEvents, run, subscribed, ensureTables, claim, release, customerOf, reachable, profileById, KINDS, IDLE_MIN, LOOKBACK_H, JOURNEY, personaDetected, automationClicked, campaignClicked };
+module.exports = { cartsFromEvents, browsesFromEvents, run, subscribed, ensureTables, claim, release, customerOf, leadFirstName, reachable, profileById, KINDS, IDLE_MIN, LOOKBACK_H, JOURNEY, personaDetected, automationClicked, campaignClicked };

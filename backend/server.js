@@ -1000,6 +1000,8 @@ app.post('/my-store/lead', async (req, res) => {
         const customer = { profile_id: r.id, consent: { whatsapp: r.granted.includes('whatsapp'), sms: r.granted.includes('sms'), email: r.granted.includes('email') }, verified: false };
         if (r.phone && (customer.consent.whatsapp || customer.consent.sms)) customer.phone = r.phone;
         if (r.email && customer.consent.email) customer.email = r.email;
+        const firstName = await intent.leadFirstName(db, r);
+        if (firstName && (customer.phone || customer.email)) customer.first_name = firstName;
         const data = { customer, source: concern ? { popup: 'smart', concern, variant, game: null, page: typeof b.page === 'string' ? b.page.slice(0, 300) : null }
             : { popup: lead.preset, game: lead.game, page: typeof b.page === 'string' ? b.page.slice(0, 300) : null },
             reward: reward ? { code: reward.code, label: reward.label, type: reward.type, value: reward.value, expires_at: reward.expires_at } : null };
@@ -1035,6 +1037,14 @@ app.post('/my-store/webhooks', async (req, res) => {
     try { const destination = await webhooks.create(getPool(), req.storeId, req.body); liveEvents.forget(req.storeId); res.json({ success: true, destination }); }
     catch (e) { whErr(res, e, 'Could not add the webhook'); }
 });
+// The linked Retner account is not one of these: its address and key can only be ended
+// (DELETE /my-store/retner), so nobody can point its events somewhere else.
+app.use('/my-store/webhooks/:id', async (req, res, next) => {
+    try {
+        if (await retnerLink.isLinked(getPool(), req.storeId, parseInt(req.params.id, 10))) return res.status(404).json({ success: false, error: 'Destination not found' });
+        next();
+    } catch (e) { whErr(res, e, 'Could not load the webhook'); }
+});
 app.patch('/my-store/webhooks/:id', async (req, res) => {
     try { const destination = await webhooks.update(getPool(), req.storeId, parseInt(req.params.id, 10), req.body); liveEvents.forget(req.storeId); res.json({ success: true, destination }); }
     catch (e) { whErr(res, e, 'Could not save the webhook'); }
@@ -1065,17 +1075,13 @@ app.post('/my-store/webhooks/deliveries/:id/replay', async (req, res) => {
 });
 
 // The link to a Retner account (retner-link.js, docs/RETNER_PUSH_INTEGRATION.md).
-// Store session: what the dashboard and the push app show, Allow and Disconnect.
+// Store session: what the dashboard and the push app show, Enable and Disconnect.
 app.get('/my-store/retner', async (req, res) => {
     try { res.json(await retnerLink.state(getPool(), req.storeId)); }
     catch (e) { whErr(res, e, 'Could not load the Retner connection'); }
 });
-app.post('/my-store/retner/preview', async (req, res) => {
-    try { res.json(await retnerLink.preview(getPool(), req.storeId, (req.body || {}).token)); }
-    catch (e) { whErr(res, e, 'Could not read the connect link'); }
-});
-app.post('/my-store/retner/confirm', async (req, res) => {
-    try { res.json(await retnerLink.confirm(getPool(), req.storeId, (req.body || {}).token)); }
+app.post('/my-store/retner', async (req, res) => {
+    try { res.json(await retnerLink.enable(getPool(), req.storeId, req.body)); }
     catch (e) { if (!e.status) console.error('Retner connect error:', e.message); whErr(res, e, 'Could not connect to Retner'); }
 });
 app.delete('/my-store/retner', async (req, res) => {
@@ -1083,21 +1089,13 @@ app.delete('/my-store/retner', async (req, res) => {
     catch (e) { whErr(res, e, 'Could not disconnect'); }
 });
 
-// Retner → push before a connection exists: signed with RETNER_PUSH_LINK_SECRET, refused without it.
+// Retner → push on a connection: X-Retner-Shop, and X-Retner-Signature made with the
+// connection's key. The shop names the connection: a store has only one.
 const rawOf = (req) => (req.rawBody ? req.rawBody.toString('utf8') : '');
-app.post('/integrations/retner/connect/start', async (req, res) => {
-    if (!retnerLink.configured()) return res.status(503).json({ success: false, error: 'not_configured' });
-    if (!retnerLink.platformSigned(rawOf(req), req.get('X-Retner-Signature'))) return res.status(401).json({ success: false, error: 'unauthorized' });
-    try { res.json(await retnerLink.connectStart(getPool(), req.body)); }
-    catch (e) { if (!e.status) console.error('Retner connect start error:', e.message); whErr(res, e, 'Could not start the connection'); }
-});
-
-// Retner → push on a connection: signed with the linked destination's secret, like
-// /webhooks/inbound/consent (X-Retner-Shop, X-Retner-Destination, X-Retner-Signature).
 const retnerCall = (fn) => async (req, res) => {
     try {
         const db = getPool();
-        const dest = await retnerLink.connection(db, { shop: req.get('X-Retner-Shop'), destinationId: req.get('X-Retner-Destination'), rawBody: rawOf(req), signature: req.get('X-Retner-Signature') });
+        const dest = await retnerLink.connection(db, { shop: req.get('X-Retner-Shop'), rawBody: rawOf(req), signature: req.get('X-Retner-Signature') });
         if (!dest) return res.status(401).json({ success: false, error: 'unauthorized' });
         res.json(await fn(db, dest, req.body || {}));
     } catch (e) { if (!e.status) console.error('Retner call error:', req.path, e.message); whErr(res, e, 'Could not do that'); }
@@ -1110,18 +1108,19 @@ app.post('/integrations/retner/campaigns', retnerCall((db, dest) => retnerLink.c
 
 // Inbound consent from the messaging platform: WhatsApp "Yes" (double opt-in) or
 // STOP / unsubscribe. Signed with the destination's secret, same scheme as outgoing:
-//   X-Retner-Shop: <store id>   X-Retner-Destination: <destination id>
+//   X-Retner-Shop: <store id>   X-Retner-Destination: <destination id> (the linked
+//   Retner account leaves it out: a store has only one)
 //   X-Retner-Signature: t=<unix>,v1=<HMAC-SHA256(secret, t + "." + raw body)>
 // Body: { phone | email, channels: ["whatsapp"], status: "granted" | "withdrawn", source, text }
 app.post('/webhooks/inbound/consent', async (req, res) => {
     try {
         const storeId = String(req.get('X-Retner-Shop') || '').split('.')[0];
         const destId = parseInt(req.get('X-Retner-Destination'), 10);
-        if (!storeId || !destId || !req.rawBody || !req.get('X-Retner-Signature')) return res.status(401).json({ success: false, error: 'unauthorized' });
+        if (!storeId || !req.rawBody || !req.get('X-Retner-Signature')) return res.status(401).json({ success: false, error: 'unauthorized' });
         const db = getPool();
         await webhooks.ensureTables(db);
-        const { rows } = await db.query('SELECT secret FROM webhook_destinations WHERE id = $1 AND store_id = $2', [destId, storeId]);
-        if (!rows[0] || !webhooks.verify(rows[0].secret, req.rawBody.toString('utf8'), req.get('X-Retner-Signature'))) return res.status(401).json({ success: false, error: 'unauthorized' });
+        const dest = destId ? (await db.query('SELECT secret FROM webhook_destinations WHERE id = $1 AND store_id = $2', [destId, storeId])).rows[0] : await retnerLink.linked(db, storeId);
+        if (!dest || !webhooks.verify(dest.secret, req.rawBody.toString('utf8'), req.get('X-Retner-Signature'))) return res.status(401).json({ success: false, error: 'unauthorized' });
         const b = req.body || {};
         const channels = (Array.isArray(b.channels) ? b.channels : [b.channel]).filter((c) => ['whatsapp', 'sms', 'email'].indexOf(c) !== -1);
         if (!channels.length || (!b.phone && !b.email)) return res.status(400).json({ success: false, error: 'phone or email and channels are required' });

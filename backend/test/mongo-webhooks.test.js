@@ -101,6 +101,19 @@ test('webhooks end to end on Mongo', async () => {
   assert.equal(dest3.status, 'disabled');
   await d.collection('webhook_destinations').updateOne({ _id: created.id }, { $set: { status: 'active', consecutive_failures: 0 } });
 
+  // A linked Retner account: an outage never switches it off, "no such connection" (404) does
+  const linked = { retner_account_id: 'acc_1', consecutive_failures: 60, status: 'active' };
+  const due = () => d.collection('webhook_deliveries').updateOne({ event_id: ev2.id }, { $set: { status: 'pending', attempts: 1, next_attempt_at: later } });
+  for (const [status, expected] of [[503, 'active'], [404, 'disabled']]) {
+    await d.collection('webhook_destinations').updateOne({ _id: created.id }, { $set: linked });
+    await due();
+    await webhooks.deliverDue(db, { fetch: async () => ({ status }), now: later, limit: 10, onlyStore: STORE });
+    const dest = await d.collection('webhook_destinations').findOne({ _id: created.id });
+    assert.equal(dest.status, expected, 'HTTP ' + status);
+    assert.equal(dest.consecutive_failures, 61);
+  }
+  await d.collection('webhook_destinations').updateOne({ _id: created.id }, { $set: { status: 'active', consecutive_failures: 0, retner_account_id: null } });
+
   const log = await webhooks.deliveries(db, STORE, created.id, 10);
   assert.equal(log.length, 2);
   assert.equal(log[0].event_id, ev2.id, 'newest first');

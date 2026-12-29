@@ -1,14 +1,12 @@
 'use strict';
 // The link to a Retner account (retner-link.js) and the two events made for it
 // (persona.detected, push.clicked). In-memory only: FakeDb and a stubbed fetch.
-process.env.RETNER_PUSH_LINK_SECRET = 'test-link-secret';
 process.env.LINK_SIGNING_SECRET = 'test-click-secret';
 process.env.APP_URL = 'https://push.example.com';
 delete process.env.RETNER_SHOPIFY_APP_URL;
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const jwt = require('jsonwebtoken');
 const webhooks = require('../webhooks');
 const intent = require('../intent');
 const profiles = require('../profiles');
@@ -17,22 +15,24 @@ const personaStore = require('../persona-store');
 const link = require('../retner-link');
 const { FakeDb } = require('./fake-db');
 
-const SHOP = 'glowbar', SECRET = process.env.RETNER_PUSH_LINK_SECRET;
-const START = { request_id: 'req_1', shop: 'glowbar.myshopify.com', account: { id: 'acc_1', label: 'h•••@glowbar.com' }, webhook_url: 'https://app.retner.example/api/retner-push/webhook/acc_1', return_url: 'https://app.retner.example/integration/appstore?push=connected' };
+const SHOP = 'glowbar', ACCOUNT = '650000000000000000000001';
+const KEY = 'whsec_' + 'ab12'.repeat(12);
+const HOOK = 'https://app.retner.example/api/retner-push/webhook/' + ACCOUNT;
+const PASTED = { webhook_url: HOOK, secret: KEY };
 const ASHA = { id: 7, store_id: SHOP, phone: '+919876543210', first_name: 'Asha', whatsapp_consent: true, sms_consent: false, email_consent: false, unsubscribed: {}, attributes: {}, tags: [], merged_into: null };
 
 // A small world in memory: destinations, the outbox, contacts, browsers, the send log.
 function world(seed = {}) {
-    const w = Object.assign({ dests: [], events: {}, deliveries: [], claims: new Set(), sessions: ['glowbar.myshopify.com'], profiles: [ASHA], subs: [], capped: [], log: [], campaigns: [], visitors: [], seq: 0 }, seed);
+    const w = Object.assign({ dests: [], events: {}, deliveries: [], claims: new Set(), profiles: [ASHA], subs: [], capped: [], log: [], campaigns: [], visitors: [], seq: 0 }, seed);
     const dest = (id, storeId) => w.dests.find((d) => d.id === Number(id) && (storeId === undefined || d.store_id === storeId));
     w.db = new FakeDb()
         .on(/^SELECT \* FROM webhook_destinations WHERE store_id = \$1 AND retner_account_id IS NOT NULL/, ([s]) => w.dests.filter((d) => d.store_id === s && d.retner_account_id).sort((a, b) => b.id - a.id).slice(0, 1))
-        .on(/^INSERT INTO webhook_destinations \(store_id, name, url, secret, events, send_pii, preset, retner_account_id, retner_account_label\)/, ([s, url, secret, events, accId, accLabel]) => {
-            const d = { id: ++w.seq, store_id: s, name: 'Retner', url, secret, events, send_pii: true, preset: 'retner', status: 'active', consecutive_failures: 0, last_success_at: null, last_failure_at: null, retner_account_id: accId, retner_account_label: accLabel };
+        .on(/^INSERT INTO webhook_destinations \(store_id, name, url, secret, events, send_pii, preset, retner_account_id\)/, ([s, url, secret, events, accId]) => {
+            const d = { id: ++w.seq, store_id: s, name: 'Retner', url, secret, events, send_pii: true, preset: 'retner', status: 'active', consecutive_failures: 0, last_success_at: null, last_failure_at: null, retner_account_id: accId };
             w.dests.push(d); return [d];
         })
         .on(/^SELECT \* FROM webhook_destinations WHERE id = \$1 AND store_id = \$2/, ([id, s]) => [dest(id, s)].filter(Boolean))
-        .on(/^SELECT \* FROM webhook_destinations WHERE id = \$1$/, ([id]) => [dest(id)].filter(Boolean))
+        .on(/^SELECT \* FROM webhook_destinations WHERE id = ANY/, ([ids]) => ids.map((id) => dest(id)).filter(Boolean))
         .on(/^SELECT \* FROM webhook_destinations WHERE store_id = \$1 ORDER BY id/, ([s]) => w.dests.filter((d) => d.store_id === s))
         .on(/^SELECT id FROM webhook_destinations WHERE store_id = \$1 AND id = \$2/, ([s, id]) => [dest(id, s)].filter(Boolean))
         .on(/^SELECT id FROM webhook_destinations WHERE store_id = \$1 AND status = 'active' AND \$2 = ANY\(events\)/, ([s, type]) => w.dests.filter((d) => d.store_id === s && d.status === 'active' && d.events.includes(type)))
@@ -45,12 +45,11 @@ function world(seed = {}) {
             due.forEach((x) => { x.claimed = true; });
             return due;
         })
-        .on(/^SELECT payload FROM webhook_events WHERE id/, ([id]) => (w.events[id] ? [{ payload: w.events[id].payload }] : []))
+        .on(/^SELECT id, payload FROM webhook_events WHERE id = ANY/, ([ids]) => ids.filter((id) => w.events[id]).map((id) => ({ id, payload: w.events[id].payload })))
         .on(/^UPDATE webhook_deliveries SET status = 'delivered'/, ([id]) => { w.deliveries.find((x) => x.id === id).status = 'delivered'; })
         .on(/^UPDATE webhook_destinations SET consecutive_failures = 0, last_success_at/, ([id]) => { dest(id).last_success_at = new Date(); })
         .on(/^UPDATE webhook_deliveries SET status = \$2/, ([id, status]) => { const x = w.deliveries.find((y) => y.id === id); x.status = status; x.claimed = false; })
-        .on(/^UPDATE webhook_destinations SET consecutive_failures = consecutive_failures \+ 1/, ([id]) => { dest(id).consecutive_failures++; })
-        .on(/^SELECT id FROM "Session" WHERE shop = \$1/, ([shop]) => { if (w.sessions === null) throw Object.assign(new Error('relation "Session" does not exist'), { code: '42P01' }); return w.sessions.includes(shop) ? [{ id: 'offline_' + shop }] : []; })
+        .on(/^UPDATE webhook_destinations SET consecutive_failures = consecutive_failures \+ \$3/, ([id, , failures]) => { dest(id).consecutive_failures += failures; })
         .on(/^SELECT store_id, store_name, logo_url/, ([s]) => (w.noStore ? [] : [{ store_id: s, store_name: 'Glowbar' }]))
         .on(/^SELECT \* FROM push_profiles WHERE id = \$1/, ([id]) => w.profiles.filter((p) => p.id === Number(id)))
         .on(/^SELECT id, merged_into FROM push_profiles WHERE id = \$1/, ([id]) => w.profiles.filter((p) => p.id === Number(id)))
@@ -65,12 +64,12 @@ function world(seed = {}) {
         .on(/^SELECT store_id, automation, ref_id, endpoint FROM push_automation_log WHERE id = \$1/, ([id]) => w.log.filter((l) => l.id === Number(id)))
         .on(/^SELECT store_id, title FROM campaigns WHERE id = \$1/, ([id]) => w.campaigns.filter((c) => c.id === Number(id)))
         .on(/^SELECT id, title FROM campaigns WHERE store_id = \$1 ORDER BY created_at DESC LIMIT 50/, ([s]) => w.campaigns.filter((c) => c.store_id === s))
-        .on(/^SELECT last_seen_at, personas FROM push_visitors WHERE store_id = \$1 AND profile_id = \$2/, ([s, pid]) => w.visitors.filter((v) => v.store_id === s && v.profile_id === pid))
+        .on(/^SELECT personas FROM push_visitors WHERE store_id = \$1 AND profile_id = \$2/, ([s, pid]) => w.visitors.filter((v) => v.store_id === s && v.profile_id === pid))
         .on(/^INSERT INTO webhook_intent_log/, ([s, kind, ref]) => { const k = s + '|' + kind + '|' + ref; if (w.claims.has(k)) return []; w.claims.add(k); return [{ ref }]; })
         .on(/^DELETE FROM webhook_intent_log WHERE store_id = \$1 AND kind = \$2 AND ref = \$3/, ([s, kind, ref]) => { w.claims.delete(s + '|' + kind + '|' + ref); });
     w.sent = () => Object.values(w.events).map((e) => JSON.parse(e.payload));
-    w.link = (accountId = 'acc_1') => {
-        const d = { id: ++w.seq, store_id: SHOP, name: 'Retner', url: START.webhook_url, secret: 'whsec_linked', events: link.EVENTS.slice(), send_pii: true, preset: 'retner', status: 'active', consecutive_failures: 0, last_success_at: null, last_failure_at: null, retner_account_id: accountId, retner_account_label: 'h•••@glowbar.com' };
+    w.link = (accountId = ACCOUNT) => {
+        const d = { id: ++w.seq, store_id: SHOP, name: 'Retner', url: HOOK, secret: 'whsec_linked', events: link.EVENTS.slice(), send_pii: true, preset: 'retner', status: 'active', consecutive_failures: 0, last_success_at: null, last_failure_at: null, retner_account_id: accountId };
         w.dests.push(d); return d;
     };
     return w;
@@ -81,149 +80,84 @@ function retner(status = 200) {
     const fetch = async (url, init) => { calls.push({ url, headers: init.headers, body: init.body }); return { status }; };
     return { calls, fetch };
 }
-const tokenOf = (openUrl) => new URL(openUrl).searchParams.get('retner_connect');
 const rejects = (fn, status, message) => assert.rejects(fn, (e) => { assert.equal(e.status, status); if (message) assert.match(e.message, message); return true; });
 
 // ------------------------------------------------------------ signatures
-test('platform calls: only the shared secret, fresh and untampered, passes', () => {
-    const body = JSON.stringify(START), now = Math.floor(Date.now() / 1000);
-    assert.equal(link.platformSigned(body, webhooks.sign(SECRET, body, now).header), true);
-    assert.equal(link.platformSigned(body + ' ', webhooks.sign(SECRET, body, now).header), false, 'tampered body');
-    assert.equal(link.platformSigned(body, webhooks.sign('other-secret', body, now).header), false, 'wrong secret');
-    assert.equal(link.platformSigned(body, webhooks.sign(SECRET, body, now - 600).header), false, 'older than 5 minutes');
-    assert.equal(link.platformSigned(body, ''), false, 'no signature');
-});
-
-test('platform calls are refused while RETNER_PUSH_LINK_SECRET is missing', async () => {
-    const body = '{}', w = world();
-    const token = tokenOf((await link.connectStart(w.db, START)).open_url);
-    delete process.env.RETNER_PUSH_LINK_SECRET;
-    try {
-        assert.equal(link.configured(), false);
-        assert.equal(link.platformSigned(body, webhooks.sign('', body).header), false, 'an empty secret signs nothing');
-        await rejects(() => link.preview(w.db, SHOP, token), 503);
-        await rejects(() => link.confirm(w.db, SHOP, token, { fetch: retner(200).fetch }), 503);
-        assert.equal(w.dests.length, 0);
-    } finally { process.env.RETNER_PUSH_LINK_SECRET = SECRET; }
-    assert.equal(link.configured(), true);
-});
-
-test('connection calls: the linked destination and its own secret, nothing else', async () => {
+test('connection calls: the store names the link, and only its own key passes', async () => {
     const w = world();
     const d = w.link();
-    const custom = { id: ++w.seq, store_id: SHOP, secret: 'whsec_custom', events: [], status: 'active', retner_account_id: null };
+    const custom = { id: ++w.seq, store_id: 'otherstore', secret: 'whsec_custom', events: [], status: 'active', retner_account_id: null };
     w.dests.push(custom);
     const raw = '{}';
-    const call = (over) => link.connection(w.db, Object.assign({ shop: 'glowbar.myshopify.com', destinationId: String(d.id), rawBody: raw, signature: webhooks.sign(d.secret, raw).header }, over));
+    const call = (over) => link.connection(w.db, Object.assign({ shop: 'glowbar.myshopify.com', rawBody: raw, signature: webhooks.sign(d.secret, raw).header }, over));
     assert.equal((await call()).id, d.id);
-    assert.equal(await call({ signature: webhooks.sign('whsec_wrong', raw).header }), null, 'wrong secret');
+    assert.equal(await call({ signature: webhooks.sign('whsec_wrong', raw).header }), null, 'wrong key');
+    assert.equal(await call({ signature: webhooks.sign(d.secret, raw, Math.floor(Date.now() / 1000) - 600).header }), null, 'older than 5 minutes');
+    assert.equal(await call({ signature: '' }), null, 'no signature');
     assert.equal(await call({ rawBody: '{"phone":"1"}' }), null, 'body changed after signing');
     assert.equal(await call({ shop: 'otherstore.myshopify.com' }), null, 'another shop');
-    assert.equal(await call({ destinationId: String(custom.id), signature: webhooks.sign(custom.secret, raw).header }), null, 'a merchant-made webhook is not a Retner connection');
-    assert.equal(await call({ destinationId: '999' }), null, 'unknown destination');
-    assert.deepEqual(link.status(d), { success: true, connected: true, status: 'active', events: link.EVENTS, last_success_at: null, last_failure_at: null });
+    assert.equal(await call({ shop: 'otherstore.myshopify.com', signature: webhooks.sign(custom.secret, raw).header }), null, 'a merchant-made webhook is not a Retner connection');
+    assert.deepEqual(link.status(d), { success: true, status: 'active' });
 });
 
 // ------------------------------------------------------------ connect
-test('connect start: not installed gives the App Store link, installed gives a link with a 10 minute token', async () => {
-    const w = world({ sessions: [] });
-    assert.deepEqual(await link.connectStart(w.db, START), { success: true, installed: false, install_url: 'https://apps.shopify.com/retner-smartpush-live' });
-
-    w.sessions = ['glowbar.myshopify.com'];
-    const r = await link.connectStart(w.db, START);
-    assert.equal(r.installed, true);
-    assert.match(r.open_url, /^https:\/\/admin\.shopify\.com\/store\/glowbar\/apps\/[0-9a-f]+\/app\/integrations\?retner_connect=/);
-    const c = jwt.verify(tokenOf(r.open_url), SECRET, { algorithms: ['HS256'] });
-    assert.deepEqual({ request_id: c.request_id, shop: c.shop, account: c.account, webhook_url: c.webhook_url, return_url: c.return_url }, START);
-    assert.equal(c.exp - c.iat, 600);
-
-    // No session table (the backend without the app's tables): the store row decides.
-    w.sessions = null;
-    assert.equal((await link.connectStart(w.db, START)).installed, true);
-    w.noStore = true;
-    assert.equal((await link.connectStart(w.db, START)).installed, false);
-});
-
-test('connect start: bad input is refused, and so is a store linked to another Retner account', async () => {
-    const w = world();
-    await rejects(() => link.connectStart(w.db, Object.assign({}, START, { shop: 'not a shop!' })), 400);
-    await rejects(() => link.connectStart(w.db, Object.assign({}, START, { webhook_url: 'http://localhost:5000/hook' })), 400);
-    await rejects(() => link.connectStart(w.db, Object.assign({}, START, { return_url: 'javascript:alert(1)' })), 400);
-    w.link('acc_other');
-    await rejects(() => link.connectStart(w.db, START), 409, /^linked_elsewhere$/);
-    // The same account may start again (reconnect).
-    w.dests[0].retner_account_id = 'acc_1';
-    assert.equal((await link.connectStart(w.db, START)).installed, true);
-});
-
-test('preview: shows the account, and refuses a bad, expired or other-shop token', async () => {
-    const w = world();
-    const token = tokenOf((await link.connectStart(w.db, START)).open_url);
-    assert.deepEqual(await link.preview(w.db, SHOP, token), { success: true, account_label: 'h•••@glowbar.com', shop: 'glowbar.myshopify.com', connected: false });
-    await rejects(() => link.preview(w.db, 'otherstore', token), 403, /another store/);
-    await rejects(() => link.preview(w.db, SHOP, token.slice(0, -3) + 'abc'), 400, /expired/);
-    await rejects(() => link.preview(w.db, SHOP, jwt.sign(Object.assign({}, START), 'other-secret', { expiresIn: '10m' })), 400);
-    await rejects(() => link.preview(w.db, SHOP, jwt.sign(Object.assign({}, START, { exp: Math.floor(Date.now() / 1000) - 5 }), SECRET)), 400, /expired/);
-    w.link('acc_other');
-    await rejects(() => link.preview(w.db, SHOP, token), 409, /another Retner account/);
-});
-
-test('confirm: saves the destination, tells Retner its id and secret, sends a signed first event', async () => {
+test('enable: saves the pasted address and key once Retner accepts the signed test event', async () => {
     const w = world(), r = retner(200);
-    const token = tokenOf((await link.connectStart(w.db, START)).open_url);
-    assert.deepEqual(await link.confirm(w.db, SHOP, token, { fetch: r.fetch }), { success: true, return_url: START.return_url });
+    const s = await link.enable(w.db, SHOP, { webhook_url: ' ' + HOOK + '\n', secret: ' ' + KEY + ' ' }, { fetch: r.fetch });
+    assert.deepEqual({ success: s.success, connected: s.connected, status: s.status, get_retner_url: s.get_retner_url }, { success: true, connected: true, status: 'active', get_retner_url: null });
+    assert.ok(s.last_success_at, 'the test event was delivered');
 
     assert.equal(w.dests.length, 1);
     const d = w.dests[0];
-    assert.deepEqual({ name: d.name, preset: d.preset, send_pii: d.send_pii, url: d.url, events: d.events, account: d.retner_account_id, label: d.retner_account_label },
-        { name: 'Retner', preset: 'retner', send_pii: true, url: START.webhook_url, events: ['lead.captured', 'persona.detected', 'browse.abandoned', 'cart.abandoned', 'push.clicked', 'consent.changed'], account: 'acc_1', label: 'h•••@glowbar.com' });
-    assert.match(d.secret, /^whsec_[0-9a-f]{48}$/);
+    assert.deepEqual({ name: d.name, preset: d.preset, send_pii: d.send_pii, url: d.url, secret: d.secret, events: d.events, account: d.retner_account_id },
+        { name: 'Retner', preset: 'retner', send_pii: true, url: HOOK, secret: KEY, events: ['lead.captured', 'persona.detected', 'browse.abandoned', 'cart.abandoned', 'push.clicked', 'consent.changed'], account: ACCOUNT });
 
-    const [complete, first] = r.calls;
-    assert.equal(complete.url, 'https://app.retner.example/api/retner-push/connect/complete');
-    assert.deepEqual(JSON.parse(complete.body), { request_id: 'req_1', shop: 'glowbar.myshopify.com', destination_id: d.id, secret: d.secret });
-    assert.equal(webhooks.verify(SECRET, complete.body, complete.headers['X-Retner-Signature']), true, 'signed with the shared secret');
-    assert.equal(first.url, START.webhook_url);
+    assert.equal(r.calls.length, 1);
+    const [first] = r.calls;
+    assert.equal(first.url, HOOK);
     assert.equal(first.headers['X-Retner-Event'], 'webhook.test');
-    assert.equal(webhooks.verify(d.secret, first.body, first.headers['X-Retner-Signature']), true, 'signed with the connection key');
-    assert.equal(JSON.parse(first.body).store.domain, 'glowbar.myshopify.com');
-    assert.ok(d.last_success_at, 'the first event was delivered');
+    assert.equal(webhooks.verify(KEY, first.body, first.headers['X-Retner-Signature']), true, 'signed with the pasted key');
+    assert.equal(JSON.parse(first.body).store.domain, 'glowbar.myshopify.com', 'Retner compares the store');
 
-    // What the dashboard and the push app show; the merchant's own webhook list leaves it out.
-    const s = await link.state(w.db, SHOP);
-    assert.deepEqual({ connected: s.connected, account_label: s.account_label, status: s.status, get_retner_url: s.get_retner_url }, { connected: true, account_label: 'h•••@glowbar.com', status: 'active', get_retner_url: null });
+    // Neither the key nor the address comes back, and the merchant's own webhook list leaves it out.
+    assert.equal(JSON.stringify(s).includes(KEY), false);
     assert.deepEqual(await webhooks.list(w.db, SHOP), []);
 });
 
-test('confirm: when Retner refuses, the new destination is removed again', async () => {
-    for (const [status, expected] of [[410, 410], [409, 409], [500, 502], [0, 502]]) {
-        const w = world(), r = retner(status);
-        const token = tokenOf((await link.connectStart(w.db, START)).open_url);
-        await rejects(() => link.confirm(w.db, SHOP, token, { fetch: r.fetch }), expected);
-        assert.equal(w.dests.length, 0, 'HTTP ' + status);
-        assert.equal(r.calls.length, 1, 'no event is sent to a connection Retner did not accept');
+test('enable: when Retner refuses, nothing is kept and the merchant reads why', async () => {
+    for (const [answer, status, message] of [[401, 400, /key is not right/], [404, 400, /does not know this address/], [409, 409, /another Shopify store/], [500, 502, /could not be reached/], [0, 502, /could not be reached/]]) {
+        const w = world(), r = retner(answer);
+        await rejects(() => link.enable(w.db, SHOP, PASTED, { fetch: r.fetch }), status, message);
+        assert.equal(w.dests.length, 0, 'HTTP ' + answer);
     }
+    const w = world();
+    await rejects(() => link.enable(w.db, SHOP, PASTED, { fetch: async () => { throw new Error('down'); } }), 502);
+    assert.equal(w.dests.length, 0);
 });
 
-test('confirm: the same account connecting again replaces its destination, another account is refused', async () => {
+test('enable: only a Retner address on a public https host and a whole key are tried', async () => {
     const w = world(), r = retner(200);
-    const old = w.link('acc_1');
-    const token = tokenOf((await link.connectStart(w.db, START)).open_url);
-    assert.equal((await link.preview(w.db, SHOP, token)).connected, true);
-    await link.confirm(w.db, SHOP, token, { fetch: r.fetch });
-    assert.equal(w.dests.length, 1);
-    assert.notEqual(w.dests[0].id, old.id);
-    assert.notEqual(w.dests[0].secret, old.secret);
+    const tryIt = (over) => link.enable(w.db, SHOP, Object.assign({}, PASTED, over), { fetch: r.fetch });
+    for (const webhook_url of ['', undefined, 'http://app.retner.example/api/retner-push/webhook/' + ACCOUNT, 'https://localhost/api/retner-push/webhook/' + ACCOUNT, 'https://10.0.0.5/api/retner-push/webhook/' + ACCOUNT, 'https://app.retner.example/hook', HOOK + '/x', HOOK.slice(0, -1)]) await rejects(() => tryIt({ webhook_url }), 400, /not a Retner webhook address/);
+    for (const secret of ['', undefined, 'short', KEY.slice(0, -1), KEY.replace('whsec_', '')]) await rejects(() => tryIt({ secret }), 400, /not a complete secret key/);
+    assert.equal(r.calls.length, 0);
+    assert.equal(w.dests.length, 0);
+});
 
-    // A failed reconnect keeps the connection that was working.
-    const again = tokenOf((await link.connectStart(w.db, START)).open_url);
-    const kept = w.dests[0].id;
-    await rejects(() => link.confirm(w.db, SHOP, again, { fetch: retner(410).fetch }), 410);
-    assert.deepEqual(w.dests.map((d) => d.id), [kept]);
+test('enable: a store that is connected keeps its link until it is disconnected', async () => {
+    const w = world(), r = retner(200), old = w.link();
+    await rejects(() => link.enable(w.db, SHOP, PASTED, { fetch: r.fetch }), 409, /already connected/);
+    assert.deepEqual(w.dests.map((d) => [d.id, d.secret]), [[old.id, 'whsec_linked']]);
+    assert.equal(r.calls.length, 0);
+});
 
-    w.dests[0].retner_account_id = 'acc_other';
-    await rejects(() => link.confirm(w.db, SHOP, again, { fetch: r.fetch }), 409, /another Retner account/);
-    await rejects(() => link.confirm(w.db, 'otherstore', again, { fetch: r.fetch }), 403);
+test('the webhook settings leave the linked Retner account alone, and refuse a Retner address', async () => {
+    const w = world(), d = w.link();
+    assert.equal(await link.isLinked(w.db, SHOP, d.id), true);
+    assert.equal(await link.isLinked(w.db, SHOP, d.id + 1), false);
+    assert.equal(await link.isLinked(w.db, SHOP, NaN), false);
+    assert.equal(await link.isLinked(w.db, 'otherstore', d.id), false);
+    await rejects(() => webhooks.create(w.db, SHOP, { url: HOOK, events: ['lead.captured'] }), 400, /Retner box/);
 });
 
 test('disconnect: Retner is told with a signed integration.disconnected, then the destination goes', async () => {
@@ -232,7 +166,7 @@ test('disconnect: Retner is told with a signed integration.disconnected, then th
     assert.equal(await link.disconnect(w.db, SHOP, { fetch: r.fetch }), true);
     assert.equal(w.dests.length, 0);
     assert.equal(r.calls.length, 1);
-    assert.equal(r.calls[0].url, START.webhook_url);
+    assert.equal(r.calls[0].url, HOOK);
     assert.equal(r.calls[0].headers['X-Retner-Event'], 'integration.disconnected');
     assert.equal(webhooks.verify(d.secret, r.calls[0].body, r.calls[0].headers['X-Retner-Signature']), true);
     assert.deepEqual(JSON.parse(r.calls[0].body).data, { reason: 'merchant' });
@@ -315,20 +249,33 @@ test('send-push: two browsers, one over the daily cap: the other still gets it',
     assert.equal(p.sent[0].sub.endpoint, second.endpoint);
 });
 
+test('send-push: all browsers at once with a time limit, and one that breaks does not stop the others', async () => {
+    const subs = [1, 2, 3].map((n) => Object.assign({}, SUB, { id: 40 + n, endpoint: 'https://fcm.googleapis.com/fcm/send/' + n }));
+    const w = world({ subs });
+    let open = 0, most = 0;
+    const timeouts = [];
+    const webPush = { sendNotification: async (sub, body, options) => {
+        timeouts.push(options.timeout);
+        most = Math.max(most, ++open);
+        await new Promise((r) => setTimeout(r, 20));
+        open--;
+        if (sub.endpoint.endsWith('/2')) throw new Error('Socket timeout');
+    } };
+    assert.deepEqual(await link.sendPush({ db: w.db, webPush }, w.link(), PUSH), { success: true, reachable: true, sent: 2 });
+    assert.equal(most, 3);
+    assert.deepEqual(timeouts, [5000, 5000, 5000]);
+    assert.deepEqual(w.log.map((l) => l.status), ['sent', 'failed', 'sent']);
+});
+
 // ------------------------------------------------------------ persona and campaigns
 test('persona: the latest read of the contact, keys only at medium or high confidence', async () => {
-    const analysis = { stage: 'cart', ordered: false, primary: 'price_sensitive', concern: 'price_sensitive', style: 'researcher', metrics: { events: 12 }, focus: { product_id: '9', title: 'Serum', url: 'https://glowbar.com/products/serum', price: 899 },
+    const analysis = { metrics: { events: 12 },
         personas: [{ key: 'price_sensitive', confidence: 'high' }, { key: 'researcher', confidence: 'medium' }, { key: 'gift_shopper', confidence: 'low' }] };
-    const now = new Date('2026-12-28T12:00:00Z');
-    const w = world({ visitors: [{ store_id: SHOP, profile_id: 7, last_seen_at: new Date('2026-12-28T10:00:00Z'), personas: JSON.stringify(analysis) }] });
-    assert.deepEqual(await link.persona(w.db, SHOP, '919876543210', { now }), { success: true, found: true,
-        persona: { primary: 'price_sensitive', concern: 'price_sensitive', style: 'researcher', stage: 'cart', left: true, ordered: false, keys: ['price_sensitive', 'researcher'], focus: analysis.focus } });
-    // Still on the store: not "left" yet.
-    w.visitors[0].last_seen_at = new Date('2026-12-28T11:50:00Z');
-    assert.equal((await link.persona(w.db, SHOP, '919876543210', { now })).persona.left, false);
-    assert.deepEqual(await link.persona(w.db, SHOP, '919811111111', { now }), { success: true, found: false }, 'no such contact');
+    const w = world({ visitors: [{ store_id: SHOP, profile_id: 7, personas: JSON.stringify(analysis) }] });
+    assert.deepEqual(await link.persona(w.db, SHOP, '919876543210'), { success: true, found: true, persona: { keys: ['price_sensitive', 'researcher'] } });
+    assert.deepEqual(await link.persona(w.db, SHOP, '919811111111'), { success: true, found: false }, 'no such contact');
     w.visitors = [];
-    assert.deepEqual(await link.persona(w.db, SHOP, '919876543210', { now }), { success: true, found: false }, 'a contact nobody has read yet');
+    assert.deepEqual(await link.persona(w.db, SHOP, '919876543210'), { success: true, found: false }, 'a contact nobody has read yet');
 });
 
 test('campaigns: id and name for the journey builder', async () => {

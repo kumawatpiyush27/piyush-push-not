@@ -34,18 +34,18 @@ test('stripPii removes contact details only', () => {
     assert.equal(p.data.customer.phone, '+919800000000', 'original untouched');
 });
 
-function deliveryDb({ attempts = 0, sendPii = true, destStatus = 'active', type = 'lead.captured', contact = { id: 1, phone: '+919811111111', whatsapp_consent: true, unsubscribed: {} } } = {}) {
-    const state = { delivery: null, destFailures: 0, destStatus };
+function deliveryDb({ attempts = 0, sendPii = true, destStatus = 'active', type = 'lead.captured', contact = { id: 1, phone: '+919811111111', whatsapp_consent: true, unsubscribed: {} }, deliveries = 1 } = {}) {
+    const state = { delivery: null, destFailures: 0, destStatus, failureWrites: [] };
     const payload = { id: 'evt_1', type, data: { customer: { profile_id: 1, phone: '+919811111111' } } };
     const db = new FakeDb()
         .on(/^SELECT \* FROM push_profiles WHERE id/, () => (contact ? [contact] : []))
-        .on(/^UPDATE webhook_deliveries SET next_attempt_at = \$1::timestamptz \+ INTERVAL '10 minutes'/, () => [{ id: 11, event_id: 'evt_1', destination_id: 3, store_id: 'glowbar', attempts }])
+        .on(/^UPDATE webhook_deliveries SET next_attempt_at = \$1::timestamptz \+ INTERVAL '10 minutes'/, () => Array.from({ length: deliveries }, (_, i) => ({ id: 11 + i, event_id: 'evt_1', destination_id: 3, store_id: 'glowbar', attempts })))
         .on(/^SELECT \* FROM webhook_destinations WHERE id/, () => [{ id: 3, url: 'https://hooks.example.com/r', secret: 'whsec_x', send_pii: sendPii, status: state.destStatus }])
-        .on(/^SELECT payload FROM webhook_events/, () => [{ payload }])
+        .on(/^SELECT id, payload FROM webhook_events/, () => [{ id: 'evt_1', payload }])
         .on(/^UPDATE webhook_deliveries SET status = 'delivered'/, (p) => { state.delivery = { status: 'delivered', attempts: p[1], http: p[2] }; })
         .on(/^UPDATE webhook_destinations SET consecutive_failures = 0/, () => { state.destFailures = 0; })
         .on(/^UPDATE webhook_deliveries SET status = \$2/, (p) => { state.delivery = { status: p[1], attempts: p[2], http: p[3], error: p[4], next: p[6] }; })
-        .on(/^UPDATE webhook_destinations SET consecutive_failures = consecutive_failures \+ 1/, () => { state.destFailures++; })
+        .on(/^UPDATE webhook_destinations SET consecutive_failures = consecutive_failures \+ \$3/, ([, , failures, gone]) => { state.destFailures += failures; state.failureWrites.push({ failures, gone }); })
         .on(/^UPDATE webhook_deliveries SET status = 'cancelled'/, () => { state.delivery = { status: 'cancelled' }; })
         .on(/^UPDATE webhook_deliveries SET next_attempt_at = \$2::timestamptz \+ INTERVAL '1 hour'/, () => { state.delivery = { status: 'paused' }; });
     return { db, state };
@@ -96,6 +96,38 @@ test('paused destinations wait, disabled ones are cancelled', async () => {
     const disabled = deliveryDb({ destStatus: 'disabled' });
     await webhooks.deliverDue(disabled.db, { fetch: async () => ({ status: 200 }) });
     assert.equal(disabled.state.delivery.status, 'cancelled');
+});
+
+test('a batch reads and updates its destination once, and a success clears the failures before it', async () => {
+    const { db, state } = deliveryDb({ deliveries: 6 });
+    const statuses = [500, 500, 200, 404, 404, 404];
+    const out = await webhooks.deliverDue(db, { fetch: async () => ({ status: statuses.shift() }), concurrency: 1 });
+    assert.deepEqual(out, { sent: 1, failed: 5, dead: 0 });
+    assert.equal(db.log.filter((q) => /FROM webhook_destinations|FROM webhook_events/.test(q.sql)).length, 2);
+    assert.equal(db.log.filter((q) => /^UPDATE webhook_destinations/.test(q.sql)).length, 2, 'the success and the failures after it');
+    assert.deepEqual(state.failureWrites, [{ failures: 3, gone: true }]);
+});
+
+test('"gone" is only said when every failure was a 404', async () => {
+    const { db, state } = deliveryDb({ deliveries: 2 });
+    const statuses = [404, 503];
+    await webhooks.deliverDue(db, { fetch: async () => ({ status: statuses.shift() }), concurrency: 1 });
+    assert.deepEqual(state.failureWrites, [{ failures: 2, gone: false }]);
+});
+
+test('an event for two destinations: taking out the phone for one leaves the other\'s copy alone', async () => {
+    const payload = { id: 'evt_1', type: 'lead.captured', data: { customer: { profile_id: 1, phone: '+919811111111' } } };
+    const contact = { id: 1, phone: '+919811111111', whatsapp_consent: true, unsubscribed: {} };
+    const bodies = [];
+    const db = new FakeDb()
+        .on(/^SELECT \* FROM push_profiles/, () => [contact])
+        .on(/^UPDATE webhook_deliveries SET next_attempt_at/, () => [3, 4].map((id) => ({ id, event_id: 'evt_1', destination_id: id, store_id: 'glowbar', attempts: 0 })))
+        .on(/^SELECT \* FROM webhook_destinations/, () => [3, 4].map((id) => ({ id, url: 'https://hooks.example.com/' + id, secret: 'whsec_x', send_pii: id === 4, status: 'active' })))
+        .on(/^SELECT id, payload FROM webhook_events/, () => [{ id: 'evt_1', payload }])
+        .on(/^UPDATE/, () => []);
+    await webhooks.deliverDue(db, { fetch: async (url, init) => { bodies.push([url.slice(-1), /9811111111/.test(init.body)]); return { status: 200 }; } });
+    assert.deepEqual(bodies.sort(), [['3', false], ['4', true]]);
+    assert.equal(payload.data.customer.phone, '+919811111111');
 });
 
 test('emit writes one outbox event and a delivery per subscribed destination', async () => {

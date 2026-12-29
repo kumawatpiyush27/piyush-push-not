@@ -1764,9 +1764,6 @@ module.exports = {
       },
       "retner_account_id": {
         "type": "text"
-      },
-      "retner_account_label": {
-        "type": "text"
       }
     }
   },
