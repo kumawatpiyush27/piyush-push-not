@@ -14,7 +14,7 @@
 // This is on-site only. What message a captured number gets is decided by the
 // receiving platform (Retner): the lead goes out as `lead.captured` with the concern.
 
-const CONCERNS = ['discount', 'delivery', 'trust', 'stock', 'cart_exit', 'returns', 'size', 'option', 'payment', 'help', 'not_found', 'compare', 'bulk'];
+const CONCERNS = ['discount', 'delivery', 'trust', 'stock', 'cart_exit', 'returns', 'size', 'option', 'payment', 'info', 'help', 'not_found', 'compare', 'bulk'];
 
 // Store facts. Text facts are placed as typed; yes/no facts become a fixed line.
 // sample: shown only in the dashboard preview while the fact is empty; never sent to a store.
@@ -33,48 +33,73 @@ const FACTS = {
 const FACT_KEYS = Object.keys(FACTS);
 
 // persona: the personas.js key this concern matches (same behaviour, read live).
-// when: what makes it open, in the merchant's words. ask: asks for a number by default.
+// when: everything that makes it open, in the merchant's words (retner-smart.js holds the rules).
+// flow: the usual trigger in three or four words, for the card. ask: asks for a number by default.
 const CATALOGUE = {
-    discount: { label: 'Wants a discount', persona: 'price_sensitive', ask: true,
-        when: 'Typed a coupon code, opened the offers, copied a price or a code, opened the cart three times, or emptied the cart.',
+    discount: { label: 'Wants a discount', persona: 'price_sensitive', ask: true, flow: 'Looks for an offer',
+        when: 'Typed a coupon code, opened the offers or an offers page, searched for a coupon or a sale, sorted by lowest price, copied a price or a code, opened the cart three times, took items out of the cart, or came from a coupon site.',
         title: 'A special offer for you', lines: ['Leave your number and we send our best offer on WhatsApp.'], button: 'Send my offer', field_label: '' },
-    delivery: { label: 'Worried about delivery', persona: 'shipping_concern', ask: true,
-        when: 'Checked a pincode, opened the delivery details, or found that the pincode is not served.',
+    delivery: { label: 'Worried about delivery', persona: 'shipping_concern', ask: true, flow: 'Checks delivery',
+        when: 'Checked a pincode, opened the delivery details on a product, opened your shipping page or policy, searched for delivery, found that the pincode is not served, or closed the checkout at the address step. A store without a pincode checker is covered by the other signs.',
         title: 'Delivered in {delivery_days} days', fallback_title: 'Delivery details', lines: ['Free delivery above {free_shipping_above}', '{cod}'], button: 'Keep me updated', field_label: 'Get delivery updates on WhatsApp' },
-    trust: { label: 'Needs proof to trust', persona: 'trust_seeker', ask: true,
-        when: 'Read the reviews for 8 seconds or more, went to your social page, or opened the certificates.',
+    trust: { label: 'Needs proof to trust', persona: 'trust_seeker', ask: true, flow: 'Reads the reviews',
+        when: 'Read the reviews for 8 seconds or more, opened your About, reviews or certificates pages, went to your social page, or searched for “original”, “genuine” or “reviews”.',
         title: 'Trusted by {customers} customers', fallback_title: 'Shop with confidence', lines: ['Rated {rating} by {review_count} shoppers', '“{review_quote}”'], button: 'Continue', field_label: 'Get order updates and offers on WhatsApp' },
-    stock: { label: 'Wanted item is sold out', persona: 'stock_blocked', ask: true,
-        when: 'Saw a sold-out product or tapped “Notify me”.',
+    stock: { label: 'Wanted item is sold out', persona: 'stock_blocked', ask: true, flow: 'Sees sold out',
+        when: 'Saw a sold-out product, tapped “Notify me”, or searched for “back in stock”.',
         title: 'This one is sold out', lines: ['Leave your number and we tell you on WhatsApp the moment it is back.'], button: 'Notify me', field_label: '' },
-    cart_exit: { label: 'Leaving with items in the cart', persona: null, ask: true,
-        when: 'Has items in the cart and is about to leave: moved to close the tab, scrolled up fast on a phone, went quiet for 30 seconds, or came back from checkout.',
+    cart_exit: { label: 'Leaving with items in the cart', persona: null, ask: true, flow: 'Leaves with a cart',
+        when: 'Has items in the cart and is about to leave: moved to close the tab, scrolled up fast on a phone, went quiet for 30 seconds, closed the checkout, or came back from checkout.',
         title: 'Your cart is waiting', lines: ['Leave your number and we send your cart link on WhatsApp.'], button: 'Send my cart link', field_label: '' },
-    returns: { label: 'Worried about returns', persona: 'returns_concern', ask: false,
-        when: 'Opened the return or refund details.',
+    returns: { label: 'Worried about returns', persona: 'returns_concern', ask: false, flow: 'Opens returns info',
+        when: 'Opened the return details on a product, opened your returns or refund page, or searched for returns, refund, exchange or warranty.',
         title: 'Easy {return_days}-day returns', fallback_title: 'Returns made easy', lines: ['{free_exchange}'], button: 'Got it', field_label: 'Get return help on WhatsApp' },
-    size: { label: 'Unsure about size', persona: 'size_unsure', ask: true,
-        when: 'Opened the size chart, or switched size three times.',
+    size: { label: 'Unsure about size', persona: 'size_unsure', ask: true, flow: 'Opens the size chart',
+        when: 'Opened the size chart or your size guide page, switched size three times, or searched for the size guide.',
         title: 'Not sure about the size?', lines: ['Leave your number and we help you pick on WhatsApp.', '{free_exchange}'], button: 'Help me pick', field_label: '' },
-    option: { label: 'Cannot pick an option', persona: 'variant_undecided', ask: true,
-        when: 'Changed the colour, flavour or pack five times or more.',
+    option: { label: 'Cannot pick an option', persona: 'variant_undecided', ask: true, flow: 'Keeps switching options',
+        when: 'Changed the colour, flavour or pack five times or more. Two options of one product in the cart, or an item taken out and added again, count towards it.',
         title: 'Need help choosing?', lines: ['Leave your number and we suggest the right one on WhatsApp.'], button: 'Help me choose', field_label: '' },
-    payment: { label: 'Payment hesitation', persona: 'payment_concern', ask: false,
-        when: 'Opened the payment options (COD, EMI, pay later).',
+    payment: { label: 'Payment hesitation', persona: 'payment_concern', ask: false, flow: 'Opens payment options',
+        when: 'Opened the payment options (COD, EMI, pay later) or your payment page, searched for COD or EMI, or closed the checkout at the payment step.',
         title: 'Pay the way you like', lines: ['{cod}', '{payment_methods}'], button: 'Got it', field_label: 'Get payment help on WhatsApp' },
-    help: { label: 'Looking for help', persona: 'support_seeker', ask: true,
-        when: 'Tapped a phone or email link, opened the contact page, or kept clicking something that did not respond.',
+    info: { label: 'Needs product information', persona: 'product_doubt', ask: true, flow: 'Studies the product',
+        when: 'Studied a product without adding it: a mix of opening its details, reading them for a while, going through the photos or the video, staying a minute and a half, or coming back to it a third time. Also: opened the FAQs or searched a question.',
+        title: 'Have a question about this product?', lines: ['Leave your number and we answer on WhatsApp.'], button: 'Ask us', field_label: '' },
+    help: { label: 'Looking for help', persona: 'support_seeker', ask: true, flow: 'Looks for help',
+        when: 'Tapped a phone or email link, opened the contact page, searched for customer care, or kept clicking something that did not respond. Someone who opened your chat or WhatsApp is already talking to you and is left alone.',
         title: 'Have a question?', lines: ['Leave your number and we get back to you on WhatsApp.'], button: 'Ask us', field_label: '' },
-    not_found: { label: 'Could not find it', persona: 'search_frustrated', ask: true,
-        when: 'Searched and got no results, or landed on a page that does not exist.',
+    not_found: { label: 'Could not find it', persona: 'search_frustrated', ask: true, flow: 'Search finds nothing',
+        when: 'Searched and got no results, searched twice without opening a product, or landed on a page that does not exist.',
         title: 'Could not find it?', lines: ['Leave your number and we send you the closest products on WhatsApp.'], button: 'Send it to me', field_label: '' },
-    compare: { label: 'Comparing options', persona: 'comparison_shopper', ask: false,
-        when: 'Used the compare tool, copied the product name or price, or kept switching tabs.',
+    compare: { label: 'Comparing options', persona: 'comparison_shopper', ask: false, flow: 'Compares products',
+        when: 'Went back and forth between products, opened four or more products, used the compare tool, copied the product name or price, kept switching tabs, or searched “vs” or “compare”.',
         title: 'Why shop with us', lines: ['Rated {rating} by {review_count} shoppers', 'Easy {return_days}-day returns', 'Delivered in {delivery_days} days'], button: 'Got it', field_label: 'Get our best offer on WhatsApp' },
-    bulk: { label: 'Bulk buyer', persona: 'bulk_buyer', ask: true,
-        when: 'Raised the quantity to four or more.',
+    bulk: { label: 'Bulk buyer', persona: 'bulk_buyer', ask: true, flow: 'Buys in quantity',
+        when: 'Raised the quantity to four or more, has six or more items in the cart, opened your bulk or wholesale page, or searched for bulk or wholesale.',
         title: 'Buying in bulk?', lines: ['Leave your number for bulk prices. Our team will call you.'], button: 'Get bulk price', field_label: '' },
 };
+// persona (personas.js) -> the popup that answers it. Personas about how someone shops
+// (researching, ready to buy, browsing, gift, returning customer) have no popup of their own.
+const BY_PERSONA = {};
+for (const k of CONCERNS) if (CATALOGUE[k].persona) BY_PERSONA[CATALOGUE[k].persona] = k;
+
+// What set a popup off (the `trigger` of popup_shown), as the dashboard says it.
+const TRIGGERS = {
+    pincode_checked: 'checked a pincode', pincode_unserviceable: 'their pincode is not served', shipping_info_opened: 'opened the delivery details', read_delivery: 'read the delivery details',
+    coupon_tried: 'tried a coupon code', coupon_failed: 'a coupon code did not work', offers_opened: 'opened the offers', cart_emptied: 'emptied the cart', cart_viewed: 'opened the cart three times',
+    cart_trimmed: 'took items out of the cart', sorted_by_price: 'sorted by lowest price', filtered_by_price: 'filtered by price', offer_collection: 'browsed an offers collection', deal_site: 'came from a coupon site', read_offers: 'read the offers',
+    reviews_read: 'read the reviews', review_interaction: 'dug through the reviews', social_checked: 'went to the social page', info_opened: 'opened product details',
+    returns_info_opened: 'opened the return details', read_returns: 'read the return details', size_chart_opened: 'opened the size chart', read_size: 'read the size details', variant_switched: 'kept changing the option',
+    two_options_in_cart: 'put two options in the cart', added_again: 'took an item out and added it again', payment_info_opened: 'opened the payment options', checkout_closed: 'closed the checkout',
+    sold_out_seen: 'found it sold out', notify_me_clicked: 'tapped “Notify me”', search_no_results: 'a search found nothing', searched_again: 'searched twice without opening a product', searched: 'searched the store for it',
+    compare_used: 'used the compare tool', back_and_forth: 'went back and forth between products', many_products: 'opened several products', tab_switching: 'kept switching tabs', text_copied: 'copied text from the page',
+    quantity_raised: 'raised the quantity', large_quantity: 'added four or more of one item', large_cart: 'six or more items in the cart', bulk_collection: 'browsed a bulk collection',
+    contact_tapped: 'tapped a contact link', rage_click: 'clicked again and again', dead_click: 'clicked something that did nothing', page: 'opened a store page about it',
+    gallery_browsed: 'went through the photos', video_played: 'watched the product video', read_details: 'read the product details', long_look: 'stayed long on the product', viewed_again: 'came back to the product a third time',
+    exit_intent: 'was about to leave', scrolled_up_fast: 'was about to leave', went_idle: 'went quiet on the page', checkout_returned: 'came back from checkout', returning: 'came back to the store', api: 'opened by the theme',
+};
+const POPUP_NAMES = { push: 'Notification popup', lead: 'Lead popup', login: 'Shopper login' };
 
 const DEFAULTS = { enabled: false, max_per_visit: 2, later_days: 7 };
 const MAX_LINES = 3;
@@ -192,7 +217,7 @@ function storefront(smart, lead, brand) {
 
 function catalogue() {
     return {
-        concerns: CONCERNS.map((k) => ({ key: k, label: CATALOGUE[k].label, fallback_title: CATALOGUE[k].fallback_title || CATALOGUE[k].label, when: CATALOGUE[k].when, persona: CATALOGUE[k].persona, defaults: ruleDefaults(k) })),
+        concerns: CONCERNS.map((k) => ({ key: k, label: CATALOGUE[k].label, fallback_title: CATALOGUE[k].fallback_title || CATALOGUE[k].label, when: CATALOGUE[k].when, flow: CATALOGUE[k].flow, persona: CATALOGUE[k].persona, defaults: ruleDefaults(k) })),
         facts: FACT_KEYS.map((k) => ({ key: k, type: FACTS[k].type, label: FACTS[k].label, hint: FACTS[k].hint || '', max: FACTS[k].max || 0, line: FACTS[k].line || '', sample: FACTS[k].sample || '' })),
     };
 }
@@ -238,4 +263,58 @@ async function stats(db, storeId, days = 30, now = new Date()) {
     return Object.assign({ days: d, capped: rows.length >= 50000 }, tally(rows));
 }
 
-module.exports = { MAX_IMAGES, CONCERNS, FACTS, FACT_KEYS, CATALOGUE, DEFAULTS, normalize, normalizeRule, normalizeFacts, fill, variant, readiness, storefront, catalogue, canGiveCode, tally, stats, Q_EVENTS };
+// ------------------------------------------------------------ what one visitor was shown
+// Every Retner popup a visitor saw (smart, lead, notification, login), oldest first.
+const Q_SEEN = `SELECT vid, type, props, ts FROM push_events WHERE store_id = $1 AND vid = ANY($2::text[]) AND ts >= $3
+    AND type IN ('popup_shown', 'popup_closed', 'popup_submitted') ORDER BY ts ASC LIMIT 5000`;
+const SEEN_PER_VISITOR = 6;
+
+// rows oldest first -> Map(vid -> [{ popup, concern, label, why, at, result }]) newest first.
+// result: 'submitted' (gave a number or finished it), 'read' ("Got it" on an answer), 'closed', or null (left it open or moved on).
+function seenFrom(rows) {
+    const by = new Map();
+    for (const r of Array.isArray(rows) ? rows : []) {
+        let p = r.props;
+        if (typeof p === 'string') { try { p = JSON.parse(p); } catch (e) { p = {}; } }
+        p = obj(p);
+        const kind = String(p.popup || '');
+        if (!kind || !r.vid) continue;
+        const concern = kind === 'smart' && CATALOGUE[p.concern] ? p.concern : null;
+        if (kind === 'smart' && !concern) continue;
+        const list = by.get(r.vid) || [];
+        if (r.type === 'popup_shown') {
+            list.push({ popup: kind, concern, label: concern ? CATALOGUE[concern].label : (POPUP_NAMES[kind] || 'Popup'), why: concern ? TRIGGERS[String(p.trigger || '')] || null : null,
+                at: new Date(r.ts).toISOString(), result: null });
+        } else {
+            // The answer belongs to the last time this popup was shown.
+            for (let i = list.length - 1; i >= 0; i--) {
+                if (list[i].popup !== kind || list[i].concern !== concern) continue;
+                // "Got it" on an answer is not a no: they read it.
+                if (r.type === 'popup_submitted') list[i].result = 'submitted'; else if (!list[i].result) list[i].result = p.via === 'ok' ? 'read' : 'closed';
+                break;
+            }
+        }
+        by.set(r.vid, list);
+    }
+    for (const [vid, list] of by) by.set(vid, list.reverse().slice(0, SEEN_PER_VISITOR));
+    return by;
+}
+async function seenBy(db, storeId, vids, since) {
+    const list = [...new Set((vids || []).filter(Boolean).map(String))];
+    if (!list.length) return new Map();
+    const { rows } = await db.query(Q_SEEN, [storeId, list, since]);
+    return seenFrom(rows);
+}
+
+// For the Personas page: is each popup live on this store, and which popup answers which persona.
+function coverage(smart) {
+    const s = normalize(smart);
+    const popups = {};
+    for (const k of CONCERNS) {
+        const r = s.rules[k], can = !!variant(k, r, s.facts, 'a');
+        popups[k] = { label: CATALOGUE[k].label, state: !r.enabled ? 'off' : !can ? 'needs_facts' : s.enabled ? 'live' : 'paused' };
+    }
+    return { enabled: s.enabled, max_per_visit: s.max_per_visit, popups, by_persona: Object.assign({}, BY_PERSONA) };
+}
+
+module.exports = { MAX_IMAGES, CONCERNS, FACTS, FACT_KEYS, CATALOGUE, BY_PERSONA, TRIGGERS, DEFAULTS, normalize, normalizeRule, normalizeFacts, fill, variant, readiness, storefront, catalogue, canGiveCode, tally, stats, Q_EVENTS, Q_SEEN, seenFrom, seenBy, coverage };
