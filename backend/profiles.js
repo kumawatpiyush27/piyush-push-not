@@ -626,7 +626,11 @@ function browserOf(endpoint) {
 }
 
 function csv(rows) {
-    const esc = (v) => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+    const esc = (v) => {
+        let s = v == null ? '' : String(v);
+        if (/^[=+\-@\t\r]/.test(s) && !/^[+-]?\d[\d\s.-]*$/.test(s)) s = "'" + s;   // a name like =HYPERLINK(...) must not run as a formula in Excel or Sheets
+        return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+    };
     const head = ['contact_id', 'subscriber_id', 'first_name', 'last_name', 'phone', 'email', 'customer_id', 'devices', 'push', 'whatsapp', 'sms', 'email_consent', 'orders', 'total_spent', 'currency', 'source', 'first_seen', 'last_seen'];
     const lines = rows.map((r) => [r.id, r.subscriber_id, r.first_name, r.last_name, r.phone, r.email, r.customer_id, r.devices, r.push_consent, r.whatsapp_consent, r.sms_consent, r.email_consent, r.orders_count, r.total_spent, r.currency, r.source, r.first_seen_at && new Date(r.first_seen_at).toISOString(), r.last_seen_at && new Date(r.last_seen_at).toISOString()].map(esc).join(','));
     return [head.join(',')].concat(lines).join('\n');

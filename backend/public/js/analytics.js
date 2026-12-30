@@ -183,7 +183,7 @@
         S.carts.map(function (c) {
           var o = OUTCOMES[c.outcome] || [c.outcome, 'mute', ''];
           var tip = c.outcome === 'waiting' && c.next_reminder_at ? nextReminder(c.next_reminder_at) + ' (' + fullTime(c.next_reminder_at) + ')' : o[2];
-          var thumbs = c.items.slice(0, 3).map(function (i) { return i.image ? '<img src="' + esc(i.image) + '" alt="" loading="lazy">' : '<span>' + U().img('bag', 20) + '</span>'; }).join('') || '<span>' + U().img('bag', 20) + '</span>';
+          var thumbs = c.items.slice(0, 3).map(function (i) { return i.image ? '<img src="' + esc(i.image) + '" alt="" loading="lazy" referrerpolicy="no-referrer">' : '<span>' + U().img('bag', 20) + '</span>'; }).join('') || '<span>' + U().img('bag', 20) + '</span>';
           var title = c.items[0] ? esc(c.items[0].title || 'Item') + (c.item_count > 1 ? ' <span class="muted">+' + (c.item_count - 1) + ' more</span>' : '') : esc(c.item_count + ' items');
           return '<tr><td class="full"><div class="tt"><span class="thumbs3">' + thumbs + '</span><div><b>' + title + '</b><small>Subscriber #' + esc(c.subscriber || '—') + ' · ' + esc(c.browser) + '</small></div></div></td>' +
             '<td class="r num serif">' + money(c.total, c.currency) + '</td><td class="r num hm">' + num(c.reminders_sent) + (c.clicked_at ? ' ' + U().chip('clicked', 'cv sm') : '') + '</td>' +

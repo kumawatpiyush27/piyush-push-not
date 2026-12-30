@@ -60,6 +60,8 @@ self.addEventListener('notificationclick', function (event) {
   var url = data.url || '/';
   if (event.action && data.actionUrls && data.actionUrls[event.action]) url = data.actionUrls[event.action];
   else if (event.action && /^https?:/i.test(event.action)) url = event.action;
+  // Only a web address or a path on this store: never javascript:, data: or an app link from a made-up payload.
+  if (typeof url !== 'string' || !(/^https?:/i.test(url) || url.charAt(0) === '/')) url = '/';
 
   var work = [];
   if (data.tracking && data.tracking.type && data.tracking.storeId) {

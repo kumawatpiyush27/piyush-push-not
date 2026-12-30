@@ -1,6 +1,0 @@
-# VAPID Keys for Push Notifications
-
-PUBLIC_KEY=BJFvSsHhCT8vKMQ9GtUiMmXZlnzzepGZvGqLwcbfrFxpSoBhuL6x52r_ivBW7PhgROj6X8w4wm7986xgURm1r1s
-PRIVATE_KEY=ayEosRwPfOfeSMZu7pi98NnhP1CJeZynwi_Y4smxCsw
-
-# Copy these to your .env file

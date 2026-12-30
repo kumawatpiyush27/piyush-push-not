@@ -78,8 +78,10 @@ function storeIdFromToken(token) {
         if (decoded.typ === 'store' && decoded.sub) return decoded.sub;
     } catch { /* not a session token */ }
     try {
+        // Only the app's own server token. The dashboard login link (role "admin") passes through the merchant's
+        // browser and address bar; it opens /store-admin, which hands out a session, and is not accepted here.
         const sso = verifySsoToken(token);
-        return sso.shop.split('.')[0].toLowerCase();
+        return sso.role === 'app' ? sso.shop.split('.')[0].toLowerCase() : null;
     } catch { return null; }
 }
 
@@ -122,7 +124,7 @@ function isSuperToken(token) {
 }
 
 function requireSuper(req, res, next) {
-    const token = bearer(req) || (req.query && req.query.token) || (req.body && req.body.token);
+    const token = bearer(req);   // header only: a token in the address would end up in logs and history
     if (!isSuperToken(token)) return res.status(403).json({ success: false, error: 'forbidden' });
     next();
 }

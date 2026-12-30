@@ -22,3 +22,7 @@ shopify_info_utf8.json
 *.log
 *.tmp
 *.bak
+
+# Local debug notes with real store names
+backend/store-debug.txt
+VERCEL_ENV_VARS.txt

@@ -245,8 +245,8 @@ function tally(rows) {
             if (seen && t - seen.t <= ORDER_WINDOW_MS) { by[seen.concern].orders++; by[seen.concern][seen.variant].orders++; last.delete(r.vid); }
             continue;
         }
+        if (CONCERNS.indexOf(p.concern) === -1) continue;   // the name comes from the browser: only our own keys ("__proto__" would reach Object.prototype)
         const c = by[p.concern];
-        if (!c) continue;
         const v = p.variant === 'b' ? 'b' : 'a';
         if (r.type === 'popup_shown') { c.shown++; c[v].shown++; last.set(r.vid, { concern: p.concern, variant: v, t }); }
         else if (r.type === 'popup_closed') c.closed++;

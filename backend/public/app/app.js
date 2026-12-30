@@ -1264,7 +1264,7 @@
     var id = b.getAttribute('data-consent-csv');
     api('/my-store/contacts/' + id).then(function (r) {
       var rows = (r.ok && r.data.consents) || [];
-      var q = function (v) { var s = v == null ? '' : String(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+      var q = function (v) { var s = v == null ? '' : String(v); if (/^[=+\-@\t\r]/.test(s) && !/^[+-]?\d[\d\s.-]*$/.test(s)) s = "'" + s; return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };   // no spreadsheet formulas
       var csv = ['event_time,channel,status,source,text_shown,notice_version,popup,game,page,recorded_at'].concat(rows.map(function (x) {
         return [x.event_ts, x.channel, x.status, x.source, x.text_shown, x.notice_version, x.popup_preset, x.game, x.page, x.received_ts].map(q).join(',');
       })).join('\n');

@@ -894,15 +894,31 @@ function httpsImage(v) {
     return isHttpsUrl(url) ? url : '';
 }
 
-async function fetchProductJson(fetchImpl, domain, handle) {
+// The product is always asked from the store's own myshopify.com address, which forwards to the store's main
+// domain. It is never asked from a domain a browser sent: that could be someone else's server answering with
+// made-up prices (fake "price drop" pushes to real subscribers) or an address inside our own network.
+async function fetchProductJson(fetchImpl, storeId, handle) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), PRODUCT_CHECK_TIMEOUT_MS);
     try {
-        const res = await fetchImpl(`https://${domain}/products/${encodeURIComponent(handle)}.js`, {
-            headers: { Accept: 'application/json', 'User-Agent': 'RetnerSmartPush/1.0 (price-drop and back-in-stock alerts)' },
-            redirect: 'follow',
-            signal: controller.signal,
-        });
+        const host = `${String(storeId).toLowerCase()}.myshopify.com`;
+        if (!isHostname(host)) return { error: 'no store address' };
+        let url = `https://${host}/products/${encodeURIComponent(handle)}.js`, res;
+        for (let hop = 0; ; hop++) {
+            if (fetchImpl === globalThis.fetch && !(await require('./webhooks').publicHost(url))) return { error: 'address not allowed' };
+            res = await fetchImpl(url, {
+                headers: { Accept: 'application/json', 'User-Agent': 'RetnerSmartPush/1.0 (price-drop and back-in-stock alerts)' },
+                redirect: 'manual',
+                signal: controller.signal,
+            });
+            if (!(res.status >= 300 && res.status < 400)) break;
+            const loc = res.headers && typeof res.headers.get === 'function' ? res.headers.get('location') : null;
+            if (!loc || hop >= 4) return { error: 'too many redirects' };
+            let next;
+            try { next = new URL(loc, url); } catch { return { error: 'bad redirect' }; }
+            if (next.protocol !== 'https:') return { error: 'redirect is not https' };
+            url = next.toString();
+        }
         if (res.status === 404) return { notFound: true };
         if (res.status === 429) return { rateLimited: true };
         if (!res.ok) return { error: `HTTP ${res.status}` };
@@ -957,8 +973,7 @@ async function runProductChecks(ctx, storeSettings, summary) {
         };
         if (!handle) return fail('no product handle', 7 * 1440);
 
-        const domain = storeDomainFor(p.store_id, p.store_domain);
-        const r = await fetchProductJson(ctx.fetch, domain, handle);
+        const r = await fetchProductJson(ctx.fetch, p.store_id, handle);
         summary.productChecks++;
         if (r.notFound) return fail('product not found', 1440);
         if (r.rateLimited) return fail('rate limited', 120);
@@ -1483,6 +1498,7 @@ async function recordClick(db, logId) {
 }
 
 module.exports = {
+    fetchProductJson,
     DEFAULT_SETTINGS,
     LIMITS,
     ensureSchema,

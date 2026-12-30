@@ -55,6 +55,15 @@ webhooks.autoDeliver = true;
 const app = express();
 
 // Middleware
+// Headers every answer carries: no guessing of file types, and https only from now on.
+app.use((req, res, next) => {
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.set('Strict-Transport-Security', 'max-age=31536000');
+    next();
+});
+// The dashboard and the team panel open in their own tab: no other site may put them inside a frame, and their
+// address (which can carry a login link) is not passed on to other sites.
+const ownTabOnly = (res) => { res.set('X-Frame-Options', 'DENY'); res.set('Content-Security-Policy', "frame-ancestors 'none'"); res.set('Referrer-Policy', 'no-referrer'); };
 app.use(cors());
 app.use(express.json({
     limit: '1mb',   // Shopify order webhooks with many lines pass 100kb
@@ -351,6 +360,7 @@ app.post('/apps/push/e', express.text({ type: ['text/plain', 'application/octet-
     let body = req.body;
     if (typeof body === 'string') { try { body = JSON.parse(body); } catch { return res.status(400).end(); } }
     const vid = body && typeof body.vid === 'string' ? body.vid.slice(0, 64) : '';
+    if (Number(req.get('content-length')) > 65536) return res.status(413).end();   // same ceiling whichever content type the body came as
     if (!collectorPerStore(storeId) || !collectorPerVisitor(storeId + ':' + vid)) return res.status(429).set('Retry-After', '60').end();
     try {
         const r = await visitors.ingest(getPool(), storeId, body, { source: 'script', userAgent: req.get('user-agent') });
@@ -400,6 +410,13 @@ function proxyStore(req, res) {
     if (!storeId) { res.status(400).send('Missing shop'); return null; }
     return storeId;
 }
+// Nobody proves the number is theirs on the withdraw page, so cap how fast one number and one store can be worked through.
+async function withdrawAllowed(db, storeId, f) {
+    const rl = require('./rateLimit'), who = String(f.phone || f.email || '').toLowerCase();
+    return (await rl.allowShared(db, `withdraw:id:${storeId}:${who}`, { windowMs: 3600000, max: 5 }))
+        && (await rl.allowShared(db, `withdraw:store:${storeId}`, { windowMs: 600000, max: 600 }));
+}
+const WITHDRAW_BUSY = 'Too many requests. Please try again in a few minutes.';
 app.get('/apps/push/withdraw', (req, res) => {
     if (!proxyStore(req, res)) return;
     res.set('Content-Type', 'application/liquid').send(withdrawPage.formHtml());
@@ -411,6 +428,7 @@ app.post('/apps/push/withdraw', async (req, res) => {
     if (f.error) return res.status(400).send(withdrawPage.formHtml({ error: f.error }));
     try {
         const db = getPool();
+        if (!(await withdrawAllowed(db, storeId, f))) return res.status(429).send(withdrawPage.formHtml({ error: WITHDRAW_BUSY }));
         const r = await profiles.withdraw(db, storeId, { phone: f.phone, email: f.email, channels: f.channels, source: 'withdraw_page', text: 'Stop marketing messages' });
         if (r.found) webhooks.emit(db, storeId, 'consent.changed', { customer: { profile_id: r.profile_id }, status: 'withdrawn', channels: r.withdrawn, source: 'withdraw_page', contact: r.contact }).catch(() => {});
         res.send(withdrawPage.doneHtml(f.channels));
@@ -436,6 +454,7 @@ app.post('/my-store/withdraw', auth.requireStore, async (req, res) => {
     if (f.error) return res.status(400).send(withdrawPage.formHtml({ error: f.error }));
     try {
         const db = getPool();
+        if (!(await withdrawAllowed(db, req.storeId, f))) return res.status(429).send(withdrawPage.formHtml({ error: WITHDRAW_BUSY }));
         const r = await profiles.withdraw(db, req.storeId, { phone: f.phone, email: f.email, channels: f.channels, source: 'withdraw_page', text: 'Stop marketing messages' });
         if (r.found) webhooks.emit(db, req.storeId, 'consent.changed', { customer: { profile_id: r.profile_id }, status: 'withdrawn', channels: r.withdrawn, source: 'withdraw_page', contact: r.contact }).catch(() => {});
         res.send(withdrawPage.doneHtml(f.channels));
@@ -447,7 +466,7 @@ app.post('/my-store/withdraw', auth.requireStore, async (req, res) => {
 
 app.get('/apps/push/config', async (req, res) => {
     try {
-        const { shop } = req.query;
+        const shop = typeof req.query.shop === 'string' ? req.query.shop.slice(0, 200) : '';
         if (!shop) return res.json({ success: false, error: 'No shop provided' });
 
         const shopHandle = shop.split('.')[0];
@@ -464,7 +483,7 @@ app.get('/apps/push/config', async (req, res) => {
         }
     } catch (error) {
         console.error('Config fetch error:', error && error.message);
-        res.status(500).json({ success: false, error: error.message });
+        res.status(500).json({ success: false, error: 'Server error' });
     }
 });
 
@@ -483,14 +502,28 @@ function storeSessionPayload(storeId, storeName) {
     };
 }
 
+// The caller's address as the last proxy in front of us saw it (the right-most entry is the one
+// our own proxy added; entries to its left come from the caller and can be made up).
+function callerIp(req) {
+    const xff = String(req.get('x-forwarded-for') || '').split(',').map((s) => s.trim()).filter(Boolean);
+    return String(xff[xff.length - 1] || (req.socket && req.socket.remoteAddress) || '').slice(0, 64);
+}
+
 // Login with a dashboard password (set from Settings after opening the
 // dashboard from Shopify). There is no master password.
 app.post('/store-login', async (req, res) => {
-    const storeId = String((req.body && req.body.storeId) || '').trim().toLowerCase();
-    const password = String((req.body && req.body.password) || '');
+    const storeId = String((req.body && req.body.storeId) || '').trim().toLowerCase().slice(0, 100);
+    const password = String((req.body && req.body.password) || '').slice(0, 200);
     try {
         await initStoresTable();
         const db = getPool();
+        // Password guessing: a few tries per store and per caller, and a ceiling for the whole server
+        // (checking a password is slow on purpose, so a flood of tries would also stall everything else).
+        const rl = require('./rateLimit'), ip = callerIp(req);
+        const allowed = (await rl.allowShared(db, `login:store:${storeId}`, { windowMs: 600000, max: 10 }))
+            && (!ip || await rl.allowShared(db, `login:ip:${ip}`, { windowMs: 600000, max: 30 }))
+            && (await rl.allowShared(db, 'login:all', { windowMs: 60000, max: 120 }));
+        if (!allowed) return res.status(429).set('Retry-After', '600').json({ success: false, error: `Too many tries. Please wait 10 minutes. ${OPEN_FROM_SHOPIFY}` });
         const result = await db.query('SELECT store_id, store_name, password FROM stores WHERE store_id = $1', [storeId]);
         const store = result.rows[0];
         const check = store ? auth.verifyPassword(store.password, password) : { ok: false };
@@ -590,11 +623,12 @@ let dashboardCache = null;
 function dashboardHtml(injectedStore) {
     if (!dashboardCache || process.env.NODE_ENV !== 'production') dashboardCache = require('fs').readFileSync(DASHBOARD_FILE, 'utf8');
     const payload = injectedStore ? JSON.stringify(injectedStore).replace(/</g, '\\u003c') : 'null';
-    return dashboardCache.replace('"__RETNER_STORE_JSON__"', payload);
+    return dashboardCache.replace('"__RETNER_STORE_JSON__"', () => payload);   // a function: "$" in a store name must not be read as a replace pattern
 }
 
 // Store Admin Dashboard (SSO enabled)
 app.get('/store-admin', async (req, res) => {
+    ownTabOnly(res);
     res.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
 
     // SSO Handling: Check for Token from Shopify App
@@ -949,7 +983,10 @@ app.get('/my-store/smart-popups/stats', async (req, res) => {
     catch (e) { console.error('Smart popup stats error:', e.message); res.status(500).json({ success: false, error: 'Could not load the results' }); }
 });
 // Storefront lead (popup phone/email) and login identification, relayed by the Shopify app with its app token.
-app.post('/my-store/lead', async (req, res) => {
+// Relay routes below are for the app's server only: a merchant's dashboard login must not be able to
+// write leads, consent proof or visitor identity by hand.
+const appOnly = (req, res, next) => (req.fromApp ? next() : res.status(403).json({ success: false, error: 'forbidden' }));
+app.post('/my-store/lead', appOnly, async (req, res) => {
     try {
         const b = req.body || {};
         const ent = await entitlements.get(getPool(), req.storeId);
@@ -1018,11 +1055,11 @@ app.post('/my-store/lead', async (req, res) => {
 passRoutes.mount(app, { getPool, auth, entitlements });
 
 // For the Shopify app: unique coupon codes it still has to create in Shopify, and the result.
-app.get('/my-store/rewards/pending', async (req, res) => {
+app.get('/my-store/rewards/pending', appOnly, async (req, res) => {
     try { res.json({ success: true, rewards: await rewards.pending(getPool(), req.storeId, req.query.limit) }); }
     catch (e) { console.error('Rewards pending error:', e.message); res.status(500).json({ success: false, error: 'Could not load pending rewards' }); }
 });
-app.post('/my-store/rewards/synced', async (req, res) => {
+app.post('/my-store/rewards/synced', appOnly, async (req, res) => {
     try { res.json({ success: true, updated: await rewards.markSynced(getPool(), req.storeId, req.body && req.body.results) }); }
     catch (e) { console.error('Rewards synced error:', e.message); res.status(500).json({ success: false, error: 'Could not save' }); }
 });
@@ -1142,7 +1179,7 @@ app.post('/webhooks/inbound/consent', async (req, res) => {
         res.status(400).json({ success: false, error: 'status must be granted or withdrawn' });
     } catch (e) { console.error('Inbound consent error:', e.message); res.status(500).json({ success: false, error: 'Could not save' }); }
 });
-app.post('/my-store/identify', async (req, res) => {
+app.post('/my-store/identify', appOnly, async (req, res) => {
     try {
         const b = req.body || {};
         let r;
@@ -1160,7 +1197,7 @@ app.post('/my-store/identify', async (req, res) => {
 
 // Storefront and checkout events relayed by the Shopify app (Web Pixel), with its
 // app token. Checkout contact and login events from here may identify a visitor.
-app.post('/my-store/track', async (req, res) => {
+app.post('/my-store/track', appOnly, async (req, res) => {
     try {
         const source = req.body && req.body.source === 'server' ? 'server' : 'pixel';
         const r = await visitors.ingest(getPool(), req.storeId, req.body, { source, userAgent: req.body && req.body.ua });
@@ -1577,7 +1614,8 @@ app.post('/my-store/update-settings', async (req, res) => {
         if (logoUrl && !/^https:\/\/.{3,490}$/.test(String(logoUrl))) {
             return res.status(400).json({ success: false, error: 'Logo URL must start with https://' });
         }
-        if (storeEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(storeEmail))) {
+        // Length first: this pattern takes minutes on a very long made-up value, and that would stall the whole server.
+        if (storeEmail && (String(storeEmail).length > 200 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(storeEmail)))) {
             return res.status(400).json({ success: false, error: 'Please enter a valid email.' });
         }
         await getPool().query(
@@ -1647,8 +1685,12 @@ app.post('/my-store/run-automations', async (req, res) => {
 });
 
 /* Welcome notification (called by the Shopify app right after a new subscription) */
-app.post('/api/trigger-welcome', async (req, res) => {
-    const { storeId, subscription } = req.body || {};
+// Only the app's own server (app token) may ask for one: an open route let anyone make the
+// server send pushes in a store's name and use up its monthly allowance.
+app.post('/api/trigger-welcome', auth.requireStore, async (req, res) => {
+    if (!req.fromApp) return res.status(403).json({ success: false, error: 'forbidden' });
+    const storeId = req.storeId;
+    const { subscription } = req.body || {};
     try {
         if (!subscription || !automations.isValidPushEndpoint(subscription.endpoint) || !subscription.keys) {
             return res.status(400).json({ success: false, error: 'Invalid subscription' });
@@ -1673,10 +1715,11 @@ app.post('/api/trigger-welcome', async (req, res) => {
 });
 
 /* Legacy welcome click counter (old service workers) */
+const legacyClickLimit = require('./rateLimit').create({ max: 120 });
 app.post('/api/track-event', async (req, res) => {
     const { type, storeId, event } = req.body || {};
     try {
-        if (type === 'welcome' && event === 'click' && typeof storeId === 'string') {
+        if (type === 'welcome' && event === 'click' && typeof storeId === 'string' && /^[a-z0-9][a-z0-9-]{0,99}$/.test(storeId) && legacyClickLimit(storeId)) {
             await getPool().query('UPDATE stores SET welcome_click_count = COALESCE(welcome_click_count, 0) + 1 WHERE store_id = $1', [storeId]);
         }
         res.json({ success: true });
@@ -1722,6 +1765,7 @@ app.get('/api/run-scheduler', cronHandler);
 // the store dashboard's design system; everything it shows comes from /api/super/*,
 // which needs the team token.
 app.get('/master-admin', (req, res) => {
+    ownTabOnly(res);
     res.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
     res.set('X-Robots-Tag', 'noindex, nofollow');
     res.sendFile(path.join(__dirname, 'public', 'master', 'index.html'));
@@ -1729,9 +1773,16 @@ app.get('/master-admin', (req, res) => {
 
 // Super admin: password comes from SUPER_ADMIN_PASSWORD (disabled when unset),
 // tokens are signed and expire after 12 hours.
-app.post('/api/super/login', (req, res) => {
-    if (auth.superPasswordOk(req.body && req.body.pass)) res.json({ success: true, token: auth.issueSuperToken() });
-    else res.json({ success: false });
+app.post('/api/super/login', async (req, res) => {
+    try {
+        const rl = require('./rateLimit'), ip = callerIp(req), db = getPool();
+        const allowed = (!ip || await rl.allowShared(db, `super-login:ip:${ip}`, { windowMs: 600000, max: 5 }))
+            && (await rl.allowShared(db, 'super-login:all', { windowMs: 600000, max: 60 }));
+        if (!allowed) { console.warn('Master login: too many tries'); return res.status(429).set('Retry-After', '600').json({ success: false, error: 'Too many tries. Please wait 10 minutes.' }); }
+        if (auth.superPasswordOk(req.body && req.body.pass)) return res.json({ success: true, token: auth.issueSuperToken() });
+        console.warn('Master login: wrong password');
+        res.json({ success: false });
+    } catch (e) { console.error('Master login error:', e.message); res.status(500).json({ success: false }); }
 });
 
 app.get('/api/super/stores', auth.requireSuper, async (req, res) => {
