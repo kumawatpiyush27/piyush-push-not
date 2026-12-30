@@ -88,6 +88,7 @@ const jsonOf = (v) => { if (typeof v === 'string') { try { return JSON.parse(v);
 const DEFAULTS = {
     enabled: false,
     replace_icon: false,         // take over the theme's account icon and links (the merchant turns it on)
+    icon_style: 'retner',        // which icon is drawn there
     brand_name: '',
     accent: '#111827',
     title: 'Log in or sign up',
@@ -127,6 +128,8 @@ const HEX = /^#[0-9a-f]{6}$/i;
 const DESIGNS = ['classic', 'glass', 'midnight', 'split', 'corner', 'offer', 'perks', 'banner'];
 const SIDE_DESIGNS = ['split', 'offer', 'perks'];   // these show the headline (and the benefits or the line under it)
 const BACKDROPS = ['blur', 'dim', 'clear'];
+// The account icon in the store header: 'retner' = person with the bolt, 'person' = a plain person outline.
+const ICON_STYLES = ['retner', 'person'];
 const DIAL_SHOW = ['code', 'country', 'both'];
 const HTML_MAX = 6000, CSS_MAX = 6000;
 // https picture links only (a link that starts with // is read as https).
@@ -172,6 +175,8 @@ function cleanSettings(input, base) {
     if (i.country !== undefined && /^[A-Za-z]{2}$/.test(i.country)) s.country = i.country.toUpperCase();
     if (i.after_login !== undefined) s.after_login = i.after_login === 'stay' ? 'stay' : 'account';
     if (i.session_days !== undefined) s.session_days = Math.min(90, Math.max(1, parseInt(i.session_days, 10) || DEFAULTS.session_days));
+    if (i.icon_style !== undefined && ICON_STYLES.indexOf(i.icon_style) !== -1) s.icon_style = i.icon_style;
+    if (ICON_STYLES.indexOf(s.icon_style) === -1) s.icon_style = DEFAULTS.icon_style;
     if (i.design !== undefined && DESIGNS.indexOf(i.design) !== -1) s.design = i.design;
     if (i.backdrop !== undefined && BACKDROPS.indexOf(i.backdrop) !== -1) s.backdrop = i.backdrop;
     if (i.dial_show !== undefined && DIAL_SHOW.indexOf(i.dial_show) !== -1) s.dial_show = i.dial_show;
@@ -210,7 +215,7 @@ async function storeInfo(db, storeId) {
 // What the storefront script may know.
 function storefrontConfig(settings, live) {
     const channels = liveChannels(settings, live || {}), side = SIDE_DESIGNS.indexOf(settings.design) !== -1;
-    return { enabled: !!settings.enabled && canRun(settings, live), replace_icon: !!settings.replace_icon, accent: settings.accent, title: settings.title, subtitle: settings.subtitle,
+    return { enabled: !!settings.enabled && canRun(settings, live), replace_icon: !!settings.replace_icon, icon: settings.icon_style === 'person' ? 'person' : undefined, accent: settings.accent, title: settings.title, subtitle: settings.subtitle,
         channels, country: settings.country, consent: settings.consent_show ? { text: settings.consent_text, checked: !!settings.consent_checked } : null, after_login: settings.after_login,
         no_code: noCode(settings, live) || undefined, shop_logo: settings.use_store_logo === false ? false : undefined,
         // No email sender connected: a code cannot be emailed, so the account page does not offer "Add your email".
@@ -545,5 +550,5 @@ async function loginHistory(db, storeId, profileId) {
     return rows.map((r) => ({ logged_in_at: r.created_at, last_seen_at: r.last_seen_at, expires_at: r.expires_at, logged_out_at: r.revoked_at || null, browser: r.user_agent || null }));
 }
 
-module.exports = { DEFAULTS, DESIGNS, BACKDROPS, cleanUrl, cleanCss, cleanHtml, LOGIN_CHANNELS, OTP_TTL_MS, RESEND_MS, MAX_TRIES, ensureTables, getSettings, saveSettings, cleanSettings, storefrontConfig, liveChannels, canRun, shopifyAccess, setShopifyAccess,
+module.exports = { DEFAULTS, DESIGNS, BACKDROPS, ICON_STYLES, cleanUrl, cleanCss, cleanHtml, LOGIN_CHANNELS, OTP_TTL_MS, RESEND_MS, MAX_TRIES, ensureTables, getSettings, saveSettings, cleanSettings, storefrontConfig, liveChannels, canRun, shopifyAccess, setShopifyAccess,
     requestOtp, verifyLogin, quickLogin, noCode, storeInfo, verifyEmail, countEvent, COUNT_KINDS, updateName, linkCustomer, sessionOf, requireSession, logout, profileView, orderIds, loginHistory, stats, purge, _codeHash: codeHash };

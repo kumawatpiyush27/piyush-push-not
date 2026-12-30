@@ -321,3 +321,15 @@ test('account orders: the order ids tied to the contact go to the app, cleaned, 
     // the exact statement the Mongo layer already handles (the contact page uses it too)
     assert.ok(seen.includes('SELECT order_id, total_price, currency, created_at FROM push_orders WHERE profile_id = $1 ORDER BY created_at DESC LIMIT 20'));
 });
+
+test('header icon: the plain person outline is a choice, the Retner icon stays the default', () => {
+    const base = pass.cleanSettings({}, null);
+    assert.equal(base.icon_style, 'retner');
+    assert.equal(pass.storefrontConfig(base, { whatsapp: true }).icon, undefined);
+    const person = pass.cleanSettings({ icon_style: 'person' }, base);
+    assert.equal(person.icon_style, 'person');
+    assert.equal(pass.storefrontConfig(person, { whatsapp: true }).icon, 'person');
+    assert.equal(pass.cleanSettings({ icon_style: '<svg onload=alert(1)>' }, person).icon_style, 'person', 'an unknown value changes nothing');
+    assert.equal(pass.cleanSettings({}, { icon_style: 'nope' }).icon_style, 'retner', 'a bad saved value falls back');
+    assert.equal(pass.cleanSettings({ icon_style: 'retner' }, person).icon_style, 'retner');
+});

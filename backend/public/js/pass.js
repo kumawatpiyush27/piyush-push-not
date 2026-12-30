@@ -19,7 +19,10 @@
   var ORDERS = [['whatsapp,sms', 'WhatsApp first, SMS if it fails'], ['sms,whatsapp', 'SMS first, WhatsApp if it fails'], ['whatsapp', 'WhatsApp only'], ['sms', 'SMS only']];
   var ICON = '<svg viewBox="80 70 870 870" width="SIZE" height="SIZE" aria-hidden="true" style="display:block;color:#8c8c8c"><g fill="none" stroke="currentColor" stroke-width="66"><path d="M622 170A196 196 0 1 0 355 458"/><path d="M147 937A345 345 0 0 1 328 646"/><path d="M790 764A345 345 0 0 1 826 937"/></g>' +
     '<polygon points="742,498 900,498 546,908 512,908 534,612 728,612" fill="#FDBBB0" stroke="#FDBBB0" stroke-width="16" stroke-linejoin="round"/><polygon points="738,200 768,200 724,608 384,608" fill="#FD8B7B" stroke="#FD8B7B" stroke-width="16" stroke-linejoin="round"/></svg>';
-  var icon = function (size) { return ICON.replace(/SIZE/g, size); };
+  // The plain person outline a store can pick for its header instead.
+  var ICON_PERSON = '<svg viewBox="0 0 18 18" width="SIZE" height="SIZE" aria-hidden="true" style="display:block;color:#1c1c1c" fill="currentColor"><path d="M13.0111 5.30078C13.011 2.90552 11.0695 0.963867 8.67419 0.963867C6.27899 0.96396 4.33737 2.90558 4.33728 5.30078C4.33728 7.69606 6.27893 9.6376 8.67419 9.6377V10.6016C5.74663 10.6015 3.37341 8.22836 3.37341 5.30078C3.3735 2.37328 5.74669 9.25132e-05 8.67419 0C11.6018 0 13.9749 2.37322 13.975 5.30078C13.975 8.22842 11.6018 10.6016 8.67419 10.6016V9.6377C11.0695 9.6377 13.0111 7.69612 13.0111 5.30078Z"/><path d="M16.4832 11.5704C16.9691 11.6198 17.3484 12.0304 17.3484 12.5294V17.3487H16.3845V12.5294H0.963854V17.3487H0V12.5294C0 12.0304 0.379233 11.6198 0.865223 11.5704L0.963854 11.5655H16.3845L16.4832 11.5704Z"/></svg>';
+  var ICON_NAMES = [['retner', 'Person with bolt'], ['person', 'Person outline']];
+  var icon = function (size, style) { return ((style || (S.form && S.form.icon_style)) === 'person' ? ICON_PERSON : ICON).replace(/SIZE/g, size); };
 
     /* pass-popup:start
      * The look of the login popup. This block is kept word for word in two places:
@@ -513,7 +516,10 @@
       '<div class="ps-cols mt"><div><div class="card">' +
         row('Turn on shopper login', 'Shows the login on your store. Needs the Retner app embed switched on in your theme.', sw('enabled', f.enabled, 'Turn on shopper login')) +
         row('Replace the account icon', 'Off: your theme’s own account icon and Shopify’s login page stay as they are. On: the account icon in your theme header becomes this icon and opens the login popup. If your header has no account icon, this one is added next to the cart. Either way, any link to <code>#retner-pass</code> opens the popup.',
-          '<div class="ps-inline">' + sw('replace_icon', f.replace_icon, 'Replace the account icon') + '<span class="ps-iconbox">' + icon(26) + '</span></div>') +
+          '<div class="ps-inline">' + sw('replace_icon', f.replace_icon, 'Replace the account icon') + '</div>') +
+        row('Icon', 'The icon shown in your store header. It takes your theme’s own icon colour.',
+          '<div class="ps-icons" role="radiogroup" aria-label="Icon">' + ICON_NAMES.map(function (n) { var on = (f.icon_style || 'retner') === n[0];
+            return '<button type="button" class="ps-iconbox' + (on ? ' on' : '') + '" role="radio" aria-checked="' + on + '" data-icon="' + n[0] + '" title="' + n[1] + '" aria-label="' + n[1] + '">' + icon(26, n[0]) + '</button>'; }).join('') + '</div>') +
         row('Brand name', 'Used in the code message: “123456 is your verification code for <i>Brand</i>”.', '<input class="input" data-f="brand_name" maxlength="40" value="' + esc(f.brand_name) + '" placeholder="' + esc((d.store && d.store.name) || 'Your store name') + '">' +
           (d.store && d.store.name && !f.brand_name ? '<p class="ps-hint">Empty: your store name from Shopify, “' + esc(d.store.name) + '”, is used.</p>' : '')) +
         row('Send the code by', 'The first channel is tried first. The shopper can also switch on the code screen.', sel('channels', ORDERS, f.channels.join(',')) + '<div class="ps-chips">' + chanChips + '</div>') +
@@ -678,6 +684,12 @@
       if (key === 'banner' && Object.keys(FIRST_WORDS).every(function (w) { return S.form[w] === FIRST_WORDS[w]; })) Object.keys(BANNER_WORDS).forEach(function (w) { S.form[w] = BANNER_WORDS[w]; });
       render();
       var again = S.el.querySelector('[data-design="' + key + '"]'); if (again) again.focus();
+      return;
+    }
+    var ic = e.target.closest ? e.target.closest('[data-icon]') : null;
+    if (ic && S.el.contains(ic) && S.data) {
+      readForm(); S.form.icon_style = ic.getAttribute('data-icon'); render();
+      var same = S.el.querySelector('[data-icon="' + S.form.icon_style + '"]'); if (same) same.focus();
       return;
     }
     var b = e.target.closest ? e.target.closest('[data-act]') : null;

@@ -1076,6 +1076,11 @@ a.vz-prod:hover{border-color:var(--ink4)}
 .ps-side{padding:18px 20px}.ps-side h4{font-weight:500;margin-bottom:12px}
 .ps-inline{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .ps-iconbox{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:12px;border:1px solid var(--line);background:#fff}
+.ps-icons{display:flex;gap:10px;flex-wrap:wrap}
+button.ps-iconbox{padding:0;cursor:pointer;transition:border-color .15s,box-shadow .15s}
+button.ps-iconbox:hover{border-color:var(--ink3)}
+button.ps-iconbox.on{border-color:var(--ink);box-shadow:0 0 0 2px var(--ink)}
+button.ps-iconbox:focus-visible{outline:2px solid var(--brand,#0d6a4d);outline-offset:2px}
 .ps-color{width:44px;height:44px;border:1px solid var(--line2);border-radius:12px;background:#fff;padding:3px;cursor:pointer}
 .ps-chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
 .ps-dim{color:var(--ink3)}
