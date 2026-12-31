@@ -10,7 +10,7 @@
   <link rel="preload" href="/app/assets/fonts/Newsreader-Variable.woff2" as="font" type="font/woff2" crossorigin>
   <!-- Font Awesome: small glyphs inside the media picker (media.js) only -->
   <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
-  <link rel="stylesheet" href="/app/app.css?v=39">
+  <link rel="stylesheet" href="/app/app.css?v=40">
   <script>window.__RETNER_STORE__ = "__RETNER_STORE_JSON__";</script>
   <script src="/app/ui.js?v=3" defer></script>
   <script src="/js/automations.js?v=5" defer></script>
@@ -21,7 +21,7 @@
   <script src="/js/campaigns.js?v=3" defer></script>
   <script src="/js/pass.js?v=7" defer></script>
   <script src="/js/smart.js?v=5" defer></script>
-  <script src="/app/app.js?v=43" defer></script>
+  <script src="/app/app.js?v=44" defer></script>
 </head>
 <body>
   <!-- LOGIN -->
@@ -293,6 +293,14 @@
           <div class="hd flat" style="padding-top:30px"><h3 class="sec-title">Choose a <em>plan.</em></h3></div>
           <p class="muted" style="margin:-4px 0 16px;font-size:13px">Paid plans are approved and billed through Shopify; the plan is live the moment you approve. Pick one during the trial and the charge starts only when the trial ends.</p>
           <section class="plans" id="tiers"></section>
+          <div class="card sumo" id="sumoCard">
+            <div class="sumo-hd"><b>AppSumo license</b><span>Bought Retner SmartPush on AppSumo? Enter your license key and its plan is put on this store.</span></div>
+            <div id="sumoList"></div>
+            <form class="sumo-form" id="sumoForm" novalidate>
+              <input class="input" id="sumoKey" placeholder="1a2b3c4d-1234-1234-1234-1a2b3c4d5e6f" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="60" aria-label="AppSumo license key">
+              <button class="btn k" type="submit" id="sumoBtn">Apply license</button>
+            </form>
+          </div>
         </section>
 
         <!-- CONTACTS -->

@@ -1132,3 +1132,13 @@ button.ps-iconbox:focus-visible{outline:2px solid var(--brand,#0d6a4d);outline-o
 .ps-fgrid i:nth-child(2n){background:#cfe6ff}.ps-fgrid i:nth-child(3n){background:#ffd9d2}.ps-fgrid i:nth-child(4n){background:#d6f3dc}
 .ps-frame.ph .ps-fgrid{grid-template-columns:repeat(2,1fr);gap:12px;padding:0 14px}.ps-frame.ph .ps-fbar{padding:0 16px}.ps-frame.ph .ps-fbar i{display:none}.ps-frame.ph .ps-fhero{height:190px;margin:14px}
 @media (max-width:760px){.ps-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* Plan page: AppSumo license box */
+.card.sumo{margin-top:22px;padding:18px 20px}
+.sumo-hd{display:flex;flex-direction:column;gap:2px}
+.sumo-hd b{font-size:15px}
+.sumo-hd span{font-size:13px;color:var(--ink2)}
+.sumo-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 0;border-bottom:1px solid var(--line,#ECE8DF);font-size:13px}
+.sumo-row code{font:13px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace}
+.sumo-row .g{flex:1 1 auto;color:var(--ink2)}
+.sumo-form{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+.sumo-form .input{flex:1 1 260px;min-width:0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}

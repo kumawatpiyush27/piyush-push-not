@@ -156,3 +156,11 @@ select.ma-in{appearance:none;-webkit-appearance:none;background-image:url("data:
 .ma-otp-test .input{flex:1;min-width:0}
 .ma-test{font-size:12.5px;overflow-wrap:anywhere}.ma-test.ok{color:var(--kd)}.ma-test.bad{color:var(--pd)}
 @media (max-width:1200px){.ma-otp-grid{grid-template-columns:minmax(0,1fr)}}
+/* AppSumo */
+.ma-sumo-copy{display:flex;gap:8px}
+.ma-sumo-copy .input{flex:1;min-width:0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px}
+.ma-sumo-tier{display:grid;grid-template-columns:70px minmax(0,1fr);gap:10px;align-items:center}
+.ma-sumo-tbl{overflow-x:auto}
+.ma-sumo-tbl table{min-width:860px}
+.ma-sumo-tbl code{font:12.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace}
+.ma-sumo-tbl td .btn{height:30px;padding:0 12px;font-size:12.5px}

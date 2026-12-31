@@ -926,6 +926,7 @@
   function loadPlan() {
     if (!$('planHeroObj').innerHTML) $('planHeroObj').innerHTML = U.img('medal', 150);
     if (!planData) $('planUsage').innerHTML = U.skelRows(4);
+    loadSumo();
     api('/my-store/plan').then(function (r) {
       if (!r.ok || !r.data.success) {
         $('planHeroName').textContent = 'Could not load your plan'; $('planHeroText').textContent = r.data.error || 'Refresh to try again.';
@@ -985,6 +986,30 @@
     box.innerHTML = 'Billed through Shopify · ' + (b.interval === 'yearly' ? 'yearly' : 'monthly') + (b.test ? ' (test)' : '') +
       (b.period_end ? ' · next charge ' + esc(dateShort(b.period_end)) : '') + ' · <a href="' + esc(planData.billing_url) + '" target="_blank" rel="noopener" style="text-decoration:underline">manage in the Shopify app</a>';
   }
+  // AppSumo: licenses already on this store, and the box to enter a license key.
+  function loadSumo() {
+    api('/my-store/appsumo').then(function (r) {
+      var list = (r.ok && r.data.success && r.data.licenses) || [];
+      $('sumoList').innerHTML = list.map(function (l) {
+        var tone = l.status === 'active' ? 'ok sm' : l.status === 'deactivated' ? 'bad sm' : 'warn sm';
+        var text = l.status === 'active' ? 'Active' : l.status === 'deactivated' ? 'No longer active' : 'Not activated yet';
+        return '<div class="sumo-row"><code>' + esc(l.license) + '</code>' + U.chip(text, tone) + '<span class="g">' + (l.status === 'active' ? esc(l.plan_name) + ' plan' + (l.deal_plan ? ' · ' + esc(l.deal_plan) : '') : 'This license gives no plan now.') + '</span></div>';
+      }).join('');
+    });
+  }
+  $('sumoForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var key = $('sumoKey').value.trim(), b = $('sumoBtn');
+    if (!key) { $('sumoKey').focus(); return toast('Enter your AppSumo license key first.', 'err'); }
+    b.disabled = true; b.textContent = 'Applying…';
+    api('/my-store/appsumo/redeem', { method: 'POST', body: { license_key: key } }).then(function (r) {
+      b.disabled = false; b.textContent = 'Apply license';
+      if (!r.ok || !r.data.success) return toast(r.data.error || 'Could not apply the license.', 'err');
+      $('sumoKey').value = '';
+      toast('License applied. Your store is on the ' + (r.data.plan_name || 'new') + ' plan.', 'ok');
+      loadPlan();
+    });
+  });
   var planYearly = false, planAwaitingBilling = false;
   // Back from the Shopify approval tab: refresh the plan page.
   window.addEventListener('focus', function () { if (planAwaitingBilling && current === 'plan') { planAwaitingBilling = false; loadPlan(); } });

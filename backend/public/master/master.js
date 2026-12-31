@@ -10,12 +10,13 @@
   var token = null;
   try { token = localStorage.getItem(TOKEN_KEY); } catch (e) { token = null; }
 
-  var VIEWS = ['stores', 'requests', 'tips', 'otp'];
-  var TITLE = { stores: 'Stores & plans', requests: 'Plan requests', tips: 'Tips & ideas', otp: 'OTP providers' };
+  var VIEWS = ['stores', 'requests', 'tips', 'otp', 'appsumo'];
+  var TITLE = { stores: 'Stores & plans', requests: 'Plan requests', tips: 'Tips & ideas', otp: 'OTP providers', appsumo: 'AppSumo' };
   var S = {
     view: 'stores', stores: null, plans: [], storeError: null, filter: 'all', q: '', sort: 'new', drafts: {},
     requests: null, tips: null, kinds: [], views: [], tipFilter: 'all', tipKind: '',
     otp: null, otpPick: {}, otpBusy: '',
+    sumo: null,
   };
 
   // ------------------------------------------------------------ helpers
@@ -56,6 +57,7 @@
 
   // Styled replacement for confirm(). opts: { title, body (HTML), ok, tone: 'warn' | 'danger', icon, type }.
   // `type`: text the person must enter before the button works (used for delete).
+  // `ask`: label of a free text box that must be filled in; read it from #confirmType afterwards.
   var confirmDone = null, confirmFrom = null;
   function confirmBox(opts) {
     return new Promise(function (resolve) {
@@ -67,12 +69,16 @@
       var ok = $('confirmOk'), inp = $('confirmType');
       ok.textContent = opts.ok || 'Continue';
       ok.className = 'btn lg ' + (opts.tone === 'danger' ? 'del' : 'k');
-      $('confirmTypeWrap').classList.toggle('hidden', !opts.type);
+      $('confirmTypeWrap').classList.toggle('hidden', !opts.type && !opts.ask);
       inp.value = '';
       if (opts.type) {
         $('confirmTypeLbl').innerHTML = 'Type <b>' + esc(opts.type) + '</b> to confirm';
         ok.disabled = true;
         inp.oninput = function () { ok.disabled = inp.value.trim() !== opts.type; };
+      } else if (opts.ask) {
+        $('confirmTypeLbl').textContent = opts.ask;
+        ok.disabled = true;
+        inp.oninput = function () { ok.disabled = !inp.value.trim(); };
       } else { ok.disabled = false; inp.oninput = null; }
       confirmDone = function (yes) {
         confirmDone = null;
@@ -81,7 +87,7 @@
         resolve(!!yes);
       };
       $('confirmModal').classList.remove('hidden');
-      (opts.type ? inp : ok).focus();
+      (opts.type || opts.ask ? inp : ok).focus();
     });
   }
 
@@ -118,7 +124,7 @@
   function refreshAll() {
     var btn = $('refreshBtn');
     btn.classList.add('spin');
-    return Promise.all([loadStores(), loadRequests(), loadTips(), loadOtp()]).then(function () {
+    return Promise.all([loadStores(), loadRequests(), loadTips(), loadOtp(), loadSumo()]).then(function () {
       $('updated').textContent = 'Updated ' + new Date().toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
     }).catch(quiet).then(function () { btn.classList.remove('spin'); });
   }
@@ -232,6 +238,90 @@
       var sent = r.data && r.data.sent, why = r.data && r.data.send_error;
       if (otpApply(r, '')) toast(sent ? 'Test sent to ' + to + '.' + (r.data.code ? ' The code in it is ' + r.data.code + '.' : '') : 'The test was not sent: ' + (why || 'unknown error'), sent ? 'ok' : 'err');
     }).catch(function (e) { S.otpBusy = ''; renderOtp(); quiet(e); });
+  }
+
+  // ------------------------------------------------------------ AppSumo (lifetime deal licenses)
+  var SUMO_KEYS = [['private_key', 'Private key', 'The API key on the Redemption page of the product in the AppSumo Partner Portal. It signs every license event.'],
+    ['client_id', 'Client ID', 'Shown in the Partner Portal once both addresses are saved and checked.'], ['client_secret', 'Client secret', 'Shown next to the client ID.']];
+  function loadSumo() {
+    return api('/appsumo').then(function (r) {
+      if (!r.ok || !r.data.success) { S.sumo = null; $('sumoRoot').innerHTML = U.empty('', 'Could not load AppSumo', esc(r.data.error || 'Please refresh.')); return; }
+      S.sumo = r.data; renderSumo();
+    });
+  }
+  function sumoApply(r, okText) {
+    if (!r.ok || !r.data.success) { toast(r.data.error || 'Could not save.', 'err'); return false; }
+    S.sumo = r.data; renderSumo();
+    if (okText) toast(okText, 'ok');
+    return true;
+  }
+  function renderSumo() {
+    var d = S.sumo; if (!d) return;
+    var missing = SUMO_KEYS.filter(function (k) { return !d.keys[k[0]]; }).map(function (k) { return k[1].toLowerCase(); });
+    $('navSumo').classList.toggle('hidden', !missing.length); $('navSumo').textContent = missing.length ? '!' : '';
+    var tiers = [1, 2, 3, 4, 5];
+    var planName = function (key) { var p = d.plans.filter(function (x) { return x.key === key; })[0]; return p ? p.name : key; };
+    var rows = d.licenses.map(function (l) {
+      var tone = l.status === 'active' ? 'ok sm' : l.status === 'deactivated' ? 'bad sm' : 'warn sm';
+      return '<tr><td><code>' + esc(l.license_key) + '</code>' + (l.test ? ' ' + U.chip('test', 'mute sm') : '') + '</td><td>' + U.chip(esc(l.status), tone) + '</td>' +
+        '<td>' + (l.tier === null || l.tier === undefined ? '—' : 'Tier ' + esc(l.tier) + ' · ' + esc(planName(l.plan))) + (l.plan_name ? '<div class="ma-dim">' + esc(l.plan_name) + '</div>' : '') + '</td>' +
+        '<td>' + (l.store_id ? esc(l.store_id) : '<span class="ma-dim">Not on a store</span>') + '</td>' +
+        '<td>' + esc(l.last_event || '—') + '<div class="ma-dim">' + esc(fmtDate(l.updated_at)) + '</div></td>' +
+        '<td>' + (l.test ? '' : l.store_id ? '<button type="button" class="btn o" data-sumo-unlink="' + esc(l.license_key) + '" data-store="' + esc(l.store_id) + '">Take off store</button>' : l.status === 'active' ? '<button type="button" class="btn o" data-sumo-link="' + esc(l.license_key) + '">Put on a store</button>' : '') + '</td></tr>';
+    }).join('');
+    $('sumoRoot').innerHTML =
+      (missing.length ? '<div class="note warn">' + U.i('info', 16) + '<span><b>Not ready yet.</b> Missing: ' + esc(missing.join(', ')) + '. Without the private key every license event from AppSumo is refused; without the client ID and secret the buyer’s activation page cannot read the license.</span></div>'
+        : '<div class="note ok">' + U.i('check', 16) + '<span><b>All three keys are set.</b> License events are checked with the private key.</span></div>') +
+      '<div class="ma-otp-grid mt">' +
+      '<section class="card ma-otp"><div class="hd"><h3>Addresses for AppSumo</h3></div><div class="ma-otp-b">' +
+        '<p class="ma-dim">These two go on the Redemption page of the product in the AppSumo Partner Portal.</p>' +
+        '<div class="field"><label for="sumoHook">Webhook URL</label><div class="ma-sumo-copy"><input class="input" id="sumoHook" readonly value="' + esc(d.webhook_url) + '"><button type="button" class="btn o" data-sumo-copy="sumoHook">Copy</button></div></div>' +
+        '<div class="field"><label for="sumoRedir">OAuth redirect URL</label><div class="ma-sumo-copy"><input class="input" id="sumoRedir" readonly value="' + esc(d.redirect_url) + '"><button type="button" class="btn o" data-sumo-copy="sumoRedir">Copy</button></div></div>' +
+      '</div></section>' +
+      '<section class="card ma-otp"><div class="hd"><h3>Keys</h3><div class="r">' + (missing.length ? U.chip('Missing', 'bad') : U.chip('Ready', 'ok')) + '</div></div><div class="ma-otp-b">' +
+        SUMO_KEYS.map(function (k) {
+          var src = d.keys[k[0]];
+          return '<div class="field"><label for="sumo_' + k[0] + '">' + esc(k[1]) + (src ? ' ' + U.chip(src === 'env' ? 'set on the server' : 'saved', 'cv sm') : '') + '</label>' +
+            '<input class="input" type="password" id="sumo_' + k[0] + '" data-sumo-key="' + k[0] + '" placeholder="' + (src === 'env' ? 'Set on the server · cannot be changed here' : src ? 'Saved · leave empty to keep it' : 'Paste it here') + '"' + (src === 'env' ? ' disabled' : '') + ' autocomplete="new-password" spellcheck="false"><span class="ma-dim">' + esc(k[2]) + '</span></div>';
+        }).join('') +
+        '<div class="ma-otp-ft"><button type="button" class="btn k" id="sumoKeysSave">Save keys</button></div></div></section>' +
+      '<section class="card ma-otp"><div class="hd"><h3>Plan for each tier</h3></div><div class="ma-otp-b">' +
+        '<p class="ma-dim">The plan a store gets when a license of that tier is put on it. A tier left empty uses the nearest tier below it. A change applies to licenses redeemed or changed from now on.</p>' +
+        tiers.map(function (t) {
+          return '<div class="ma-sumo-tier"><label for="sumoTier' + t + '">Tier ' + t + '</label><select class="input" id="sumoTier' + t + '" data-sumo-tier="' + t + '"><option value="">—</option>' +
+            d.plans.map(function (p) { return '<option value="' + esc(p.key) + '"' + (d.tiers[t] === p.key ? ' selected' : '') + '>' + esc(p.name) + '</option>'; }).join('') + '</select></div>';
+        }).join('') +
+        '<div class="ma-otp-ft"><button type="button" class="btn k" id="sumoTiersSave">Save tiers</button></div></div></section></div>' +
+      '<section class="card clip mt"><div class="hd"><h3>Licenses</h3><div class="r">' + U.chip(num(d.licenses.length) + (d.licenses.length === 200 ? '+' : ''), 'mute') + '</div></div>' +
+        (rows ? '<div class="ma-sumo-tbl"><table class="tbl"><thead><tr><th>License key</th><th>Status</th><th>Tier</th><th>Store</th><th>Last event</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>'
+          : U.empty('', 'No licenses yet', 'They appear here as soon as AppSumo sends the first purchase.')) + '</section>';
+    hydrateIcons($('sumoRoot'));
+  }
+  function sumoClick(e) {
+    var t = e.target, c = t.closest('[data-sumo-copy]'), un = t.closest('[data-sumo-unlink]'), ln = t.closest('[data-sumo-link]');
+    if (c) {
+      var el = $(c.getAttribute('data-sumo-copy'));
+      el.select();
+      var done = function () { toast('Copied.', 'ok'); };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(el.value).then(done, function () {}); else { try { document.execCommand('copy'); done(); } catch (x) { /* select is enough */ } }
+    } else if (t.closest('#sumoKeysSave')) {
+      var body = {}, any = false;
+      $('sumoRoot').querySelectorAll('[data-sumo-key]').forEach(function (el) { var v = el.value.trim(); if (v && !el.disabled) { body[el.getAttribute('data-sumo-key')] = v; any = true; } });
+      if (!any) return toast('Paste at least one key first.', 'err');
+      api('/appsumo/config', { method: 'POST', body: body }).then(function (r) { sumoApply(r, 'Keys saved.'); }).catch(quiet);
+    } else if (t.closest('#sumoTiersSave')) {
+      var map = {};
+      $('sumoRoot').querySelectorAll('[data-sumo-tier]').forEach(function (el) { if (el.value) map[el.getAttribute('data-sumo-tier')] = el.value; });
+      api('/appsumo/config', { method: 'POST', body: { tiers: map } }).then(function (r) { sumoApply(r, 'Tiers saved.'); }).catch(quiet);
+    } else if (un) {
+      var key = un.getAttribute('data-sumo-unlink'), store = un.getAttribute('data-store');
+      confirmBox({ title: 'Take this license off ' + store + '?', body: '<p>The store loses the plan this license gave (it goes back to Free unless another license or a Shopify subscription covers it). The license can then be put on another store.</p>', ok: 'Take off store', tone: 'warn' })
+        .then(function (yes) { if (yes) api('/appsumo/unlink', { method: 'POST', body: { license_key: key } }).then(function (r) { if (sumoApply(r, 'License taken off the store.')) loadStores(); }).catch(quiet); });
+    } else if (ln) {
+      var k = ln.getAttribute('data-sumo-link');
+      confirmBox({ title: 'Put this license on a store', body: '<p>Type the store ID (the part before .myshopify.com). The store gets the plan of the license’s tier at once.</p>', ok: 'Put on store', ask: 'Store ID' })
+        .then(function (yes) { var id = $('confirmType').value.trim(); if (yes && id) api('/appsumo/link', { method: 'POST', body: { license_key: k, store_id: id } }).then(function (r) { if (sumoApply(r, 'License put on ' + id + '.')) loadStores(); }).catch(quiet); });
+    }
   }
 
   // ------------------------------------------------------------ stores & plans
@@ -644,6 +734,9 @@
         }).catch(quiet);
       }
     });
+
+    // AppSumo
+    $('sumoRoot').addEventListener('click', sumoClick);
 
     // Confirm box
     $('confirmOk').addEventListener('click', function () { if (confirmDone) confirmDone(true); });
