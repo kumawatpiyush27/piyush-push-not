@@ -48,6 +48,7 @@ const retention = require('./retention');
 const passRoutes = require('./pass-routes');
 const pass = require('./pass');
 const retnerLink = require('./retner-link');
+const appsumo = require('./appsumo');
 // Webhook events go out right after they are written (a short timer per store, see
 // webhooks.js); the 5-minute cron stays as the retry path.
 webhooks.autoDeliver = true;
@@ -65,6 +66,21 @@ app.use((req, res, next) => {
 // address (which can carry a login link) is not passed on to other sites.
 const ownTabOnly = (res) => { res.set('X-Frame-Options', 'DENY'); res.set('Content-Security-Policy', "frame-ancestors 'none'"); res.set('Referrer-Policy', 'no-referrer'); };
 app.use(cors());
+// AppSumo license events. Registered before the JSON parser: the signature is over the
+// body exactly as it was sent, whatever its content type (see appsumo.js).
+app.post('/webhooks/appsumo', express.raw({ type: '*/*', limit: '256kb' }), async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try {
+        const out = await appsumo.handleWebhook(getPool(), {
+            raw: Buffer.isBuffer(req.body) ? req.body : null,
+            timestamp: req.get('X-Appsumo-Timestamp'), signature: req.get('X-Appsumo-Signature'),
+        });
+        res.status(out.status).json(out.body);
+    } catch (e) {
+        console.error('AppSumo webhook error:', e.message);
+        res.status(500).json({ success: false, error: 'Try again' });
+    }
+});
 app.use(express.json({
     limit: '1mb',   // Shopify order webhooks with many lines pass 100kb
     verify: (req, res, buf) => {
@@ -668,6 +684,36 @@ app.get('/store-admin', async (req, res) => {
 
 // Every /my-store/* route requires a valid store session; the store id is
 // taken from the session token (see auth.requireStore).
+// AppSumo: where the buyer lands after pressing "activate" there. A plain visit (AppSumo's
+// own check of the address) gets the same page with 200; nothing here ever redirects.
+const appsumoRedirectLimit = require('./rateLimit').create({ max: 30 });
+app.get('/appsumo/redirect', async (req, res) => {
+    ownTabOnly(res);
+    res.set('Cache-Control', 'no-store');
+    const code = typeof req.query.code === 'string' ? req.query.code : '';
+    let result = null;
+    if (code) {
+        try { result = appsumoRedirectLimit(callerIp(req) || 'all') ? await appsumo.exchange(getPool(), code) : { state: 'unreachable' }; }
+        catch (e) { console.error('AppSumo redirect error:', e.message); result = { state: 'unreachable' }; }
+    }
+    res.status(200).type('html').send(appsumo.page(result));
+});
+// What we saved for one of AppSumo's test licenses (their checks send `test: true` events).
+// Real licenses are never shown here.
+const appsumoTestLimit = require('./rateLimit').create({ max: 60 });
+app.get('/appsumo/test-license/:key', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    if (!appsumoTestLimit(callerIp(req) || 'all')) return res.status(429).json({ success: false, error: 'Too many requests' });
+    try {
+        const state = await appsumo.testState(getPool(), req.params.key);
+        if (!state) return res.status(404).json({ success: false, error: 'Not a test license we know' });
+        res.json({ success: true, license: state });
+    } catch (e) {
+        console.error('AppSumo test state error:', e.message);
+        res.status(500).json({ success: false, error: 'Could not read the license' });
+    }
+});
+
 app.use('/my-store', auth.requireStore);
 
 // Image upload: raw JPG/PNG/WebP body (the dashboard resizes it first).
@@ -867,6 +913,25 @@ app.get('/my-store/plan', async (req, res) => {
     } catch (e) {
         console.error('Plan error:', e.message);
         res.status(500).json({ success: false, error: 'Could not load your plan' });
+    }
+});
+
+// AppSumo licenses on this store, and putting one on it with its key.
+app.get('/my-store/appsumo', async (req, res) => {
+    try { res.json(await appsumo.forStore(getPool(), req.storeId)); }
+    catch (e) { console.error('AppSumo list error:', e.message); res.status(500).json({ success: false, error: 'Could not load your license' }); }
+});
+app.post('/my-store/appsumo/redeem', async (req, res) => {
+    try {
+        const db = getPool();
+        if (!(await require('./rateLimit').allowShared(db, `appsumo-redeem:${req.storeId}`, { windowMs: 3600000, max: 10 }))) {
+            return res.status(429).json({ success: false, error: 'Too many tries. Wait an hour and try again.' });
+        }
+        res.json(await appsumo.redeem(db, req.storeId, req.body && req.body.license_key));
+    } catch (e) {
+        if (e && e.public) return res.status(e.status || 400).json({ success: false, error: e.message });
+        console.error('AppSumo redeem error:', e.message);
+        res.status(500).json({ success: false, error: 'Could not apply the license. Try again.' });
     }
 });
 
@@ -1838,6 +1903,20 @@ app.post('/api/super/set-plan', auth.requireSuper, async (req, res) => {
         res.status(500).json({ success: false, error: 'Could not update the plan' });
     }
 });
+
+// AppSumo licensing: which keys are set (never the keys themselves), the tier → plan table, the licenses.
+const superAppsumo = (fn) => async (req, res) => {
+    try { res.json(await fn(getPool(), req.body || {})); }
+    catch (e) {
+        if (e && e.public) return res.status(e.status || 400).json({ success: false, error: e.message });
+        console.error('AppSumo admin error:', e.message);
+        res.status(500).json({ success: false, error: 'Could not do that. Try again.' });
+    }
+};
+app.get('/api/super/appsumo', auth.requireSuper, superAppsumo((db) => appsumo.ensureTables(db).then(() => appsumo.adminView(db))));
+app.post('/api/super/appsumo/config', auth.requireSuper, superAppsumo((db, body) => appsumo.saveConfig(db, body)));
+app.post('/api/super/appsumo/unlink', auth.requireSuper, superAppsumo((db, body) => appsumo.unlink(db, body.license_key)));
+app.post('/api/super/appsumo/link', auth.requireSuper, superAppsumo((db, body) => appsumo.linkByTeam(db, body.license_key, body.store_id)));
 
 // Move a store's free trial: extend by N days, end it now, or restart it (N days from now).
 app.post('/api/super/trial', auth.requireSuper, async (req, res) => {
